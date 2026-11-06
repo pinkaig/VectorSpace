@@ -27,7 +27,6 @@ import type { ArrowKind } from './octaOrb'
 import { matchFaceView, nudgeView, rollView } from './viewSnap'
 import { artefactLocalCenter } from '../syncArtefacts'
 import { LOOK_SENSITIVITY, MOVE_KEYS, SPRINT_KEYS, VERTICAL_KEYS, isTypingTarget } from '../viewportTypes'
-import { normalizeAngle } from '../interactionMath'
 import type { OriginHandle } from '../../gizmo/originHandle'
 import type { UniformScaleHandle } from '../../gizmo/uniformScaleHandle'
 import { setUniformScaleHandleColor, UNIFORM_SCALE_COLOR, UNIFORM_SCALE_HOVER_COLOR } from '../../gizmo/uniformScaleHandle'
@@ -459,10 +458,9 @@ export const createViewportInteractionController = (input: ViewportInteractionIn
     }
     const hit = pick(event)
     if (!hit) {
-      // Select mode deselects at once; with a tool on, wait for the release (onPointerUp), so a
-      // camera drag that starts on empty space does not drop the selection
-      if (data.gizmoMode === 'select') callbacks.select(null)
-      else pressedEmpty = true
+      // wait for the release (onPointerUp), so a camera drag that starts on empty space does not
+      // drop the selection
+      pressedEmpty = true
       return
     }
     callbacks.select(hit.name)
