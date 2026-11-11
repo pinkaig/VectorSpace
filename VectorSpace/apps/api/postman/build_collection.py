@@ -51,13 +51,20 @@ def array(items: dict) -> dict:
     return {"type": "array", "items": items}
 
 
-ERROR = obj(detail={"anyOf": [STR, {"type": "array"}, {"type": "object"}]})
-VALIDATION_ERROR = obj(detail=array(obj(loc={"type": "array"}, msg=STR, type=STR)))
+# Every failure has this one shape (app/errors.py); 422 for bad input also names the fields.
+ERROR = obj(detail={"anyOf": [STR, {"type": "object"}]}, code=STR, apiVersion={"const": "v1"},
+            source={"const": "vectorspace-api"}, timestamp=STR, requestId=STR)
+VALIDATION_ERROR = obj(detail=STR, code={"const": "invalid_request"}, apiVersion={"const": "v1"},
+                       source={"const": "vectorspace-api"}, timestamp=STR, requestId=STR,
+                       fields=array(obj(field=STR, message=STR)))
+REQUEST_ID_MATCHES = ("pm.test('the body quotes the same request id as the header', () => "
+                      "pm.expect(pm.response.json().requestId).to.eql(pm.response.headers.get('x-request-id')));")
 HEALTH = obj(status={"const": "ok"}, service=STR)
 ME = obj(id=UUID, organisation_id=UUID, display_name=STR, role={"enum": ["admin", "teacher", "student"]},
          class_ids=array(UUID))
-CLASS = obj(id=UUID, name=STR, member_count=INT)
+CLASS = obj(id=UUID, school_id=UUID, name=STR, member_count=INT)
 MEMBER = obj(id=UUID, display_name=STR, role=STR)
+MOVE = obj(student=MEMBER, from_class=CLASS, to_class=CLASS)
 PROJECT = obj(id=UUID, organisation_id=UUID, created_by_id=UUID, class_id=nullable(UUID), kind={"enum": ["project", "template"]},
               name=STR, slug=STR, status={"enum": ["draft", "published", "archived"]}, current_version_id=nullable(UUID),
               current_revision=INT, created_at=STR, updated_at=STR, created_by_name=STR, assignment_id=nullable(UUID),
@@ -80,6 +87,25 @@ VISITS = obj(project_id=UUID, visits=INT, last_7_days=array(INT))
 SCHOOL = obj(id=UUID, name=STR, students=INT, educators=INT, status=STR)
 ACCOUNT = obj(id=UUID, school_id=UUID, name=STR, email=STR, role=STR, class_names=array(STR),
               last_active=nullable(STR), status=STR)
+SIGN_IN_LINK = obj(account_id=UUID, invite_link=nullable(STR))
+IMPORT = obj(school_id=UUID, dry_run=BOOL, rows=array(obj(
+    line=INT, email=STR, name=STR, role=STR, class_names=array(STR), outcome=STR,
+    account_id=nullable(UUID), invite_link=nullable(STR), error=nullable(STR))))
+# a new person, the "Add a student" address (known by then), and a bad role: one of each outcome
+IMPORT_CSV = ("email,display_name,role,classes\n"
+              "postman.csv.{{run_id}}@example.test,Postman CSV {{run_id}},student,\n"
+              "postman.{{run_id}}@example.test,Again,student,\n"
+              "bad.{{run_id}}@example.test,Bad,janitor,\n")
+PACK = obj(id=UUID, slug=STR, title=STR, description=nullable(STR), kind={"enum": ["objects", "environments"]},
+            asset_ids=array(UUID), published_revision=nullable(INT), published_at=nullable(STR),
+            manifest_url=nullable(STR), unpublished_changes=BOOL, created_at=STR, updated_at=STR)
+MY_PACK = obj(slug=STR, title=STR, description=nullable(STR), kind=STR, revision=INT, manifest_url=STR, item_count=INT)
+RESOLVED_PACK_ASSETS = obj(assets=array(obj(id=STR, url=STR, kind=STR, content_type=STR, size_bytes=INT, title=STR,
+                                            attribution=nullable(STR))), missing=array(STR))
+SCHOOL_PACK = obj(id=UUID, slug=STR, title=STR, description=nullable(STR), kind=STR, item_count=INT, revision=INT,
+                  enabled=BOOL)
+PERMISSION = obj(key=STR, group=STR, label=STR, students=BOOL, educators=BOOL, can_adjust=BOOL, enforced=BOOL)
+MY_PERMISSIONS = {"type": "object", "additionalProperties": BOOL, "required": ["from-templates"]}
 OVERVIEW = obj(tiles={"type": "object", "required": ["schools", "educators", "students", "published"]},
                schools=array(SCHOOL), attention={"type": "array"}, recent={"type": "array"})
 
@@ -280,6 +306,37 @@ classes = folder("Classes", "Rosters: teachers see their classes; students may n
         tests="pm.test('the student is on it', () => pm.expect(pm.response.json().map((m) => m.id)).to.include(pm.collectionVariables.get('student_id')));"),
     req("Student may not list the roster (403)", "GET", "/classes/{{class_id}}/members", as_="student", status=403, schema=ERROR),
     req("Unknown class is 404", "GET", f"/classes/{NO_SUCH_ID}/members", as_="teacher", status=404, schema=ERROR),
+    req("Student may not create a class (403)", "POST", "/classes", as_="student", status=403, schema=ERROR,
+        body={"name": "Mine"}),
+    req("Admin must pick a school (422)", "POST", "/classes", as_="admin", status=422, schema=ERROR,
+        body={"name": "No school"}),
+    req("Teacher creates a class", "POST", "/classes", as_="teacher", status=201, schema=CLASS, writes=True,
+        spec="POST /api/v1/classes", body='{\n  "name": "Postman class {{run_id}}"\n}',
+        tests="\n".join([
+            "pm.test('the teacher teaches it', () => pm.expect(pm.response.json().member_count).to.eql(1));",
+            save("new_class_id", "pm.response.json().id"),
+        ])),
+    req("Same class name is 409", "POST", "/classes", as_="teacher", status=409, schema=ERROR, writes=True,
+        body='{\n  "name": "Postman class {{run_id}}"\n}'),
+    req("Teacher adds the second student", "POST", "/classes/{{new_class_id}}/members", as_="teacher", status=200,
+        schema=MEMBER, writes=True, spec="POST /api/v1/classes/{class_id}/members",
+        body='{\n  "actor_id": "{{student2_id}}"\n}'),
+    req("Teacher may not add the admin (403)", "POST", "/classes/{{new_class_id}}/members", as_="teacher", status=403,
+        schema=ERROR, writes=True, body='{\n  "actor_id": "{{admin_id}}"\n}'),
+    req("Teacher removes them again", "DELETE", "/classes/{{new_class_id}}/members/{{student2_id}}", as_="teacher",
+        status=204, writes=True),
+    req("Removing someone not there is 404", "DELETE", "/classes/{{new_class_id}}/members/{{student2_id}}",
+        as_="teacher", status=404, schema=ERROR, writes=True),
+    req("Put them back in the new class", "POST", "/classes/{{new_class_id}}/members", as_="teacher", status=200,
+        schema=MEMBER, writes=True, body='{\n  "actor_id": "{{student2_id}}"\n}'),
+    req("Move them to the shared class", "POST", "/classes/{{new_class_id}}/members/{{student2_id}}/move",
+        as_="teacher", status=200, schema=MOVE, writes=True,
+        spec="POST /api/v1/classes/{class_id}/members/{actor_id}/move", body='{\n  "to_class_id": "{{class_id}}"\n}',
+        tests="pm.test('lands in the shared class', () => pm.expect(pm.response.json().to_class.id).to.eql(pm.collectionVariables.get('class_id')));"),
+    req("Moving again is 404 (not in the new class)", "POST", "/classes/{{new_class_id}}/members/{{student2_id}}/move",
+        as_="teacher", status=404, schema=ERROR, writes=True, body='{\n  "to_class_id": "{{class_id}}"\n}'),
+    req("Moving into the same class is 422", "POST", "/classes/{{class_id}}/members/{{student2_id}}/move",
+        as_="teacher", status=422, schema=ERROR, writes=True, body='{\n  "to_class_id": "{{class_id}}"\n}'),
     req("Bad class id is 422", "GET", "/classes/not-a-uuid/members", as_="teacher", status=422, schema=VALIDATION_ERROR),
 ])
 
@@ -324,6 +381,13 @@ projects = folder("Projects", "A student's project, start to finish: create, sav
     req("Student may not make a template (403)", "POST", "/projects", as_="student", status=403, schema=ERROR,
         body={"name": "Template attempt", "kind": "template"}),
     req("Missing name is 422", "POST", "/projects", as_="student", status=422, schema=VALIDATION_ERROR, body={}),
+    req("Missing name names the field (422)", "POST", "/projects", as_="student", status=422, schema=VALIDATION_ERROR,
+        body={}, tests="pm.test('says which field', () => pm.expect(pm.response.json().fields[0].field).to.eql('name'));"),
+    req("Over-long name is 422, not saved", "POST", "/projects", as_="student", status=422, schema=VALIDATION_ERROR,
+        body={"name": "x" * 201},
+        tests="pm.test('says why', () => pm.expect(pm.response.json().fields[0].message).to.include('at most'));"),
+    req("Unknown path is 404 in the same shape", "GET", "/no-such-route", as_="student", status=404, schema=ERROR,
+        tests=REQUEST_ID_MATCHES),
     req("Unknown project is 404", "GET", f"/projects/{NO_SUCH_ID}", as_="student", status=404, schema=ERROR),
     req("Bad project id is 422", "GET", "/projects/not-a-uuid", as_="student", status=422, schema=VALIDATION_ERROR),
     req("Page 1 of my projects", "GET", "/projects", as_="student", status=200, schema=array(PROJECT),
@@ -474,6 +538,50 @@ library = folder("Library", "The admin-curated asset library.", [
     req("Unknown asset is 404", "DELETE", f"/library/{NO_SUCH_ID}", as_="admin", status=404, schema=ERROR),
 ])
 
+packs = folder("Packs", "Asset packs: an admin drafts one, and a school switches published ones on. Publishing is not run "
+               "here: a published pack cannot be deleted, and the local and CI runs have no public bucket address.", [
+    req("Admin lists packs", "GET", "/packs", as_="admin", status=200, schema=array(PACK), spec="GET /api/v1/packs"),
+    req("Teacher may not (403)", "GET", "/packs", as_="teacher", status=403, schema=ERROR),
+    req("Student reads the school's packs", "GET", "/packs/mine", as_="student", status=200, schema=array(MY_PACK),
+        spec="GET /api/v1/packs/mine", description="Anyone signed in: the published packs their own school has switched on."),
+    req("Anyone resolves pack assets (no token)", "POST", "/packs/resolve", status=200, schema=RESOLVED_PACK_ASSETS,
+        spec="POST /api/v1/packs/resolve",
+        body={"ids": [f"pack:postman-none:{NO_SUCH_ID}", "bundled-model"]},
+        description="A visitor has no token. Ids the server cannot serve (unknown pack, not published, not a pack id) "
+                    "come back in missing, never as an error; the browser reads that as gone for good.",
+        tests="pm.test('both are reported missing', () => { const r = pm.response.json(); pm.expect(r.assets).to.eql([]); pm.expect(r.missing.length).to.eql(2); });"),
+    req("Resolve with no ids is 422", "POST", "/packs/resolve", status=422, schema=ERROR, body={"ids": []}),
+    req("Bad short name is 422", "POST", "/packs", as_="admin", status=422, schema=ERROR,
+        body={"slug": "Not OK", "title": "Bad name"}),
+    req("Admin drafts a pack", "POST", "/packs", as_="admin", status=201, schema=PACK, spec="POST /api/v1/packs",
+        body='{\n  "slug": "postman-{{run_id}}",\n  "title": "Postman pack {{run_id}}",\n  "kind": "objects"\n}',
+        tests="\n".join([
+            "const pack = pm.response.json();",
+            "pm.test('is an unpublished draft', () => { pm.expect(pack.published_revision).to.eql(null); pm.expect(pack.unpublished_changes).to.eql(true); });",
+            save("pack_slug", "pack.slug"),
+        ])),
+    req("Same short name twice is 409", "POST", "/packs", as_="admin", status=409, schema=ERROR,
+        body='{\n  "slug": "{{pack_slug}}",\n  "title": "Again"\n}'),
+    req("Read the draft", "GET", "/packs/{{pack_slug}}", as_="admin", status=200, schema=PACK, spec="GET /api/v1/packs/{slug}"),
+    req("Rename the pack", "PATCH", "/packs/{{pack_slug}}", as_="admin", status=200, schema=PACK, spec="PATCH /api/v1/packs/{slug}",
+        body={"title": "Renamed by Postman"},
+        tests="pm.test('has the new title', () => pm.expect(pm.response.json().title).to.eql('Renamed by Postman'));"),
+    req("Set its files (none)", "PUT", "/packs/{{pack_slug}}/assets", as_="admin", status=200, schema=PACK,
+        spec="PUT /api/v1/packs/{slug}/assets", body={"asset_ids": []},
+        tests="pm.test('holds nothing', () => pm.expect(pm.response.json().asset_ids).to.be.empty);"),
+    req("A file not in the library is 422", "PUT", "/packs/{{pack_slug}}/assets", as_="admin", status=422, schema=ERROR,
+        body={"asset_ids": [NO_SUCH_ID]}),
+    req("Publishing an empty pack is 422", "POST", "/packs/{{pack_slug}}/publish", as_="admin", status=422, schema=ERROR),
+    req("Delete the draft pack", "DELETE", "/packs/{{pack_slug}}", as_="admin", status=204, spec="DELETE /api/v1/packs/{slug}"),
+    req("Pack gone after delete (404)", "GET", "/packs/{{pack_slug}}", as_="admin", status=404, schema=ERROR),
+    req("School's pack switches", "GET", "/admin/schools/{{school_id}}/packs", as_="admin", status=200,
+        schema=array(SCHOOL_PACK), spec="GET /api/v1/admin/schools/{school}/packs",
+        description="Published packs only, each with whether this school has it on."),
+    req("Another school's switches are 404", "GET", f"/admin/schools/{NO_SUCH_ID}/packs", as_="admin", status=404, schema=ERROR),
+    req("Switching an unknown pack is 404", "PATCH", f"/admin/schools/{{{{school_id}}}}/packs/{NO_SUCH_ID}", as_="admin",
+        status=404, schema=ERROR, body={"enabled": True}),
+])
+
 admin = folder("Admin", "School overview and accounts, admins only.", [
     req("Overview", "GET", "/admin/overview", as_="admin", status=200, schema=OVERVIEW, spec="GET /api/v1/admin/overview"),
     req("Schools", "GET", "/admin/schools", as_="admin", status=200, schema=array(SCHOOL), spec="GET /api/v1/admin/schools"),
@@ -494,15 +602,95 @@ admin = folder("Admin", "School overview and accounts, admins only.", [
              '  "role": "student"\n}'),
     req("Unknown role is 422", "POST", "/admin/accounts", as_="admin", status=422, schema=ERROR,
         body='{\n  "school_id": "{{school_id}}",\n  "name": "X",\n  "email": "x.{{run_id}}@example.test",\n  "role": "janitor"\n}'),
+    req("New sign-in link", "POST", "/admin/accounts/{{account_id}}/invite", as_="admin", status=200,
+        schema=SIGN_IN_LINK, writes=True, spec="POST /api/v1/admin/accounts/{account_id}/invite",
+        tests="pm.test('for this account', () => pm.expect(pm.response.json().account_id).to.eql(pm.variables.get('account_id')));"),
+    req("Teacher may not hand out sign-in links (403)", "POST", "/admin/accounts/{{account_id}}/invite", as_="teacher",
+        status=403, schema=ERROR),
+    req("Sign-in link for nobody is 404", "POST", f"/admin/accounts/{NO_SUCH_ID}/invite", as_="admin", status=404,
+        schema=ERROR),
     req("Turn the account off", "PATCH", "/admin/accounts/{{account_id}}", as_="admin", status=200, schema=ACCOUNT,
         writes=True, spec="PATCH /api/v1/admin/accounts/{account_id}", body={"active": False},
         tests="pm.test('is turned off', () => pm.expect(pm.response.json().status).to.eql('turned_off'));"),
+    req("No sign-in link while turned off (409)", "POST", "/admin/accounts/{{account_id}}/invite", as_="admin",
+        status=409, schema=ERROR, writes=True),
+    req("Import CSV: dry run", "POST", "/admin/accounts/import", as_="admin", status=200, schema=IMPORT,
+        spec="POST /api/v1/admin/accounts/import", body={"school_id": "{{school_id}}", "csv": IMPORT_CSV, "dry_run": True},
+        tests="pm.test('one outcome per line, nothing made', () => pm.expect(pm.response.json().rows.map((r) => r.outcome))"
+              ".to.eql(['would_create', 'skipped_exists', 'error']));"),
+    req("Import CSV: apply", "POST", "/admin/accounts/import", as_="admin", status=200, schema=IMPORT, writes=True,
+        body={"school_id": "{{school_id}}", "csv": IMPORT_CSV, "dry_run": False},
+        tests="pm.test('creates the new one, skips the known one', () => pm.expect(pm.response.json().rows.map((r) => r.outcome))"
+              ".to.eql(['created', 'skipped_exists', 'error']));"),
+    req("Teacher may not import (403)", "POST", "/admin/accounts/import", as_="teacher", status=403, schema=ERROR,
+        body={"school_id": "{{school_id}}", "csv": IMPORT_CSV, "dry_run": True}),
+    req("CSV without the columns is 422", "POST", "/admin/accounts/import", as_="admin", status=422, schema=ERROR,
+        body={"school_id": "{{school_id}}", "csv": "name,email\nX,x@example.test\n", "dry_run": True}),
     req("Cannot turn yourself off (400)", "PATCH", "/admin/accounts/{{admin_id}}", as_="admin", status=400, schema=ERROR,
         body={"active": False}),
     req("Unknown account is 404", "PATCH", f"/admin/accounts/{NO_SUCH_ID}", as_="admin", status=404, schema=ERROR,
         body={"active": False}),
-    req("Adding a school says 501", "POST", "/admin/schools", as_="admin", status=501, schema=ERROR,
-        spec="POST /api/v1/admin/schools", body={"name": "Another school"}),
+    req("Add a school", "POST", "/admin/schools", as_="admin", status=201, schema=SCHOOL, writes=True,
+        spec="POST /api/v1/admin/schools", body='{\n  "name": "Postman School {{run_id}}"\n}',
+        tests="\n".join([
+            "pm.test('starts empty, setting up', () => { const s = pm.response.json(); pm.expect(s.students + s.educators).to.eql(0); pm.expect(s.status).to.eql('setting_up'); });",
+            save("new_school_id", "pm.response.json().id"),
+        ])),
+    req("Same school name is 409", "POST", "/admin/schools", as_="admin", status=409, schema=ERROR, writes=True,
+        body='{\n  "name": "Postman School {{run_id}}"\n}'),
+    req("The new school has nobody yet", "GET", "/admin/accounts", as_="admin", status=200, schema=array(ACCOUNT),
+        writes=True, query={"school": "{{new_school_id}}"},
+        tests="pm.test('is empty', () => pm.expect(pm.response.json()).to.eql([]));"),
+    req("Teacher may not add a school (403)", "POST", "/admin/schools", as_="teacher", status=403, schema=ERROR,
+        body={"name": "Nope"}),
+])
+
+FT = "from-templates"
+FT_BODY = ('[\n  {\n    "key": "' + FT + '",\n    "students": %s,\n    "educators": {{ft_educators}},\n'
+           '    "can_adjust": {{ft_can_adjust}}\n  }\n]')
+permissions = folder("Permissions", "What each role may do in one school. Only \"Set up projects from templates\" is "
+                     "enforced so far: a student starting a copy of a template. The last five turn that switch off for "
+                     "students and put it back, so they run only where allow_writes is true.", [
+    req("Admin reads the settings", "GET", "/admin/schools/{{school_id}}/permissions", as_="admin", status=200,
+        schema=array(PERMISSION), spec="GET /api/v1/admin/schools/{school}/permissions", tests="\n".join([
+            "const rows = pm.response.json();",
+            f"const ft = rows.find((r) => r.key === '{FT}');",
+            "pm.test('has all 9 settings', () => pm.expect(rows).to.have.lengthOf(9));",
+            "pm.test('templates is the enforced one', () => pm.expect(rows.filter((r) => r.enforced).map((r) => r.key)).to.eql([ft.key]));",
+            # kept so the last request can put the school back exactly as it was
+            save("ft_students", "String(ft.students)"), save("ft_educators", "String(ft.educators)"),
+            save("ft_can_adjust", "String(ft.can_adjust)"),
+        ])),
+    req("Teacher may not read them (403)", "GET", "/admin/schools/{{school_id}}/permissions", as_="teacher", status=403, schema=ERROR),
+    req("Another school's settings are 404", "GET", f"/admin/schools/{NO_SUCH_ID}/permissions", as_="admin", status=404, schema=ERROR),
+    req("All schools is 404", "GET", "/admin/schools/all/permissions", as_="admin", status=404, schema=ERROR,
+        description="Settings belong to one school, so the All schools filter is not accepted here."),
+    req("Unknown setting is 422, nothing saved", "PUT", "/admin/schools/{{school_id}}/permissions", as_="admin", status=422,
+        schema=ERROR, body=[{"key": "fly-to-the-moon", "students": True, "educators": True}]),
+    req("Admin may do everything", "GET", "/permissions/mine", as_="admin", status=200, schema=MY_PERMISSIONS,
+        spec="GET /api/v1/permissions/mine",
+        tests="pm.test('all true', () => pm.expect(Object.values(pm.response.json())).to.not.include(false));"),
+    req("Teacher's own answer matches the school", "GET", "/permissions/mine", as_="teacher", status=200, schema=MY_PERMISSIONS,
+        tests=f"pm.test('templates follows the educators switch', () => pm.expect(String(pm.response.json()['{FT}'])).to.eql(pm.collectionVariables.get('ft_educators')));"),
+    req("Student finds a template", "GET", "/projects", as_="student", status=200, schema=array(PROJECT), writes=True,
+        query={"kind": "template", "status": "published", "limit": "1"},
+        tests="\n".join([
+            "const found = pm.response.json();",
+            "pm.test('the school has a published template', () => pm.expect(found).to.have.lengthOf(1));",
+            save("template_id", "found[0] && found[0].id"),
+        ])),
+    req("Turn templates off for students", "PUT", "/admin/schools/{{school_id}}/permissions", as_="admin", status=200,
+        schema=array(PERMISSION), writes=True, spec="PUT /api/v1/admin/schools/{school}/permissions",
+        body=FT_BODY % "false",
+        tests=f"pm.test('saved', () => pm.expect(pm.response.json().find((r) => r.key === '{FT}').students).to.eql(false));"),
+    req("Student's own answer says no", "GET", "/permissions/mine", as_="student", status=200, schema=MY_PERMISSIONS, writes=True,
+        tests=f"pm.test('templates is false', () => pm.expect(pm.response.json()['{FT}']).to.eql(false));"),
+    req("Student may not copy the template (403)", "POST", "/projects", as_="student", status=403, schema=ERROR, writes=True,
+        body='{\n  "name": "Postman copy {{run_id}}",\n  "template_id": "{{template_id}}"\n}',
+        tests="pm.test('says why', () => pm.expect(pm.response.json().detail).to.include('templates'));"),
+    req("Put the setting back", "PUT", "/admin/schools/{{school_id}}/permissions", as_="admin", status=200,
+        schema=array(PERMISSION), writes=True, body=FT_BODY % "{{ft_students}}",
+        tests=f"pm.test('as it was', () => pm.expect(String(pm.response.json().find((r) => r.key === '{FT}').students)).to.eql(pm.collectionVariables.get('ft_students')));"),
 ])
 
 COLLECTION = {
@@ -523,9 +711,11 @@ COLLECTION = {
     "variable": [{"key": k, "value": ""} for k in (
         "run_id", "admin_id", "school_id", "teacher_id", "teacher_class_ids", "student_id", "student2_id", "class_id",
         "project_id", "version_id", "my_total", "media_project_id", "media_id", "link_id", "source_id", "copy_id",
-        "copy_slug", "library_asset_id", "account_id",
+        "copy_slug", "library_asset_id", "account_id", "pack_slug",
+        "ft_students", "ft_educators", "ft_can_adjust", "template_id",
     )],
-    "item": [health, auth, me, classes, projects, media, submissions, public, analytics, library, admin],
+    "item": [health, auth, me, classes, projects, media, submissions, public, analytics, library, packs, admin,
+             permissions],
 }
 
 
