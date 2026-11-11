@@ -120,7 +120,7 @@ EVERY TIME YOU RUN THE APP
 7. OPEN TWO COMMAND PROMPT TERMINALS
 
    TERMINAL 1 - BACKEND
-   > cd C:\Project5_DoReMi-yaki_MockPrototype\VectorSpace\apps\api
+   > cd C:\Project5_Team17_DoReMi-yaki\VectorSpace\apps\api
    > .\.venv\Scripts\python.exe -m uvicorn app.main:app --reload --port 8000
 
      If that is blocked by "Device Guard policy", use the workaround near the top:
@@ -129,7 +129,7 @@ EVERY TIME YOU RUN THE APP
    > %PY% -m uvicorn app.main:app --reload --port 8000
 
    TERMINAL 2 - FRONTEND
-   > cd C:\Project5_DoReMi-yaki_MockPrototype\VectorSpace
+   > cd C:\Project5_Team17_DoReMi-yaki\VectorSpace
    > npm run dev
 
    Open: http://localhost:5173
