@@ -37,7 +37,6 @@
 import { AssetKind, type ProjectData } from '../project/model'
 import { getUserModelUrlModifier } from './userAssets'
 import { registerLocalAsset, resolveLocalAssetUrl } from '../content/assetResolution'
-import { registerPlaceholderModels } from './placeholderModels'
 
 // ── CATALOGUE CATEGORIES ──
 // The catalogue's tabs, left to right. Each asset lists the tabs it shows under
@@ -123,6 +122,7 @@ const BUNDLED_CATEGORIES: Record<string, CatalogueCategoryId[]> = {
   arrow: ['signs'],
   pedestal: ['misc'],
   stanchion: ['misc'],
+  bench: ['misc'],
   // fossil scans (CC0, Smithsonian, Digital Atlas of Ancient Life and Virtual Museums of Malopolska, via Sketchfab); credits in assets/CREDITS.md
   triceratops: ['exhibits'],
   mammoth: ['exhibits'],
@@ -163,9 +163,6 @@ export const registerPackModels = (assets: readonly AssetDefinition[]): void => 
     if (asset.modelUrl) registerLocalAsset(asset.assetId, { url: asset.modelUrl })
   })
 }
-
-// three.js stand-ins for models not made yet, temporary placeholder
-registerPlaceholderModels()
 
 // The single place renderer code resolves a model SceneObject's assetId to a URL.
 export const resolveModelUrl = (assetId: string): string | undefined => resolveLocalAssetUrl(assetId)
