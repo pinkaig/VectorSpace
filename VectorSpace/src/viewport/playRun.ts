@@ -9,11 +9,10 @@
  *              Reproduction or disclosure of this file or its contents without the
  *              prior written consent of DigiPen Institute of Technology is prohibited.
  */
-
 import type { CameraPose, InteractionRule, SceneObject, ZoneDefinition } from '../project/model'
 import {
-  createRuntimeState,
   dispatch,
+  enterRoom,
   resetRuntime,
   type ActionRegistry,
   type ActionSequencer,
@@ -57,6 +56,9 @@ export const createPlayRun = (deps: PlayRunDeps): PlayRun => {
   let runtimeState: RuntimeState | null = null
   // the room the run started in: going through a door starts the next room's run afresh
   let runSceneId = ''
+
+  // The live pieces resetRuntime / enterRoom tear down
+  const session = () => ({ sequencer, effects, zones: deps.getZoneTracker() })
 
   /**
    * dispatch() takes a ProjectData for rule context but must never mutate it.
@@ -102,22 +104,20 @@ export const createPlayRun = (deps: PlayRunDeps): PlayRun => {
     }
   }
 
-  const startRun = () => {
+  // Every arrival (Play starts, R restart, door) goes through enterRoom, so there is one path into a room
+  const arrive = () => {
     const { sceneId } = getData()
-    runtimeState = createRuntimeState(sceneId)
+    const entry = enterRoom(session(), sceneId) // reset leftovers, fresh state, sceneStart to fire
+    runtimeState = entry.state
     runSceneId = sceneId
-    deps.getZoneTracker().reset()
-    emit({ kind: 'sceneStart' })
+    for (const event of entry.events) emit(event) // after the state is stored, or emit ignores the event
   }
 
   /** Shared by "exit play mode" and "restart scene", per the design doc. */
   const stopRun = (restart: boolean) => {
     // Clear the run first: resetting closes open cards, and those close events must not fire card-closed rules mid-restart
     runtimeState = null
-    runtimeState = resetRuntime(
-      { sequencer, effects, zones: deps.getZoneTracker() },
-      { restart, sceneId: getData().sceneId },
-    )
+    resetRuntime(session(), { restart: false }) // tear down only; arrive() makes the new state
     // effects.disposeAll() above already stops every voice started via playAudio
     // (each executor registers a disposer), but stopping all audio also catches anything
     // that never made it out of the pre-unlock queue.
@@ -126,14 +126,14 @@ export const createPlayRun = (deps: PlayRunDeps): PlayRun => {
     // from it is the whole visual reset.
     deps.onReset()
     runSceneId = getData().sceneId
-    if (restart) emit({ kind: 'sceneStart' })
+    if (restart) arrive()
   }
 
   return {
     emit,
     update: (playing) => {
       // same three cases the frame loop used to check inline
-      if (playing && !runtimeState) startRun()
+      if (playing && !runtimeState) arrive()
       else if (playing && runSceneId !== getData().sceneId) stopRun(true)
       else if (!playing && runtimeState) stopRun(false)
     },
