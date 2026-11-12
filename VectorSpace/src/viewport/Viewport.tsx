@@ -243,6 +243,8 @@ export interface ViewportHandle {
    * "Exit simulation" gets the same teardown via unmount.
    */
   restartRuntime: () => void
+  /** Play mode: call just before switching rooms, while the old room is still loaded (runs exitRoom). */
+  exitRoom: () => void
   /** Snaps to a preset view; Top/Front/Side switch to orthographic, Angled back to perspective. */
   setViewPreset: (preset: ViewPreset) => void
   /** Dolly toward (< 1) or away from (> 1) the orbit pivot. */
@@ -362,6 +364,8 @@ const Viewport = forwardRef<ViewportHandle, ViewportProps>(function Viewport(
   const orbitPoseRef = useRef<{ position: THREE.Vector3; target: THREE.Vector3; up: THREE.Vector3 } | null>(null)
   // Set by the setup effect; lets the imperative handle reach the live run.
   const restartRuntimeRef = useRef<() => void>(() => {})
+  // Set by the setup effect; lets RuntimeView end this room's run before it switches rooms
+  const exitRoomRef = useRef<() => void>(() => {})
   // The live AudioSystem (set by the setup effect) and the visitor's master settings, read by that
   // effect at creation and applied by the effect below whenever the visitor changes them.
   const audioRef = useRef<AudioSystem | null>(null)
@@ -420,6 +424,7 @@ const Viewport = forwardRef<ViewportHandle, ViewportProps>(function Viewport(
       return getCameraPose(camera)
     },
     restartRuntime: () => restartRuntimeRef.current(),
+    exitRoom: () => exitRoomRef.current(),
     setViewPreset: (preset) => viewActionsRef.current.setViewPreset(preset),
     zoomBy: (factor) => viewActionsRef.current.zoomBy(factor),
     focusSelected: () => viewActionsRef.current.focusSelected(),
@@ -643,6 +648,7 @@ const Viewport = forwardRef<ViewportHandle, ViewportProps>(function Viewport(
       effects,
       actions,
       getZoneTracker: () => zoneTracker, // the tracker is rebuilt below when zones change
+      occupiedZoneIds, // so leave() can fire zone exits for the zones the visitor is standing in
       stopAudio: () => audio.stopAll(),
       onClick: (objectId) => { // built-in click card/video needs the text system, so it stays here
         const panel = clickPanelFor((dataRef.current.objects as readonly SceneObject[]).find((object) => object.id === objectId))
@@ -653,6 +659,7 @@ const Viewport = forwardRef<ViewportHandle, ViewportProps>(function Viewport(
       },
       onReset: () => { synced = null }, // one rebuild from the untouched project data
     })
+    exitRoomRef.current = () => playRun.leave() // reachable from RuntimeView through the handle
     const emitRuntimeEvent = playRun.emit // existing callers (text bridge, clicks, tour spots) keep the same name
 
     // Rules can chain on panels ("when the intro panel closes, start the
@@ -668,6 +675,8 @@ const Viewport = forwardRef<ViewportHandle, ViewportProps>(function Viewport(
       playMovement.cancel()
       applyPoseRef.current(entrancePoseRef.current())
     }
+
+    exitRoomRef.current = () => {}
 
     // Camera actions shared by the floating view controls and the F / H shortcuts.
     // Orbit mode only: walk mode has no pivot to snap, zoom toward or frame around.

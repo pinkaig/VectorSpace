@@ -1,8 +1,8 @@
 /**
  * @file        playRun.ts
  * @project     VectorSpace
- * @author      Sherman Goh Wee Hao
  * @author      Chloe Lau Rey En
+ * @author      Sherman Goh Wee Hao
  * @brief       The play-mode run lifecycle (start, restart, room change, stop) and the single
  *              path from runtime events into the dispatcher. Moved out of Viewport.tsx.
  * @copyright   Copyright (C) 2026 DigiPen Institute of Technology.
@@ -13,6 +13,7 @@ import type { CameraPose, InteractionRule, SceneObject, ZoneDefinition } from '.
 import {
   dispatch,
   enterRoom,
+  exitRoom,
   resetRuntime,
   type ActionRegistry,
   type ActionSequencer,
@@ -38,6 +39,7 @@ export interface PlayRunDeps {
   effects: EffectRegistry
   actions: ActionRegistry
   getZoneTracker: () => ZoneTracker // a getter because the Viewport rebuilds the tracker when zones change
+  occupiedZoneIds: Set<string> // zones the visitor is in right now, kept up to date by the Viewport's zone tick
   stopAudio: () => void // the AudioSystem stays in the Viewport; the run only needs to silence it
   onClick: (objectId: string) => void // built-in "click shows its card or video", which needs the text system
   onReset: () => void // forces one object rebuild from the untouched project data
@@ -49,6 +51,7 @@ export interface PlayRun {
   isRunning: () => boolean
   restart: () => void
   stop: () => void
+  leave: () => void // call before switching rooms, while the old room is still loaded
 }
 
 export const createPlayRun = (deps: PlayRunDeps): PlayRun => {
@@ -56,8 +59,10 @@ export const createPlayRun = (deps: PlayRunDeps): PlayRun => {
   let runtimeState: RuntimeState | null = null
   // the room the run started in: going through a door starts the next room's run afresh
   let runSceneId = ''
+  // the room just left through a door: update() waits for the next room instead of restarting this one
+  let leftSceneId: string | null = null
 
-  // The live pieces resetRuntime / enterRoom tear down
+  // The live pieces resetRuntime / enterRoom / exitRoom tear down
   const session = () => ({ sequencer, effects, zones: deps.getZoneTracker() })
 
   /**
@@ -115,6 +120,7 @@ export const createPlayRun = (deps: PlayRunDeps): PlayRun => {
 
   /** Shared by "exit play mode" and "restart scene", per the design doc. */
   const stopRun = (restart: boolean) => {
+    leftSceneId = null // exiting Play or restarting cancels any pending room change
     // Clear the run first: resetting closes open cards, and those close events must not fire card-closed rules mid-restart
     runtimeState = null
     resetRuntime(session(), { restart: false }) // tear down only; arrive() makes the new state
@@ -129,16 +135,35 @@ export const createPlayRun = (deps: PlayRunDeps): PlayRun => {
     if (restart) arrive()
   }
 
+  // Leaving through a door: fire zone exits while the old room still exists, then tear it down
+  const leave = () => {
+    if (!runtimeState) return // not running (e.g. edit mode), nothing to leave
+    leftSceneId = runSceneId
+    exitRoom(session(), {
+      occupantId: 'viewer', // same id the Viewport's zone tick uses for the visitor's camera
+      occupiedZoneIds: [...deps.occupiedZoneIds], // copy, because we clear the set right after
+      emit,
+      detach: () => { runtimeState = null }, // so fact cards closed by the teardown don't fire card-closed rules
+    })
+    deps.occupiedZoneIds.clear()
+    deps.stopAudio()
+    deps.onReset()
+  }
+
   return {
     emit,
     update: (playing) => {
-      // same three cases the frame loop used to check inline
-      if (playing && !runtimeState) arrive()
-      else if (playing && runSceneId !== getData().sceneId) stopRun(true)
+      const { sceneId } = getData()
+      if (playing && !runtimeState) {
+        if (leftSceneId === sceneId) return // just left this room; wait until the new room's data arrives
+        leftSceneId = null
+        arrive()
+      } else if (playing && runSceneId !== sceneId) stopRun(true) // fallback for room changes that skipped leave()
       else if (!playing && runtimeState) stopRun(false)
     },
     isRunning: () => runtimeState !== null,
     restart: () => stopRun(true),
     stop: () => stopRun(false),
+    leave,
   }
 }
