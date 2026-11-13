@@ -127,7 +127,10 @@ export default function RuntimeView({ project, onExit, title, exitLabel = "Back 
   // through a door: into the room beside, arriving at its door back to this one
   const goThrough = (sceneId: string) => {
     const door = doors.find((item) => item.sceneId === sceneId);
-    if (door) setRoom({ id: sceneId, arrivedFrom: OPPOSITE_SIDE[door.side] });
+    if (door) {
+      viewportRef.current?.exitRoom(); // end this room's run while its objects are still loaded (PROJ5-218)
+      setRoom({ id: sceneId, arrivedFrom: OPPOSITE_SIDE[door.side] });
+    }
   };
   const roomNumber = project.scenes.indexOf(scene) + 1;
   const viewportRef = useRef<ViewportHandle>(null);
