@@ -141,7 +141,7 @@ export const whenFromRule = (rule: InteractionRule): { trigger: string; triggerP
 })
 
 // reads a saved action back into the THEN picker's terms; null for an action the picker can't show
-export const choiceFromAction = (action: ActionSpec | undefined, project: ProjectData): ReactionChoice | null => {
+export const choiceFromAction = (action: ActionSpec | undefined, project: Pick<ProjectData, 'textAssets'>): ReactionChoice | null => { // only the messages are read
   const params = action?.params ?? {}
   if (action?.kind === 'showPanel' && typeof params.attachmentId === 'string') return { action: 'showCard', attachmentId: params.attachmentId }
   if (action?.kind === 'showPanel' && typeof params.assetId === 'string') {

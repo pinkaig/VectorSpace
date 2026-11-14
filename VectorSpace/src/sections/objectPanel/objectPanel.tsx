@@ -16,8 +16,8 @@
  */
 /******************************************************************************/
 import { useState } from 'react'
-import type { InteractionRule } from '@vectorspace/project'
-import type { ClickRuleChoice } from '../../editor/ruleEditorOperations'
+import type { InteractionRule, TextAssetMeta } from '@vectorspace/project'
+import type { ReactionChoice, ReactionWhen } from '../../editor/ruleEditorOperations'
 import type { CardInput } from '../../editor/cardEditorOperations'
 import type { CardTask } from '../../project/model'
 import { InfoCardSection, type MediaChoice } from './InfoCardSection'
@@ -67,8 +67,11 @@ export type ObjectPanelProps = {
   // Move tool, no position numbers). Absent = it moves freely.
   onSpot?: number
   rules: InteractionRule[]
-  onAddRule: (choice: ClickRuleChoice) => void
+  onAddRule: (when: ReactionWhen, choice: ReactionChoice) => string | null // returns the new rule's id
+  onUpdateRule?: (ruleId: string, when: ReactionWhen, choice: ReactionChoice) => void // absent = edits aren't saved (layout test)
   onRemoveRule: (ruleId: string) => void
+  roomName?: string // the object's room, for "Which room?"
+  textAssets?: readonly TextAssetMeta[] // so Edit can show an older reaction's message
   // Info tab. All optional, so a caller that has not connected them yet still works.
   // onSaveCard and onSaveVideo return an error to show, or null when saved.
   infoCard?: CardInput | null
@@ -189,7 +192,10 @@ export function ObjectPanel(props: ObjectPanelProps) {
           suggest={suggestFor === object.id}
           onDismissSuggest={() => setSuggestFor(null)}
           onAdd={props.onAddRule}
+          onUpdate={props.onUpdateRule}
           onRemove={props.onRemoveRule}
+          roomName={props.roomName}
+          textAssets={props.textAssets}
         />
       )}
     </section>

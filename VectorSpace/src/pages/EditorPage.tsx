@@ -282,7 +282,7 @@ export default function EditorPage({ start, preview = false }: { start?: Project
     addObject, updateSelected, moveObject, scaleObject, rotateObject,
     renameSelected, setSelectedAssetId, deleteSelected, duplicateSelected, reparentObjectTo,
     indentObject, outdentObject, setSelectedVisible, setSelectedEnabled,
-    addSelectedClickRule, removeRuleById, addScene, removeScene, moveSceneInOrder, renameScene, setSceneSurfaces,
+    addRule, updateRuleById, removeRuleById, addScene, removeScene, moveSceneInOrder, renameScene, setSceneSurfaces,
   } = useSceneEditing({
     project, scene, selected, setSelectedId, commit, runCommand, viewportRef,
     // a student (or a teacher previewing as one) can't change what the teacher locked
@@ -886,8 +886,11 @@ export default function EditorPage({ start, preview = false }: { start?: Project
             locked={selectedLocked}
             onSpot={selectedSpot ?? undefined}
             rules={(project.rules ?? []).filter((rule) => rule.objectId === panelObject.id)}
-            onAddRule={addSelectedClickRule}
+            onAddRule={addRule}
+            onUpdateRule={updateRuleById}
             onRemoveRule={removeRuleById}
+            roomName={scene.name}
+            textAssets={project.textAssets}
             infoCard={cardInputFor(project, panelObject)}
             infoCardId={findCard(project, panelObject)?.attachment.id}
             cardTasks={project.missionBrief?.cardTasks}
