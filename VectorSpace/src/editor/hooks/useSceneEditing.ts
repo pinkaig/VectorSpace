@@ -54,7 +54,7 @@ import {
   updateEditorTransform,
   type EditorCommandBuilder,
 } from '../editorOperations'
-import { addEditorClickRule, addEditorRule, removeEditorRule, updateEditorRule, type ClickRuleChoice, type ReactionChoice, type ReactionWhen } from '../ruleEditorOperations' // any-trigger add + edit for the WHEN-DO pickers
+import { addEditorRule, removeEditorRule, updateEditorRule, type ReactionChoice, type ReactionWhen } from '../ruleEditorOperations' // any-trigger add + edit for the reaction pickers
 import { grandparentId, previousSibling } from '../sceneTree'
 import { freeCell, isAllowedCell, roomAt, roomCell } from '../roomLayout'
 import { unlockNewObjects } from '../teacherTools'
@@ -175,12 +175,6 @@ export function useSceneEditing({ project, scene, selected, setSelectedId, commi
     commit('Set object visibility', setEditorObjectVisible(project, scene.id, selected.id, value).project)
   }
 
-  // adds a "when clicked" rule with the chosen action to the selected object as one undoable step
-  const addSelectedClickRule = (choice: ClickRuleChoice) => {
-    if (!selected) return
-    commit('Add interaction rule', addEditorClickRule(project, scene.id, selected.id, choice).project)
-  }
-
   // removes one interaction rule by its id as one undoable step
   const removeRuleById = (ruleId: string) => {
     commit('Remove interaction rule', removeEditorRule(project, ruleId).project)
@@ -252,7 +246,7 @@ export function useSceneEditing({ project, scene, selected, setSelectedId, commi
   return {
     setEnvironment, captureStartView, addObject, updateSelected, moveObject, scaleObject, rotateObject,
     renameSelected, setSelectedAssetId, deleteSelected, duplicateSelected, reparentObjectTo,
-    indentObject, outdentObject, setSelectedVisible, addSelectedClickRule, addRule, updateRuleById, removeRuleById,
+    indentObject, outdentObject, setSelectedVisible, addRule, updateRuleById, removeRuleById,
     setSelectedEnabled, addScene, removeScene, moveSceneInOrder, renameScene, setSceneSurfaces,
   }
 }

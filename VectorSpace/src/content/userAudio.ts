@@ -6,7 +6,7 @@
  * Mirrors userAssets.ts's role for GLB/GLTF models, but for audio: persists
  * imported .ogg/.mp3/.wav files in the browser's IndexedDB so they survive
  * reloads, and exposes them as AudioAssetDefinition entries that the rule
- * authoring dropdown (WhenDoRuleSection/RuleRow) can offer and audioResolution
+ * authoring dropdown (the Reactions tab's "Which sound?") can offer and audioResolution
  * can resolve to playable bytes. The bundled half of the catalog lives in
  * audioAssets.ts; this is the user half, the same split userAssets.ts/assets.ts
  * use for models.
@@ -79,8 +79,8 @@ const registerRecord = (record: StoredUserAudio): AudioAssetDefinition => {
     url,
     cacheStrategy: 'cached',
   }
-  // audioAssetCatalog is read directly (not via props) by WhenDoRuleSection's dropdown
-  // and RuleRow's label lookup, same as it's mutated in place by validateAudioCatalog —
+  // audioAssetCatalog is read directly (not via props) by the Reactions tab's sound list
+  // and its summary labels, same as it's mutated in place by validateAudioCatalog —
   // pushing here is what makes an upload show up in the rule-authoring dropdown at all.
   audioAssetCatalog.push(asset)
   return asset
