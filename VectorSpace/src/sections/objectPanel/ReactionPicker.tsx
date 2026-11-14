@@ -15,7 +15,7 @@
 import { useEffect, useMemo, useRef, useState, type RefObject } from 'react'
 import { createPortal } from 'react-dom'
 import { X } from 'lucide-react'
-import './reactionPicker.css'
+import './ReactionPicker.css'
 
 export interface PickerOption {
   id: string
