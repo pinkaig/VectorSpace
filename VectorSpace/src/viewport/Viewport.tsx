@@ -32,13 +32,9 @@ import {
   createActionRegistry,
   createActionSequencer,
   createEffectRegistry,
-  createRuntimeState,
   createZoneTracker,
-  dispatch,
-  resetRuntime,
-  type RuntimeEvent,
-  type RuntimeState,
 } from '../../packages/interaction/src/index'
+import { createPlayRun } from './playRun' // run lifecycle moved out to keep this file smaller
 import { AudioSystem, WebAudioBackend, registerAudioActions } from '../../packages/audio/src/index'
 import { clickPanelFor, registerMediaActions } from '../runtime/builtInInteractions'
 import { createInRoomMedia } from './inRoomMedia'
@@ -247,6 +243,8 @@ export interface ViewportHandle {
    * "Exit simulation" gets the same teardown via unmount.
    */
   restartRuntime: () => void
+  /** Play mode: call just before switching rooms, while the old room is still loaded (runs exitRoom). */
+  exitRoom: () => void
   /** Snaps to a preset view; Top/Front/Side switch to orthographic, Angled back to perspective. */
   setViewPreset: (preset: ViewPreset) => void
   /** Dolly toward (< 1) or away from (> 1) the orbit pivot. */
@@ -366,6 +364,8 @@ const Viewport = forwardRef<ViewportHandle, ViewportProps>(function Viewport(
   const orbitPoseRef = useRef<{ position: THREE.Vector3; target: THREE.Vector3; up: THREE.Vector3 } | null>(null)
   // Set by the setup effect; lets the imperative handle reach the live run.
   const restartRuntimeRef = useRef<() => void>(() => {})
+  // Set by the setup effect; lets RuntimeView end this room's run before it switches rooms
+  const exitRoomRef = useRef<() => void>(() => {})
   // The live AudioSystem (set by the setup effect) and the visitor's master settings, read by that
   // effect at creation and applied by the effect below whenever the visitor changes them.
   const audioRef = useRef<AudioSystem | null>(null)
@@ -424,6 +424,7 @@ const Viewport = forwardRef<ViewportHandle, ViewportProps>(function Viewport(
       return getCameraPose(camera)
     },
     restartRuntime: () => restartRuntimeRef.current(),
+    exitRoom: () => exitRoomRef.current(),
     setViewPreset: (preset) => viewActionsRef.current.setViewPreset(preset),
     zoomBy: (factor) => viewActionsRef.current.zoomBy(factor),
     focusSelected: () => viewActionsRef.current.focusSelected(),
@@ -633,7 +634,6 @@ const Viewport = forwardRef<ViewportHandle, ViewportProps>(function Viewport(
       }
       return undefined
     })
-
     
     actions.register(CHANGE_COLOR_KIND, createChangeColorExecutor(objectsGroup)) // wires "changeColor" to the real executor function
     
@@ -641,95 +641,42 @@ const Viewport = forwardRef<ViewportHandle, ViewportProps>(function Viewport(
     let zonesSignature = JSON.stringify(dataRef.current.zones)
     zoneVisuals.rebuild(dataRef.current.zones)
     const occupiedZoneIds = new Set<string>()
-    let runtimeState: RuntimeState | null = null
-    // the room the run started in: going through a door starts the next room's run afresh
-    let runSceneId = ''
-
-    /**
-     * The single path from any event source into the pure dispatcher. Tier 1
-     * sources call this; it never runs on the frame loop itself.
-     */
-    const emitRuntimeEvent = (event: RuntimeEvent) => {
-      if (dataRef.current.runtimeMode !== 'play' || !runtimeState) return
-      // Built in: clicking a thing (or reaching it on a tour) shows its info card, or its
-      // video if it has no card, before and alongside any reactions the student added.
-      if (event.kind === 'click' && event.objectId) {
-        const panel = clickPanelFor((dataRef.current.objects as readonly SceneObject[]).find((object) => object.id === event.objectId))
+    // The run lifecycle (start, restart, room change, stop) lives in playRun.ts
+    const playRun = createPlayRun({
+      getData: () => dataRef.current,
+      sequencer,
+      effects,
+      actions,
+      getZoneTracker: () => zoneTracker, // the tracker is rebuilt below when zones change
+      occupiedZoneIds, // so leave() can fire zone exits for the zones the visitor is standing in
+      stopAudio: () => audio.stopAll(),
+      onClick: (objectId) => { // built-in click card/video needs the text system, so it stays here
+        const panel = clickPanelFor((dataRef.current.objects as readonly SceneObject[]).find((object) => object.id === objectId))
         if (panel) {
           const handle = text.open(panel)
           effects.add(() => handle.close())
         }
-      }
-      const result = dispatch(event, dataRef.current.rules, projectForDispatch(), runtimeState)
-      runtimeState = result.nextState
-      for (const action of result.actions) {
-        // Executors are registered by whoever owns the action vocabulary; an
-        // unregistered kind is a no-op, so an empty registry is harmless.
-        void actions.execute(action, { state: runtimeState, effects }).then((next) => {
-          runtimeState = next
-        })
-      }
-    }
+      },
+      onReset: () => { synced = null }, // one rebuild from the untouched project data
+    })
+    exitRoomRef.current = () => playRun.leave() // reachable from RuntimeView through the handle
+    const emitRuntimeEvent = playRun.emit // existing callers (text bridge, clicks, tour spots) keep the same name
 
     // Rules can chain on panels ("when the intro panel closes, start the
     // tour"); the bridge's re-entrancy guard stops a rule that opens or
     // closes panels from recursing back through the same emit.
     const unsubscribeTextBridge = createTextEventBridge(text.store, emitRuntimeEvent)
 
-    /**
-     * dispatch() takes a ProjectData for rule context but must never mutate it.
-     * The viewport only holds the active scene's objects, so this assembles the
-     * minimum shape the signature needs without copying the whole project.
-     */
-    const projectForDispatch = () => ({
-      schemaVersion: 1 as const,
-      id: 'runtime',
-      name: 'runtime',
-      activeSceneId: dataRef.current.sceneId,
-      scenes: [{
-        id: dataRef.current.sceneId,
-        name: 'runtime',
-        objects: dataRef.current.objects as SceneObject[],
-        environmentId: '',
-        startCamera: dataRef.current.startCamera,
-        zones: dataRef.current.zones as ZoneDefinition[],
-      }],
-      rules: dataRef.current.rules as InteractionRule[],
-    })
-
-    const startRun = () => {
-      runtimeState = createRuntimeState(dataRef.current.sceneId)
-      runSceneId = dataRef.current.sceneId
-      zoneTracker.reset()
-      emitRuntimeEvent({ kind: 'sceneStart' })
-    }
-
-    /** Shared by "exit play mode" and "restart scene", per the design doc. */
-    const stopRun = (restart: boolean) => {
-      // Clear the run first: resetting closes open cards, and those close events must not fire card-closed rules mid-restart
-      runtimeState = null
-      runtimeState = resetRuntime(
-        { sequencer, effects, zones: zoneTracker },
-        { restart, sceneId: dataRef.current.sceneId },
-      )
-      // effects.disposeAll() above already stops every voice started via playAudio
-      // (each executor registers a disposer), but stopAll() also catches anything
-      // that never made it out of the pre-unlock queue.
-      audio.stopAll()
-      // ProjectData was never mutated during the run, so forcing one rebuild
-      // from it is the whole visual reset.
-      synced = null
-      runSceneId = dataRef.current.sceneId
-      if (restart) emitRuntimeEvent({ kind: 'sceneStart' })
-    }
     // Restarting a walkthrough must return the visitor to the start view — otherwise
     // a scene with no rule-driven visual change looks like the R key did nothing.
     restartRuntimeRef.current = () => {
       if (dataRef.current.runtimeMode !== 'play') return
-      stopRun(true)
+      playRun.restart()
       playMovement.cancel()
       applyPoseRef.current(entrancePoseRef.current())
     }
+
+    exitRoomRef.current = () => {}
 
     // Camera actions shared by the floating view controls and the F / H shortcuts.
     // Orbit mode only: walk mode has no pivot to snap, zoom toward or frame around.
@@ -1052,13 +999,8 @@ const Viewport = forwardRef<ViewportHandle, ViewportProps>(function Viewport(
       const playing = dataRef.current.runtimeMode === 'play'
       // The floor grid only appears in edit mode
       grid.visible = !playing
-      if (playing && !runtimeState) {
-        startRun()
-      } else if (playing && runSceneId !== dataRef.current.sceneId) {
-        stopRun(true)
-      } else if (!playing && runtimeState) {
-        stopRun(false)
-      }
+      playRun.update(playing) // start, room change or stop, decided in playRun.ts
+
       // Rebuilt whenever the authored zones actually change, in both edit and play
       // mode, so zone placement is visible while authoring, not only while running.
       const zoneSignature = JSON.stringify(dataRef.current.zones)
@@ -1068,7 +1010,8 @@ const Viewport = forwardRef<ViewportHandle, ViewportProps>(function Viewport(
         zoneVisuals.rebuild(dataRef.current.zones)
         occupiedZoneIds.clear()
       }
-      if (playing && runtimeState) {
+
+      if (playing && playRun.isRunning()) {
         // Tier 1 spatial: the visitor's camera is the occupant, diffed against
         // live world transforms. Edge-triggered inside the tracker, so this
         // emits only on a transition.
@@ -1137,7 +1080,7 @@ const Viewport = forwardRef<ViewportHandle, ViewportProps>(function Viewport(
       stopCatalogWatch()
       // Unmounting is an exit from play mode: stop sequencing and dispose every
       // registered side effect, or a panel/audio element outlives its scene.
-      stopRun(false)
+      playRun.stop()
       document.removeEventListener('visibilitychange', onVisibilityChange)
       renderer.domElement.removeEventListener('pointerdown', onGestureUnlock)
       renderer.domElement.removeEventListener('pointerdown', onPickDown)
