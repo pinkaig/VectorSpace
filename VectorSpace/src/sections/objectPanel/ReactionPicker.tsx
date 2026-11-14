@@ -81,10 +81,12 @@ export function ReactionPicker({ tone, title, placeholder, options, suggested, t
     </button>
   )
 
+  // keep the whole card on screen: level with the reaction, but moved up if it would run off the bottom
+  const placedTop = Math.max(12, Math.min(top, window.innerHeight - 360)) // 360px fits the title, search and a few rows
   // drawn into <body> so the sliding panel's overflow or transform can't clip or move it
   return createPortal(
-    <div className="reaction-picker-place" style={{ paddingTop: top }}>
-      <div className="reaction-picker" role="dialog" aria-label={title}>
+    <div className="reaction-picker-place" style={{ paddingTop: placedTop }}>
+      <div className="reaction-picker" role="dialog" aria-label={title} style={{ maxHeight: `calc(100vh - ${placedTop + 12}px)` }}>
         <div className="reaction-picker-head">
           <span className="reaction-picker-title">{title}</span>
           <button type="button" className="reaction-picker-close" onClick={onClose} aria-label="Close"><X size={16} /></button>

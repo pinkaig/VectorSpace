@@ -890,6 +890,12 @@ export default function EditorPage({ start, preview = false }: { start?: Project
             onUpdateRule={updateRuleById}
             onRemoveRule={removeRuleById}
             roomName={scene.name}
+
+            roomCards={scene.objects.flatMap((object) => {
+              const card = findCard(project, object) // every fact card in this room, for "Which card?"
+              return card ? [{ id: card.attachment.id, title: card.attachment.presentation.title || object.name }] : []
+            })}
+            
             textAssets={project.textAssets}
             infoCard={cardInputFor(project, panelObject)}
             infoCardId={findCard(project, panelObject)?.attachment.id}

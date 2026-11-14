@@ -22,7 +22,7 @@ import type { CardInput } from '../../editor/cardEditorOperations'
 import type { CardTask } from '../../project/model'
 import { InfoCardSection, type MediaChoice } from './InfoCardSection'
 export type { MediaChoice } from './InfoCardSection'
-import { ReactionsSection } from './ReactionsSection'
+import { ReactionsSection, type RoomCard } from './ReactionsSection'
 import './objectPanel.css'
 
 export type Vec3 = [number, number, number]
@@ -71,6 +71,7 @@ export type ObjectPanelProps = {
   onUpdateRule?: (ruleId: string, when: ReactionWhen, choice: ReactionChoice) => void // absent = edits aren't saved (layout test)
   onRemoveRule: (ruleId: string) => void
   roomName?: string // the object's room, for "Which room?"
+  roomCards?: readonly RoomCard[] // every fact card in the room, for "Which Card?" dropdown
   textAssets?: readonly TextAssetMeta[] // so Edit can show an older reaction's message
   // Info tab. All optional, so a caller that has not connected them yet still works.
   // onSaveCard and onSaveVideo return an error to show, or null when saved.
@@ -195,6 +196,7 @@ export function ObjectPanel(props: ObjectPanelProps) {
           onUpdate={props.onUpdateRule}
           onRemove={props.onRemoveRule}
           roomName={props.roomName}
+          roomCards={props.roomCards}
           textAssets={props.textAssets}
         />
       )}
