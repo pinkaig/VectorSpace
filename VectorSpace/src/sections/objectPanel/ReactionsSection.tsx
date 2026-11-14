@@ -86,6 +86,9 @@ const defaultSoundId = audioAssetCatalog.find((asset) => asset.defaultChannel ==
 // the id the open reaction uses before it's saved
 const DRAFT = 'draft'
 
+// the picker row id for the green SUGGESTED row
+const SUGGESTED_ID = 'suggested-card-closed'
+
 // the curved line that joins a follow-up to its WHEN or THEN button
 const Elbow = ({ tone }: { tone: 'when' | 'then' }) => (
   <svg className={`react-elbow ${tone}`} width="14" height="22" viewBox="0 0 14 22" aria-hidden="true"><path d="M3 0v13a4 4 0 004 4h6" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" /></svg>
@@ -115,6 +118,7 @@ interface OpenReactionProps {
   videoId?: string
   roomName?: string
   roomCards: readonly RoomCard[]
+  suggestCard?: RoomCard // this object's card, when another reaction already shows it
   textAssets: readonly TextAssetMeta[]
   onAdd: (when: ReactionWhen, choice: ReactionChoice) => string | null
   onUpdate?: (ruleId: string, when: ReactionWhen, choice: ReactionChoice) => void
@@ -127,7 +131,7 @@ interface OpenReactionProps {
 type SaveOverrides = { sound?: string; colour?: string; words?: string; card?: string | null }
 
 // the one reaction being edited: WHEN and THEN buttons, their follow-ups, and Delete / Try it / Done
-function OpenReaction({ num, rule, presetThen, cardId, videoId, roomName, roomCards, textAssets, onAdd, onUpdate, onRemove, onSaved, onClose }: OpenReactionProps) {
+function OpenReaction({ num, rule, presetThen, cardId, videoId, roomName, roomCards, suggestCard, textAssets, onAdd, onUpdate, onRemove, onSaved, onClose }: OpenReactionProps) {
   const initialWhen = rule ? whenFromRule(rule).trigger : null
   const initialChoice = rule ? choiceFromAction(rule.actions[0], { textAssets: [...textAssets] }) : null // fills the pickers for Edit
   const savedCard = rule?.triggerParams?.cardId
@@ -182,6 +186,14 @@ function OpenReaction({ num, rule, presetThen, cardId, videoId, roomName, roomCa
   }
 
   const pickWhen = (id: string) => {
+    if (id === SUGGESTED_ID && suggestCard) { // the suggestion: "closes a card" with this object's card already chosen
+      setWhen('panelClosed')
+      setWhenCard(suggestCard.id)
+      setPicker(then ? null : 'then')
+      save('panelClosed', then, { card: suggestCard.id })
+      return
+    }
+
     const allowed = cardsFor(then)
     // "closes a card" starts on the card already chosen if it's still allowed, else the first allowed one
     const card = id === 'panelClosed' ? (allowed.some((item) => item.id === whenCard) ? whenCard : allowed[0]?.id ?? null) : null
@@ -206,6 +218,13 @@ function OpenReaction({ num, rule, presetThen, cardId, videoId, roomName, roomCa
       : name === 'panelClosed' && cardsFor(then).length === 0 ? 'No other fact cards here' // nothing to pick in "Which card?"
         : undefined,
   }))
+
+  // the green SUGGESTED row: only when it's allowed (no loop) and not already what WHEN is set to
+  const suggested: PickerOption | undefined =
+    suggestCard && cardsFor(then).some((card) => card.id === suggestCard.id) && !(when === 'panelClosed' && whenCard === suggestCard.id)
+      ? { id: SUGGESTED_ID, label: `someone closes a card · ${suggestCard.title}`, description: 'Do something next, after visitors close it' }
+      : undefined
+
   // THEN rows; a card or video can only be shown if this object has one, and never the card that's closing
   const thenOptions: PickerOption[] = THEN_ROWS.map((row) => ({
     ...row,
@@ -311,7 +330,7 @@ function OpenReaction({ num, rule, presetThen, cardId, videoId, roomName, roomCa
 
       {picker === 'when' && (
         <ReactionPicker key="when" tone="when" title="When… what starts it?" placeholder='Search, like "click" or "zone"'
-          options={whenOptions} top={pickerTop} returnFocusTo={whenRef} onPick={pickWhen} onClose={() => setPicker(null)} />
+          options={whenOptions} suggested={suggested} top={pickerTop} returnFocusTo={whenRef} onPick={pickWhen} onClose={() => setPicker(null)} />
       )}
       {picker === 'then' && (
         <ReactionPicker key="then" tone="then" title="Then… what happens?" placeholder='Search, like "sound" or "card"'
@@ -347,6 +366,12 @@ export function ReactionsSection({ rules, cardId, videoId, roomName, roomCards =
   }
 
   const shared = { cardId, videoId, roomName, roomCards, textAssets, onAdd, onUpdate, onRemove, onClose: () => setOpenId(null) }
+  const ownCard = roomCards.find((card) => card.id === cardId)
+  // suggest "closes a card" when some OTHER reaction on this object shows its card
+  const suggestFor = (ruleId?: string) =>
+    ownCard && rules.some((rule) => rule.id !== ruleId && rule.actions.some((action) => action.kind === 'showPanel' && action.params?.attachmentId === cardId))
+      ? ownCard
+      : undefined
 
   return (
     <div className="object-panel-tab-body react-list">
@@ -375,10 +400,10 @@ export function ReactionsSection({ rules, cardId, videoId, roomName, roomCards =
       )}
 
       {rules.map((rule, index) => activeId === rule.id
-        ? <OpenReaction key={`open-${rule.id}`} num={index + 1} rule={rule} onSaved={setOpenId} {...shared} />
+        ? <OpenReaction key={`open-${rule.id}`} num={index + 1} rule={rule} suggestCard={suggestFor(rule.id)} onSaved={setOpenId} {...shared} />
         : <RuleCard key={rule.id} rule={rule} num={index + 1} roomCards={roomCards} onEdit={() => setOpenId(rule.id)} />)}
 
-      {activeId === DRAFT && <OpenReaction key="draft" num={rules.length + 1} presetThen={preset} onSaved={setOpenId} {...shared} />}
+      {activeId === DRAFT && <OpenReaction key="draft" num={rules.length + 1} presetThen={preset} suggestCard={suggestFor()} onSaved={setOpenId} {...shared} />}
 
       {/* only offered when nothing is open, as in the prototype */}
       {activeId === null && <button className="react-add" onClick={() => startNew()}>+ Add reaction</button>}
