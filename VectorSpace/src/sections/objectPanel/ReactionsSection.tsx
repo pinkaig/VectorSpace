@@ -29,7 +29,7 @@ import { CHANGE_COLOR_KIND } from '../../viewport/actions/changeColorActionBuild
 import { MAX_MESSAGE_LENGTH, choiceFromAction, whenFromRule, type ReactionChoice, type ReactionWhen } from '../../editor/ruleEditorOperations'
 import { ReactionPicker, type PickerOption } from './ReactionPicker'
 import { FollowUpSelect } from './FollowUpSelect'
-import './reactionsSection.css'
+import './ReactionsSection.css'
 
 // one fact card in the room, for "Which card?"
 export type RoomCard = { id: string; title: string }
