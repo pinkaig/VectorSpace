@@ -83,6 +83,20 @@ const thenQuestion: Partial<Record<ThenAction, string>> = { changeColor: 'Which 
 // the first sound effect in the catalog, a sensible default, falling back to any sound
 const defaultSoundId = audioAssetCatalog.find((asset) => asset.defaultChannel === 'sfx')?.assetId ?? audioAssetCatalog[0]?.assetId ?? ''
 
+// the picks a saved reaction shows; used when it opens and again when undo/redo changes it
+const picksFrom = (rule: InteractionRule, textAssets: readonly TextAssetMeta[]) => {
+  const choice = choiceFromAction(rule.actions[0], { textAssets: [...textAssets] })
+  const card = rule.triggerParams?.cardId
+  return {
+    when: whenFromRule(rule).trigger as string,
+    whenCard: typeof card === 'string' ? card : null,
+    then: choice?.action ?? null,
+    hex: choice?.action === 'changeColor' ? `#${choice.color.toString(16).padStart(6, '0')}` : '#ff0000',
+    soundId: choice?.action === 'playAudio' ? choice.assetId : defaultSoundId,
+    message: choice?.action === 'showText' ? choice.message : '',
+  }
+}
+
 // the id the open reaction uses before it's saved
 const DRAFT = 'draft'
 
@@ -132,23 +146,30 @@ type SaveOverrides = { sound?: string; colour?: string; words?: string; card?: s
 
 // the one reaction being edited: WHEN and THEN buttons, their follow-ups, and Delete / Try it / Done
 function OpenReaction({ num, rule, presetThen, cardId, videoId, roomName, roomCards, suggestCard, textAssets, onAdd, onUpdate, onRemove, onSaved, onClose }: OpenReactionProps) {
-  const initialWhen = rule ? whenFromRule(rule).trigger : null
-  const initialChoice = rule ? choiceFromAction(rule.actions[0], { textAssets: [...textAssets] }) : null // fills the pickers for Edit
-  const savedCard = rule?.triggerParams?.cardId
-  const [when, setWhen] = useState<string | null>(initialWhen)
-  const [whenCard, setWhenCard] = useState<string | null>(typeof savedCard === 'string' ? savedCard : null) // the card whose closing starts it
-  const [then, setThen] = useState<ThenAction | null>(initialChoice?.action ?? presetThen ?? null)
-  const [hex, setHex] = useState(initialChoice?.action === 'changeColor' ? `#${initialChoice.color.toString(16).padStart(6, '0')}` : '#ff0000')
-  const [soundId, setSoundId] = useState(initialChoice?.action === 'playAudio' ? initialChoice.assetId : defaultSoundId)
-  const [message, setMessage] = useState(initialChoice?.action === 'showText' ? initialChoice.message : '')
+  const initial = rule ? picksFrom(rule, textAssets) : null // fills the pickers for Edit
+  const [when, setWhen] = useState<string | null>(initial?.when ?? null)
+  const [whenCard, setWhenCard] = useState<string | null>(initial?.whenCard ?? null) // the card whose closing starts it
+  const [then, setThen] = useState<ThenAction | null>(initial?.then ?? presetThen ?? null)
+  const [hex, setHex] = useState(initial?.hex ?? '#ff0000')
+  const [soundId, setSoundId] = useState(initial?.soundId ?? defaultSoundId)
+  const [message, setMessage] = useState(initial?.message ?? '')
   const [picker, setPicker] = useState<'when' | 'then' | null>(null)
   const [pickerTop, setPickerTop] = useState(0)
   const [problem, setProblem] = useState<string | null>(null)
+
+  // undo/redo can change the saved rule while it's open, so copy its picks back in to keep the buttons honest
+  const ruleKey = rule ? JSON.stringify(rule) : null
+  const [seenKey, setSeenKey] = useState(ruleKey)
+  if (ruleKey !== seenKey) {
+    setSeenKey(ruleKey)
+    if (initial) { setWhen(initial.when); setWhenCard(initial.whenCard); setThen(initial.then); setHex(initial.hex); setSoundId(initial.soundId); setMessage(initial.message); setProblem(null) }
+  }
+
   const cardRef = useRef<HTMLDivElement>(null)
   const whenRef = useRef<HTMLButtonElement>(null)
   const thenRef = useRef<HTMLButtonElement>(null)
   // a saved action the THEN picker can't show (e.g. stop a sound): keep its words on the button
-  const oldThenLabel = rule && !initialChoice ? rule.actions.map(thenText).join(', then ') : null
+  const oldThenLabel = rule && !initial?.then ? rule.actions.map(thenText).join(', then ') : null
 
   // the cards "Which card?" may offer: never this object's own card while THEN shows it, or it would loop
   const cardsFor = (thenAction: ThenAction | null) => roomCards.filter((card) => !(thenAction === 'showCard' && card.id === cardId))
