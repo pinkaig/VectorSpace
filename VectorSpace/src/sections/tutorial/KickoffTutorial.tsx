@@ -60,11 +60,16 @@ export const markTutorialSeen = (): void => {
 };
 
 type KickoffTutorialProps = {
-  // Skip tutorial, Let's build or Escape: the editor closes it and marks it seen
+  // Skip tutorial, Let's build / Start building or Escape: the editor closes it and marks it seen
   onClose: () => void;
+  // Show me around (last tip only): the editor closes this and starts the spotlight tour.
+  // Left out, the last tip keeps its single Let's build button.
+  onShowAround?: () => void;
+  // false when the mission brief says no reactions (brief.tips.reactions): tip 1 says to skip step 3
+  reactionsOk?: boolean;
 };
 
-export function KickoffTutorial({ onClose }: KickoffTutorialProps) {
+export function KickoffTutorial({ onClose, onShowAround, reactionsOk = true }: KickoffTutorialProps) {
   // the masterlist Tip sound, as the tip appears
   useUiSoundIn("ui.tip");
   const [index, setIndex] = useState(0);
@@ -89,7 +94,22 @@ export function KickoffTutorial({ onClose }: KickoffTutorialProps) {
         <h2 id="kickoff-title" className="kickoff-title">
           {tip.title}
         </h2>
-        <p className="kickoff-text">{tip.text}</p>
+        <p className="kickoff-text">
+          {tip.text}
+          {/* tip 1 is about the 4 steps: say up front if the brief switches one off */}
+          {index === 0 && !reactionsOk && " Your mission brief says no reactions, so you can skip step 3."}
+        </p>
+        {last && onShowAround ? (
+          // the last tip (3.06 prototype): Start building, or Show me around for the spotlight tour
+          <div className="kickoff-actions">
+            <button type="button" className="kickoff-start" onClick={onClose}>
+              Start building
+            </button>
+            <button type="button" className="kickoff-next" onClick={onShowAround} autoFocus>
+              Show me around
+            </button>
+          </div>
+        ) : (
         <div className="kickoff-actions">
           <button type="button" className="kickoff-skip" onClick={onClose}>
             Skip tutorial
@@ -104,6 +124,7 @@ export function KickoffTutorial({ onClose }: KickoffTutorialProps) {
             {last ? "Let's build" : "Next"}
           </button>
         </div>
+        )}
       </div>
     </div>
   );

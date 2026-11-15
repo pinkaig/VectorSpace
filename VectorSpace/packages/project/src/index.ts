@@ -395,7 +395,8 @@ export interface MediaViewProps {
  * The mission brief a teacher writes on a template: what students must do (to-dos), what they
  * must keep to (rules), and when it is due. Copied with the template into every student's
  * project. To-do text is the teacher's own words; src/mission/parseTodo.ts works out what to
- * count from it each time, so nothing derived is stored here.
+ * count from it each time. The one derived thing stored is `tips` (below), worked out once
+ * when the brief is saved so the editor never has to read the sentences.
  */
 export interface MissionTodo {
   id: string
@@ -414,6 +415,15 @@ export interface MissionBrief {
   rules: MissionRule[]
   // info cards the teacher wants written; absent in briefs saved before card tasks
   cardTasks?: CardTask[]
+  // which tutorial tips should recommend a feature, set by tidyBrief() when the brief is saved.
+  // false = the brief rules it out ("No reactions"), so that tip advises against it.
+  // Absent (briefs saved before this) means every tip recommends as normal.
+  tips?: BriefTips
+}
+
+export interface BriefTips {
+  reactions: boolean
+  zones: boolean
 }
 
 export interface ProjectData {
