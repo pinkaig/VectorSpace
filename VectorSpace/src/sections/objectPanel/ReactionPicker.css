@@ -1,0 +1,210 @@
+/**
+ * @file        ReactionPicker.css
+ * @project     VectorSpace
+ * @author      Chloe Lau Rey En
+ * @brief       Styles for ReactionPicker: a white card left of the object panel (same placement
+ *              as the Step 3 tip), capitals title, search box, rows with a coloured dot, greyed
+ *              "Coming soon" rows and a green SUGGESTED row.
+ * @copyright   Copyright (C) 2026 DigiPen Institute of Technology.
+ *              Reproduction or disclosure of this file or its contents without the
+ *              prior written consent of DigiPen Institute of Technology is prohibited.
+ */
+/******************************************************************************/
+
+/* left of the 360px panel, like .reactions-tip-place; only the card takes clicks */
+.reaction-picker-place {
+  position: fixed;
+  inset: 0;
+  z-index: 210; /* above the Step 3 tip, which should be closed by then anyway */
+  display: flex;
+  justify-content: flex-end;
+  align-items: flex-start;
+  padding: 0 392px 12px 12px; /* paddingTop comes from the open reaction's position */
+  box-sizing: border-box;
+  pointer-events: none;
+}
+
+.reaction-picker {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  width: min(340px, 100%);
+  max-height: calc(100vh - 24px);
+  box-sizing: border-box;
+  padding: 14px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-popup);
+  background: var(--surface);
+  box-shadow: var(--shadow-popup);
+  font-family: var(--font-body);
+  color: var(--ink);
+  pointer-events: auto;
+}
+
+.reaction-picker-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.reaction-picker-title {
+  font-size: 12px;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  text-transform: uppercase; /* "WHEN… WHAT STARTS IT?" */
+  color: var(--text-muted);
+}
+
+.reaction-picker-close {
+  display: grid;
+  place-items: center;
+  width: 28px; /* 24px+ target, WCAG 2.5.8 */
+  height: 28px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: none;
+  color: var(--text-2);
+  cursor: pointer;
+}
+
+.reaction-picker-search {
+  width: 100%;
+  box-sizing: border-box;
+  padding: 8px 10px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  font: inherit;
+  font-size: 13px;
+}
+
+.reaction-picker-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-height: 0; /* lets the list shrink inside the card, so overflow-y can scroll it */
+  overflow-y: auto; /* long lists scroll inside the card, not the page */
+}
+
+.reaction-picker-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  width: 100%;
+  padding: 8px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: none;
+  font: inherit;
+  text-align: left;
+  color: inherit;
+  cursor: pointer;
+}
+
+.reaction-picker-row:hover:not([aria-disabled]),
+.reaction-picker-row:focus-visible {
+  background: var(--bg-app);
+}
+
+.reaction-picker-row[aria-disabled] {
+  cursor: not-allowed;
+  opacity: 0.5; /* greyed but still readable */
+}
+
+.reaction-picker-dot {
+  flex: 0 0 auto;
+  width: 10px;
+  height: 10px;
+  margin-top: 5px;
+  border-radius: 50%;
+}
+
+.reaction-picker-dot.when { background: var(--purple-500); }
+.reaction-picker-dot.then { background: var(--amber-500); }
+
+.reaction-picker-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.reaction-picker-text strong { font-size: 14px; }
+.reaction-picker-text span { font-size: 13px; color: var(--text-2); }
+
+.reaction-picker-soon {
+  margin-left: auto;
+  padding: 2px 8px;
+  border-radius: var(--radius-pill);
+  background: var(--bg-app);
+  font-size: 11px;
+  font-weight: 700;
+  white-space: nowrap;
+  color: var(--text-muted);
+}
+
+.reaction-picker-suggested {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-bottom: 6px;
+  padding: 6px;
+  border-radius: var(--radius-sm);
+  background: var(--green-50);
+}
+
+.reaction-picker-suggested-tag {
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--green-800);
+}
+
+.reaction-picker-row.suggested .reaction-picker-dot { background: var(--green-500); }
+
+.reaction-picker-empty {
+  margin: 8px;
+  font-size: 13px;
+  color: var(--text-muted);
+}
+
+/* the follow-up dropdowns: rounder, roomier, with a clear focus ring (the open list stays the browser's own) */
+.react-editor .react-extra-chip select {
+  min-height: 32px;
+  padding: 4px 8px;
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.react-editor .react-extra-chip select:focus-visible {
+  outline: 2px solid var(--purple-500); /* visible focus, WCAG 2.4.7 */
+  outline-offset: 1px;
+}
+
+/* slim purple scrollbar, same as the student and teacher homes */
+.reaction-picker-list {
+  padding-right: 4px; /* keeps rows clear of the scrollbar */
+}
+
+.reaction-picker-list::-webkit-scrollbar {
+  width: 8px;
+}
+
+.reaction-picker-list::-webkit-scrollbar-thumb {
+  border-radius: var(--radius-pill);
+  background: var(--purple-300);
+}
+
+.reaction-picker-list::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+/* Firefox: no ::-webkit-scrollbar, so it uses the standard properties instead */
+@supports not selector(::-webkit-scrollbar) {
+  .reaction-picker-list {
+    scrollbar-width: thin;
+    scrollbar-color: var(--purple-300) transparent;
+  }
+}

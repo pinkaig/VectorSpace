@@ -1,0 +1,59 @@
+/**
+ * @file        ReactionsSection.css
+ * @project     VectorSpace
+ * @author      Chloe Lau Rey En
+ * @brief       Additions for the rebuilt Reactions tab: Saved tick, Try it button, the follow-up
+ *              elbows and read-only follow-up answers. The rest reuses the .react-* styles in
+ *              objectPanel.css.
+ * @copyright   Copyright (C) 2026 DigiPen Institute of Technology.
+ *              Reproduction or disclosure of this file or its contents without the
+ *              prior written consent of DigiPen Institute of Technology is prohibited.
+ */
+/******************************************************************************/
+
+.react-saved {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--green-800);
+  font-size: 12px;
+  font-weight: 800;
+}
+
+.react-tryit {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 40px;
+  padding: 0 12px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface);
+  color: var(--text-2);
+  font-size: 13px;
+  font-weight: 800;
+}
+
+.react-tryit:disabled {
+  opacity: 0.4; /* greyed until Try it is built */
+  cursor: not-allowed;
+}
+
+/* the elbow takes its colour from the side it belongs to */
+.react-elbow.when { color: var(--purple-300); }
+.react-elbow.then { color: var(--amber-200); }
+
+.react-extra-q.when { color: var(--purple-700); }
+
+/* a follow-up answer that can't be changed yet (e.g. this room) */
+.react-extra-value {
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  color: var(--purple-700);
+  font-size: 13px;
+  font-weight: 800;
+}
+
+.react-suggest-tick { color: var(--green-500); }
