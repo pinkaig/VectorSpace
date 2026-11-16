@@ -2,37 +2,41 @@
  * @file        ReactionsSection.tsx
  * @project     Spatial Experience Builder
  * @author      Weian Ching
- * @brief       The Reactions tab, laid out like the V3 prototype: each rule as a
- *              numbered "When … then …" card, a "No reactions yet" note, and an
- *              editor box with WHEN and THEN rows to add a new reaction.
+ * @author      Chloe Lau Rey En
+ * @brief       The Reactions tab, laid out like the approved prototype: numbered reactions, one
+ *              open at a time. The open reaction has WHEN and THEN buttons that open pickers
+ *              beside the panel, a follow-up under each where the choice needs one, a Saved tick,
+ *              and Delete / Try it / Done. Done folds it to a two-line summary with Edit.
  *
  * @responsibility
- * Shows rules and calls back; it builds nothing itself. A new reaction is a
- * ClickRuleChoice (change colour, play a sound, show a message, and, when the
- * object has them, show its info card or play its video), which EditorPage
- * adds through ruleEditorOperations.ts. The info card and video are referred
- * to by attachment id. Rules cannot be edited in place yet, so opening a card
- * offers Delete only. After a first fact card is saved, a box suggests what
- * to add next.
+ * Shows rules and calls back; it builds nothing itself. Every pick saves straight away: through
+ * onAdd the first time both WHEN and THEN are set, through onUpdate after that, so each pick is
+ * one undo step. A half-made reaction lives only in this component and is dropped when another
+ * reaction is opened or the tab is left. A reaction can't close and show the same fact card, or
+ * that card would pop back up forever. After a first fact card is saved, a box suggests what to
+ * add next.
  *
- * @documentation
- * VectorSpace-V3.03_Demo.html, Reactions tab.
+ * @copyright   Copyright (C) 2026 DigiPen Institute of Technology.
+ *              Reproduction or disclosure of this file or its contents without the
+ *              prior written consent of DigiPen Institute of Technology is prohibited.
  */
 /******************************************************************************/
-import { useState } from 'react'
-import type { ActionSpec, InteractionRule } from '@vectorspace/project'
+import { useRef, useState } from 'react'
+import { Check, ChevronDown, Pencil, Play, Trash2 } from 'lucide-react'
+import { TRIGGERS, WHEN_PICKER, isTriggerName, triggerLabel, type ActionSpec, type InteractionRule, type TextAssetMeta } from '@vectorspace/project'
 import { audioAssetCatalog } from '../../content/audioAssets'
 import { CHANGE_COLOR_KIND } from '../../viewport/actions/changeColorActionBuilder'
-import { MAX_MESSAGE_LENGTH, type ClickRuleChoice } from '../../editor/ruleEditorOperations'
+import { MAX_MESSAGE_LENGTH, choiceFromAction, whenFromRule, type ReactionChoice, type ReactionWhen } from '../../editor/ruleEditorOperations'
+import { ReactionPicker, type PickerOption } from './ReactionPicker'
+import { FollowUpSelect } from './FollowUpSelect'
+import './ReactionsSection.css'
 
-// the words a card uses; an unknown trigger or action shows its raw name, so no rule is hidden
-const whenText: Record<string, string> = {
-  click: 'someone clicks it',
-  sceneStart: 'the room opens',
-  zoneEnter: 'someone walks in',
-  zoneExit: 'someone walks out',
-}
+// one fact card in the room, for "Which card?"
+export type RoomCard = { id: string; title: string }
 
+type ThenAction = ReactionChoice['action']
+
+// the summary words for a saved action; an unknown action shows its raw name, so no rule is hidden
 const thenText = (action: ActionSpec): string => {
   if (action.kind === CHANGE_COLOR_KIND) return 'change its colour'
   if (action.kind === 'showPanel') return typeof action.params?.attachmentId === 'string' ? 'show its info card' : 'show a message'
@@ -45,131 +49,367 @@ const thenText = (action: ActionSpec): string => {
   return action.kind
 }
 
-type ThenAction = ClickRuleChoice['action']
-const baseChoices: { action: ThenAction; label: string }[] = [
-  { action: 'changeColor', label: 'change its colour' },
-  { action: 'playAudio', label: 'play a sound' },
-  { action: 'showText', label: 'show a message' },
+// the summary words for a saved WHEN; "closes a card" also names which card, as in the prototype
+const whenText = (rule: InteractionRule, roomCards: readonly RoomCard[]): string =>
+  rule.triggers.map((trigger) => {
+    const cardId = rule.triggerParams?.cardId
+    const title = trigger === 'panelClosed' ? roomCards.find((card) => card.id === cardId)?.title : undefined
+    return title ? `${triggerLabel(trigger)} · ${title}` : triggerLabel(trigger)
+  }).join(' or ')
+
+// what the THEN button says once something is picked (colour and message only appear on older reactions)
+const thenLabel: Record<ThenAction, string> = {
+  showCard: 'show a card',
+  playAudio: 'play a sound',
+  playVideo: 'play a video',
+  changeColor: 'change its colour',
+  showText: 'show a message',
+}
+
+// the THEN list in the prototype's wording; the last three show greyed until they're built
+const THEN_ROWS: { id: string; label: string; description: string }[] = [
+  { id: 'showCard', label: 'show a card', description: 'Pop up a fact card or picture' },
+  { id: 'playAudio', label: 'play a sound', description: 'Narration, music or a sound effect' },
+  { id: 'playVideo', label: 'play a video', description: 'Open a video from the library in a pop-up' },
+  { id: 'moveCamera', label: 'move the camera', description: 'Glide the view to a spot' },
+  { id: 'showHide', label: 'show or hide something', description: 'Make a thing appear or disappear' },
+  { id: 'goToRoom', label: 'go to another room', description: 'Take the visitor to another room' },
 ]
-// only the settings that need a question; showing the card or playing the video needs none
+const THEN_NOT_BUILT = new Set(['moveCamera', 'showHide', 'goToRoom'])
+
+// only the THEN choices that need a question underneath
 const thenQuestion: Partial<Record<ThenAction, string>> = { changeColor: 'Which colour?', playAudio: 'Which sound?', showText: 'What message?' }
 
-// the first sound effect in the catalog, a sensible default for a click, falling back to any sound
+// the first sound effect in the catalog, a sensible default, falling back to any sound
 const defaultSoundId = audioAssetCatalog.find((asset) => asset.defaultChannel === 'sfx')?.assetId ?? audioAssetCatalog[0]?.assetId ?? ''
 
-const Chevron = () => (
-  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6" /></svg>
-)
-const Elbow = ({ stroke }: { stroke: string }) => (
-  <svg width="14" height="22" viewBox="0 0 14 22" aria-hidden="true"><path d="M3 0v13a4 4 0 004 4h6" fill="none" stroke={stroke} strokeWidth="2" strokeLinecap="round" /></svg>
+// the picks a saved reaction shows; used when it opens and again when undo/redo changes it
+const picksFrom = (rule: InteractionRule, textAssets: readonly TextAssetMeta[]) => {
+  const choice = choiceFromAction(rule.actions[0], { textAssets: [...textAssets] })
+  const card = rule.triggerParams?.cardId
+  return {
+    when: whenFromRule(rule).trigger as string,
+    whenCard: typeof card === 'string' ? card : null,
+    then: choice?.action ?? null,
+    hex: choice?.action === 'changeColor' ? `#${choice.color.toString(16).padStart(6, '0')}` : '#ff0000',
+    soundId: choice?.action === 'playAudio' ? choice.assetId : defaultSoundId,
+    message: choice?.action === 'showText' ? choice.message : '',
+  }
+}
+
+// the id the open reaction uses before it's saved
+const DRAFT = 'draft'
+
+// the picker row id for the green SUGGESTED row
+const SUGGESTED_ID = 'suggested-card-closed'
+
+// the curved line that joins a follow-up to its WHEN or THEN button
+const Elbow = ({ tone }: { tone: 'when' | 'then' }) => (
+  <svg className={`react-elbow ${tone}`} width="14" height="22" viewBox="0 0 14 22" aria-hidden="true"><path d="M3 0v13a4 4 0 004 4h6" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" /></svg>
 )
 
-function RuleCard({ rule, num, open, onToggle, onRemove }: { rule: InteractionRule; num: number; open: boolean; onToggle: () => void; onRemove: () => void }) {
-  const when = rule.triggers.map((trigger) => whenText[trigger] ?? trigger).join(' or ')
+// a folded reaction: its number, two summary lines and Edit
+function RuleCard({ rule, num, roomCards, onEdit }: { rule: InteractionRule; num: number; roomCards: readonly RoomCard[]; onEdit: () => void }) {
+  const when = whenText(rule, roomCards)
   const then = rule.actions.map(thenText).join(', then ')
   return (
-    <div className="react-card-wrap">
-      <button className="react-card" aria-label={`Reaction ${num}: when ${when}, then ${then}`} aria-expanded={open} onClick={onToggle}>
-        <span className="react-num">{num}</span>
-        <span className="react-lines">
-          <span className="react-line"><span className="react-word">When</span> <span className="react-when">{when}</span></span>
-          <span className="react-line"><span className="react-word">then</span> <span className="react-then">{then}</span></span>
-        </span>
-        <span className="react-edit">
-          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16z" /></svg>
-          Edit
-        </span>
-      </button>
-      {open && (
-        <div className="react-card-tools">
-          <span className="react-sub">Changing a saved reaction is coming. For now, delete it and add a new one.</span>
-          <DeleteButton onClick={onRemove} />
+    <button className="react-card" aria-label={`Reaction ${num}: when ${when}, then ${then}. Edit`} onClick={onEdit}>
+      <span className="react-num">{num}</span>
+      <span className="react-lines">
+        <span className="react-line"><span className="react-word">When</span> <span className="react-when">{when}</span></span>
+        <span className="react-line"><span className="react-word">then</span> <span className="react-then">{then}</span></span>
+      </span>
+      <span className="react-edit"><Pencil size={14} aria-hidden="true" />Edit</span>
+    </button>
+  )
+}
+
+interface OpenReactionProps {
+  num: number
+  rule?: InteractionRule // absent while it's a draft
+  presetThen?: ThenAction | null // a suggestion chip starts the draft with THEN picked
+  cardId?: string
+  videoId?: string
+  roomName?: string
+  roomCards: readonly RoomCard[]
+  suggestCard?: RoomCard // this object's card, when another reaction already shows it
+  textAssets: readonly TextAssetMeta[]
+  onAdd: (when: ReactionWhen, choice: ReactionChoice) => string | null
+  onUpdate?: (ruleId: string, when: ReactionWhen, choice: ReactionChoice) => void
+  onRemove: (ruleId: string) => void
+  onSaved: (ruleId: string) => void // a draft just became a saved reaction
+  onClose: () => void
+}
+
+// settings a single pick can change; anything left out keeps its current value
+type SaveOverrides = { sound?: string; colour?: string; words?: string; card?: string | null }
+
+// the one reaction being edited: WHEN and THEN buttons, their follow-ups, and Delete / Try it / Done
+function OpenReaction({ num, rule, presetThen, cardId, videoId, roomName, roomCards, suggestCard, textAssets, onAdd, onUpdate, onRemove, onSaved, onClose }: OpenReactionProps) {
+  const initial = rule ? picksFrom(rule, textAssets) : null // fills the pickers for Edit
+  const [when, setWhen] = useState<string | null>(initial?.when ?? null)
+  const [whenCard, setWhenCard] = useState<string | null>(initial?.whenCard ?? null) // the card whose closing starts it
+  const [then, setThen] = useState<ThenAction | null>(initial?.then ?? presetThen ?? null)
+  const [hex, setHex] = useState(initial?.hex ?? '#ff0000')
+  const [soundId, setSoundId] = useState(initial?.soundId ?? defaultSoundId)
+  const [message, setMessage] = useState(initial?.message ?? '')
+  const [picker, setPicker] = useState<'when' | 'then' | null>(null)
+  const [pickerTop, setPickerTop] = useState(0)
+  const [problem, setProblem] = useState<string | null>(null)
+
+  // undo/redo can change the saved rule while it's open, so copy its picks back in to keep the buttons honest
+  const ruleKey = rule ? JSON.stringify(rule) : null
+  const [seenKey, setSeenKey] = useState(ruleKey)
+  if (ruleKey !== seenKey) {
+    setSeenKey(ruleKey)
+    if (initial) { setWhen(initial.when); setWhenCard(initial.whenCard); setThen(initial.then); setHex(initial.hex); setSoundId(initial.soundId); setMessage(initial.message); setProblem(null) }
+  }
+
+  const cardRef = useRef<HTMLDivElement>(null)
+  const whenRef = useRef<HTMLButtonElement>(null)
+  const thenRef = useRef<HTMLButtonElement>(null)
+  // a saved action the THEN picker can't show (e.g. stop a sound): keep its words on the button
+  const oldThenLabel = rule && !initial?.then ? rule.actions.map(thenText).join(', then ') : null
+
+  // the cards "Which card?" may offer: never this object's own card while THEN shows it, or it would loop
+  const cardsFor = (thenAction: ThenAction | null) => roomCards.filter((card) => !(thenAction === 'showCard' && card.id === cardId))
+
+  // turns the THEN pick and its settings into a choice, or the sentence explaining what's missing
+  const choiceFor = (action: ThenAction, sound: string, colour: string, words: string): ReactionChoice | string => {
+    if (action === 'showCard') return cardId ? { action, attachmentId: cardId } : 'Add a fact card on the Info tab first'
+    if (action === 'playVideo') return videoId ? { action, attachmentId: videoId } : 'Add a video on the Info tab first'
+    if (action === 'playAudio') return sound ? { action, assetId: sound } : 'There are no sounds to play yet'
+    if (action === 'changeColor') return { action, color: parseInt(colour.slice(1), 16) }
+    return words.trim() ? { action: 'showText', message: words.trim() } : 'Write the message visitors will see'
+  }
+
+  // saves the reaction as soon as both halves are set: added the first time, updated after
+  const save = (nextWhen: string | null, nextThen: ThenAction | null, over: SaveOverrides = {}) => {
+    if (!nextWhen || !nextThen || !isTriggerName(nextWhen)) return // not complete yet, so it stays a draft
+    const card = 'card' in over ? over.card : whenCard
+    if (nextWhen === 'panelClosed' && !card) return setProblem('Pick which card closing starts it')
+    const choice = choiceFor(nextThen, over.sound ?? soundId, over.colour ?? hex, over.words ?? message)
+    if (typeof choice === 'string') return setProblem(choice)
+    setProblem(null)
+    // only "closes a card" has a follow-up answer to save today
+    const whenValue: ReactionWhen = nextWhen === 'panelClosed' ? { trigger: nextWhen, triggerParams: { cardId: card } } : { trigger: nextWhen }
+    if (rule) onUpdate?.(rule.id, whenValue, choice)
+    else {
+      const id = onAdd(whenValue, choice)
+      if (id) onSaved(id) // the draft is now a real reaction
+    }
+  }
+
+  // opens a picker level with this reaction
+  const openPicker = (which: 'when' | 'then') => {
+    setPickerTop(cardRef.current?.getBoundingClientRect().top ?? 120)
+    setPicker((current) => (current === which ? null : which))
+  }
+
+  const pickWhen = (id: string) => {
+    if (id === SUGGESTED_ID && suggestCard) { // the suggestion: "closes a card" with this object's card already chosen
+      setWhen('panelClosed')
+      setWhenCard(suggestCard.id)
+      setPicker(then ? null : 'then')
+      save('panelClosed', then, { card: suggestCard.id })
+      return
+    }
+
+    const allowed = cardsFor(then)
+    // "closes a card" starts on the card already chosen if it's still allowed, else the first allowed one
+    const card = id === 'panelClosed' ? (allowed.some((item) => item.id === whenCard) ? whenCard : allowed[0]?.id ?? null) : null
+    setWhen(id)
+    setWhenCard(card)
+    setPicker(then ? null : 'then') // picking WHEN opens THEN if THEN is still empty
+    save(id, then, { card })
+  }
+  const pickThen = (id: string) => {
+    const action = id as ThenAction
+    setThen(action)
+    setPicker(null)
+    save(when, action)
+  }
+
+  // WHEN rows from the shared trigger list, greyed where they aren't usable yet
+  const whenOptions: PickerOption[] = WHEN_PICKER.map((name) => ({
+    id: name,
+    label: TRIGGERS[name].label,
+    description: TRIGGERS[name].description,
+    disabledReason: TRIGGERS[name].status !== 'ready' ? 'Coming soon'
+      : name === 'panelClosed' && cardsFor(then).length === 0 ? 'No other fact cards here' // nothing to pick in "Which card?"
+        : undefined,
+  }))
+
+  // the green SUGGESTED row: only when it's allowed (no loop) and not already what WHEN is set to
+  const suggested: PickerOption | undefined =
+    suggestCard && cardsFor(then).some((card) => card.id === suggestCard.id) && !(when === 'panelClosed' && whenCard === suggestCard.id)
+      ? { id: SUGGESTED_ID, label: `someone closes a card · ${suggestCard.title}`, description: 'Do something next, after visitors close it' }
+      : undefined
+
+  // THEN rows; a card or video can only be shown if this object has one, and never the card that's closing
+  const thenOptions: PickerOption[] = THEN_ROWS.map((row) => ({
+    ...row,
+    disabledReason: THEN_NOT_BUILT.has(row.id) ? 'Coming soon'
+      : row.id === 'showCard' && !cardId ? 'Add a fact card first'
+        : row.id === 'showCard' && when === 'panelClosed' && whenCard === cardId ? 'This card is the one closing'
+          : row.id === 'playVideo' && !videoId ? 'Add a video first'
+            : undefined,
+  }))
+
+  const chipClass = (filled: boolean, active: boolean, warm = false) =>
+    `react-chip${filled ? ' filled' : ''}${filled && warm ? ' warm' : ''}${active ? ' active' : ''}` // dashed until picked
+
+  return (
+    <div className="react-editor" ref={cardRef}>
+      <div className="react-editor-head">
+        <div className="react-editor-num">{num}</div>
+        <div className="react-editor-titles">
+          <span className="react-editor-title">Reaction {num}</span>
+          <div className="react-sub">Pick when, then what happens.</div>
         </div>
+        {rule && <span className="react-saved"><Check size={14} aria-hidden="true" />Saved</span>}
+      </div>
+
+      <div className="react-grid">
+        <div className="react-label when">WHEN</div>
+        <button ref={whenRef} className={chipClass(!!when, picker === 'when')} aria-haspopup="dialog" aria-expanded={picker === 'when'} onClick={() => openPicker('when')}>
+          <span className="react-chip-text">{when ? triggerLabel(when) : 'pick what starts it'}</span>
+          <ChevronDown size={14} aria-hidden="true" />
+        </button>
+        {when === 'sceneStart' && (
+          <>
+            <div />
+            <div className="react-extra">
+              <Elbow tone="when" />
+              {/* rules only run for things in the room being played, so it's always this room for now */}
+              <div className="react-chip filled react-extra-chip">
+                <span className="react-extra-q when">Which room?</span>
+                <span className="react-extra-value">{roomName ?? 'This room'}</span>
+              </div>
+            </div>
+          </>
+        )}
+        {when === 'panelClosed' && (
+          <>
+            <div />
+            <div className="react-extra">
+              <Elbow tone="when" />
+              <div className="react-chip filled react-extra-chip">
+                <span className="react-extra-q when">Which card?</span>
+                <FollowUpSelect tone="when" label="Card" value={whenCard ?? ''}
+                  options={cardsFor(then).map((card) => ({ value: card.id, label: card.title }))}
+                  onChange={(value) => { setWhenCard(value); save(when, then, { card: value }) }} />
+              </div>
+            </div>
+          </>
+        )}
+
+        <div className="react-label then">THEN</div>
+        <button ref={thenRef} className={chipClass(!!then || !!oldThenLabel, picker === 'then', true)} aria-haspopup="dialog" aria-expanded={picker === 'then'} onClick={() => openPicker('then')}>
+          <span className="react-chip-text">{then ? thenLabel[then] : oldThenLabel ?? 'pick what happens'}</span>
+          <ChevronDown size={14} aria-hidden="true" />
+        </button>
+        {then && thenQuestion[then] && (
+          <>
+            <div />
+            <div className="react-extra">
+              <Elbow tone="then" />
+              <div className="react-chip filled warm react-extra-chip">
+                <span className="react-extra-q">{thenQuestion[then]}</span>
+                {then === 'playAudio' && (
+                  <FollowUpSelect tone="then" label="Sound" value={soundId}
+                    options={audioAssetCatalog.map((asset) => ({ value: asset.assetId, label: asset.label }))}
+                    onChange={(value) => { setSoundId(value); save(when, then, { sound: value }) }} />
+                )}
+                {/* colour and message save when the field is left, so dragging or typing isn't many undo steps */}
+                {then === 'changeColor' && <input aria-label="Colour" type="color" value={hex} onChange={(event) => setHex(event.target.value)} onBlur={() => save(when, then)} />}
+                {then === 'showText' && (
+                  <textarea aria-label="Message" rows={2} maxLength={MAX_MESSAGE_LENGTH} value={message} onChange={(event) => setMessage(event.target.value)} onBlur={() => save(when, then)} />
+                )}
+              </div>
+            </div>
+          </>
+        )}
+      </div>
+
+      {!when && !then && <div className="react-sub">Pick what starts it and what happens. Then you can fine-tune it here.</div>}
+      {problem && <div className="info-problem" role="alert">{problem}</div>}
+
+      <div className="react-editor-actions">
+        <button className="react-delete" onClick={() => { if (rule) onRemove(rule.id); onClose() }}>
+          <Trash2 size={14} aria-hidden="true" />Delete
+        </button>
+        {/* shown as in the prototype; it starts working with the Try it ticket */}
+        <button className="react-tryit" disabled title="Coming soon">
+          <Play size={14} aria-hidden="true" />Try it
+        </button>
+        <div className="object-panel-spacer" />
+        <button className="react-done" onClick={onClose}>
+          <Check size={14} aria-hidden="true" />Done
+        </button>
+      </div>
+
+      {picker === 'when' && (
+        <ReactionPicker key="when" tone="when" title="When… what starts it?" placeholder='Search, like "click" or "zone"'
+          options={whenOptions} suggested={suggested} top={pickerTop} returnFocusTo={whenRef} onPick={pickWhen} onClose={() => setPicker(null)} />
+      )}
+      {picker === 'then' && (
+        <ReactionPicker key="then" tone="then" title="Then… what happens?" placeholder='Search, like "sound" or "card"'
+          options={thenOptions} top={pickerTop} returnFocusTo={thenRef} onPick={pickThen} onClose={() => setPicker(null)} />
       )}
     </div>
   )
 }
 
-function DeleteButton({ onClick }: { onClick: () => void }) {
-  return (
-    <button className="react-delete" onClick={onClick}>
-      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13" /></svg>
-      Delete
-    </button>
-  )
-}
-
-export function ReactionsSection({ rules, cardId, videoId, suggest, onDismissSuggest, onAdd, onRemove }: {
+export function ReactionsSection({ rules, cardId, videoId, roomName, roomCards = [], textAssets = [], suggest, onDismissSuggest, onAdd, onUpdate, onRemove }: {
   rules: InteractionRule[]
   cardId?: string     // the object's info card attachment, if it has one
   videoId?: string    // the object's video attachment, if it has one
+  roomName?: string   // the room this object is in, for "Which room?"
+  roomCards?: readonly RoomCard[] // every fact card in this room, for "Which card?"
+  textAssets?: readonly TextAssetMeta[] // so Edit can show an older reaction's message
   suggest?: boolean   // a fact card was just made: suggest what to add next
   onDismissSuggest?: () => void
-  onAdd: (choice: ClickRuleChoice) => void
+  onAdd: (when: ReactionWhen, choice: ReactionChoice) => string | null
+  onUpdate?: (ruleId: string, when: ReactionWhen, choice: ReactionChoice) => void
   onRemove: (ruleId: string) => void
 }) {
-  const thenChoices = [
-    ...(cardId ? [{ action: 'showCard' as const, label: 'show its info card' }] : []),
-    ...(videoId ? [{ action: 'playVideo' as const, label: 'play its video' }] : []),
-    ...baseChoices,
-  ]
-  const [editing, setEditing] = useState(false)
-  const [openRuleId, setOpenRuleId] = useState<string | null>(null)
-  const [then, setThen] = useState<ThenAction | null>(null)
-  const [pickingThen, setPickingThen] = useState(false)
-  const [hex, setHex] = useState('#ff0000')
-  const [soundId, setSoundId] = useState(defaultSoundId)
-  const [message, setMessage] = useState('')
-  const [problem, setProblem] = useState<string | null>(null)
+  const [openId, setOpenId] = useState<string | null>(null) // a rule id, DRAFT, or nothing open
+  const [preset, setPreset] = useState<ThenAction | null>(null)
+  // an undo can remove the open reaction; then nothing is open, so "+ Add reaction" comes back
+  const activeId = openId === DRAFT || rules.some((rule) => rule.id === openId) ? openId : null
 
-  // a suggestion starts the editor with its THEN already picked
-  const startNew = (preset?: ThenAction) => {
-    setEditing(true)
-    setOpenRuleId(null)
-    setThen(preset ?? null)
-    setPickingThen(!preset)
-    setMessage('')
-    setProblem(null)
+  // opening another reaction drops a half-made draft, since its state lives only in the open card
+  const startNew = (presetThen?: ThenAction) => {
+    setPreset(presetThen ?? null)
+    setOpenId(DRAFT)
     onDismissSuggest?.()
   }
-  const close = () => { setEditing(false); setPickingThen(false); setProblem(null) }
 
-  const done = () => {
-    if (!then) return setProblem('Pick what happens')
-    if (then === 'showCard' && cardId) onAdd({ action: 'showCard', attachmentId: cardId })
-    else if (then === 'playVideo' && videoId) onAdd({ action: 'playVideo', attachmentId: videoId })
-    else if (then === 'changeColor') onAdd({ action: 'changeColor', color: parseInt(hex.slice(1), 16) })
-    else if (then === 'playAudio') {
-      if (!soundId) return setProblem('There are no sounds to play yet')
-      onAdd({ action: 'playAudio', assetId: soundId })
-    } else {
-      if (!message.trim()) return setProblem('Write the message visitors will see')
-      onAdd({ action: 'showText', message: message.trim() })
-    }
-    close()
-  }
-
-  const chosen = thenChoices.find((choice) => choice.action === then)
-  const num = rules.length + 1
+  const shared = { cardId, videoId, roomName, roomCards, textAssets, onAdd, onUpdate, onRemove, onClose: () => setOpenId(null) }
+  const ownCard = roomCards.find((card) => card.id === cardId)
+  // suggest "closes a card" when some OTHER reaction on this object shows its card
+  const suggestFor = (ruleId?: string) =>
+    ownCard && rules.some((rule) => rule.id !== ruleId && rule.actions.some((action) => action.kind === 'showPanel' && action.params?.attachmentId === cardId))
+      ? ownCard
+      : undefined
 
   return (
     <div className="object-panel-tab-body react-list">
-      {suggest && !editing && (
+      {suggest && activeId === null && (
         <div className="react-suggest" role="status">
           <div className="react-suggest-head">
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#2E9E6A" strokeWidth="2.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5" /></svg>
+            <Check size={16} aria-hidden="true" className="react-suggest-tick" />
             <span><b>Fact card ready.</b> Visitors see it when they click this exhibit or reach it on a tour.</span>
           </div>
           <div className="react-suggest-label">Make it react too:</div>
           <div className="react-suggest-row">
             {videoId && <button className="react-suggest-chip" onClick={() => startNew('playVideo')}>Play its video</button>}
             <button className="react-suggest-chip" onClick={() => startNew('playAudio')}>Play a sound</button>
-            <button className="react-suggest-chip" onClick={() => startNew('changeColor')}>Change its colour</button>
-            <button className="react-suggest-chip" onClick={() => startNew('showText')}>Show a message</button>
           </div>
         </div>
       )}
-      {rules.length === 0 && !editing && (
+      {rules.length === 0 && activeId === null && (
         <div className="react-empty">
           <b>No reactions yet.</b>{' '}
           {cardId
@@ -180,92 +420,14 @@ export function ReactionsSection({ rules, cardId, videoId, suggest, onDismissSug
         </div>
       )}
 
-      {rules.map((rule, index) => (
-        <RuleCard
-          key={rule.id}
-          rule={rule}
-          num={index + 1}
-          open={openRuleId === rule.id}
-          onToggle={() => setOpenRuleId((current) => (current === rule.id ? null : rule.id))}
-          onRemove={() => { setOpenRuleId(null); onRemove(rule.id) }}
-        />
-      ))}
+      {rules.map((rule, index) => activeId === rule.id
+        ? <OpenReaction key={`open-${rule.id}`} num={index + 1} rule={rule} suggestCard={suggestFor(rule.id)} onSaved={setOpenId} {...shared} />
+        : <RuleCard key={rule.id} rule={rule} num={index + 1} roomCards={roomCards} onEdit={() => setOpenId(rule.id)} />)}
 
-      {editing ? (
-        <div className="react-editor">
-          <div className="react-editor-head">
-            <div className="react-editor-num">{num}</div>
-            <div className="react-editor-titles">
-              <span className="react-editor-title">Reaction {num}</span>
-              <div className="react-sub">Pick when, then what happens.</div>
-            </div>
-          </div>
+      {activeId === DRAFT && <OpenReaction key="draft" num={rules.length + 1} presetThen={preset} suggestCard={suggestFor()} onSaved={setOpenId} {...shared} />}
 
-          <div className="react-grid">
-            <div className="react-label when">WHEN</div>
-            {/* clicking is the only trigger the editor can build today */}
-            <button className="react-chip filled" disabled title="More ways to start a reaction are coming">
-              <span className="react-chip-text">someone clicks it</span>
-            </button>
-
-            <div className="react-label then">THEN</div>
-            <button className={chosen ? `react-chip filled warm${pickingThen ? ' active' : ''}` : `react-chip${pickingThen ? ' active' : ''}`} aria-expanded={pickingThen} onClick={() => setPickingThen((value) => !value)}>
-              <span className="react-chip-text">{chosen ? chosen.label : 'pick what happens'}</span>
-              <Chevron />
-            </button>
-            {pickingThen && (
-              <>
-                <div />
-                <div className="react-options">
-                  {thenChoices.map((choice) => (
-                    <button
-                      key={choice.action}
-                      className={then === choice.action ? 'react-option selected' : 'react-option'}
-                      onClick={() => { setThen(choice.action); setPickingThen(false); setProblem(null) }}
-                    >
-                      {choice.label}
-                    </button>
-                  ))}
-                </div>
-              </>
-            )}
-            {then && !pickingThen && thenQuestion[then] && (
-              <>
-                <div />
-                <div className="react-extra">
-                  <Elbow stroke="#E3C88F" />
-                  <div className="react-chip filled warm react-extra-chip">
-                    <span className="react-extra-q">{thenQuestion[then]}</span>
-                    {then === 'changeColor' && <input aria-label="Colour" type="color" value={hex} onChange={(event) => setHex(event.target.value)} />}
-                    {then === 'playAudio' && (
-                      <select aria-label="Sound" value={soundId} onChange={(event) => setSoundId(event.target.value)}>
-                        {audioAssetCatalog.map((asset) => <option key={asset.assetId} value={asset.assetId}>{asset.label}</option>)}
-                      </select>
-                    )}
-                    {then === 'showText' && (
-                      <textarea aria-label="Message" rows={2} maxLength={MAX_MESSAGE_LENGTH} value={message} onChange={(event) => setMessage(event.target.value)} />
-                    )}
-                  </div>
-                </div>
-              </>
-            )}
-          </div>
-
-          {!then && <div className="react-sub">Pick what starts it and what happens. Then you can fine-tune it here.</div>}
-          {problem && <div className="info-problem" role="alert">{problem}</div>}
-
-          <div className="react-editor-actions">
-            <DeleteButton onClick={close} />
-            <div className="object-panel-spacer" />
-            <button className="react-done" onClick={done}>
-              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5" /></svg>
-              Done
-            </button>
-          </div>
-        </div>
-      ) : (
-        <button className="react-add" onClick={() => startNew()}>+ Add reaction</button>
-      )}
+      {/* only offered when nothing is open, as in the prototype */}
+      {activeId === null && <button className="react-add" onClick={() => startNew()}>+ Add reaction</button>}
     </div>
   )
 }

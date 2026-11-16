@@ -36,6 +36,9 @@ export type {
   ActionParamSpec, AttachmentActionDescriptor, AttachmentCapabilities, AttachmentCapabilityKey,
   AttachmentEventDescriptor, CapabilityStatus,
 } from './capabilities'
+// shared reaction trigger list (labels, follow-ups, built or not) for the editor pickers and runtime
+export { TRIGGERS, WHEN_PICKER, isTriggerName, triggerLabel } from './triggers'
+export type { TriggerFollowUp, TriggerInfo, TriggerName, TriggerStatus } from './triggers'
 
 export type AssetKind = 'cube' | 'sphere' | 'cylinder' | 'model'
 

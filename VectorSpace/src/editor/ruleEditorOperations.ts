@@ -2,22 +2,23 @@
  * @file        ruleEditorOperations.ts
  * @project     Spatial Experience Builder
  * @author      Chloe Lau Rey En
- * @brief       Editor adapters that build When-Do rules from the author's choices and add them through the authoring engine
+ * @brief       Editor adapters that build When-Do rules from the author's choices and add, update
+ *              and remove them through the authoring engine
  *
  * @copyright   Copyright (C) 2026 DigiPen Institute of Technology.
  *              Reproduction or disclosure of this file or its contents without the
  *              prior written consent of DigiPen Institute of Technology is prohibited.
  */
 /******************************************************************************/
-import type { ActionSpec, InteractionRule } from '@vectorspace/project'
-import { addObjectRule, removeRule, type RuleOperationResult } from '@vectorspace/authoring-engine'
+import type { ActionSpec, InteractionRule, TriggerName } from '@vectorspace/project'
+import { addObjectRule, ObjectOperationError, removeRule, updateRule, type RuleOperationResult } from '@vectorspace/authoring-engine'
 import { playAudioAction } from '../../packages/audio/src/index'
 import { cloneProject, type ProjectData } from '../project/model'
 import { audioAssetCatalog } from '../content/audioAssets'
 import { changeColorAction } from '../viewport/actions/changeColorActionBuilder'
 
-// what the author picked in the "then" dropdown, together with the setting that action needs
-export type ClickRuleChoice =
+// what the author picked in the "then" picker, together with the setting that action needs
+export type ReactionChoice =
   | { action: 'changeColor'; color: number }
   | { action: 'playAudio'; assetId: string }
   | { action: 'showText'; message: string }
@@ -26,6 +27,15 @@ export type ClickRuleChoice =
   | { action: 'showCard'; attachmentId: string }
   | { action: 'playVideo'; attachmentId: string }
 
+// old name kept so existing callers keep compiling; new code uses ReactionChoice
+export type ClickRuleChoice = ReactionChoice
+
+// what the author picked in the "when" picker: the trigger plus its follow-up answer, if it has one
+export interface ReactionWhen {
+  trigger: TriggerName // one name from the shared list in packages/project/src/triggers.ts
+  triggerParams?: Record<string, unknown> // e.g. { cardId } for "someone closes a card"
+}
+
 // every text asset the editor creates starts with this, so clean-up can tell them from hand-authored ones
 const MESSAGE_ASSET_PREFIX = 'message-'
 
@@ -33,7 +43,7 @@ const MESSAGE_ASSET_PREFIX = 'message-'
 export const MAX_MESSAGE_LENGTH = 1000
 
 // turns the author's choice into a real action with the typed builders, so params always match their executors
-const buildAction = (objectId: string, choice: ClickRuleChoice, textAssetId: string): ActionSpec => {
+const buildAction = (objectId: string, choice: ReactionChoice, textAssetId: string): ActionSpec => {
   if (choice.action === 'changeColor') return changeColorAction(objectId, choice.color)
   // showPanel opens a panel straight from a text asset's id, so the rule needs no attachment
   if (choice.action === 'showText') return { kind: 'showPanel', params: { assetId: textAssetId } }
@@ -44,33 +54,68 @@ const buildAction = (objectId: string, choice: ClickRuleChoice, textAssetId: str
   return playAudioAction(choice.assetId, asset ? { channel: asset.defaultChannel } : {})
 }
 
-// builds a "when clicked, do the chosen action" rule for one object and adds it to a copy of the project
+// builds the rule itself, shared by add and update so both write exactly the same shape
+const buildRule = (id: string, objectId: string, when: ReactionWhen, choice: ReactionChoice, textAssetId: string): InteractionRule => ({
+  id,
+  objectId,
+  triggers: [when.trigger], // one trigger per reaction, as the WHEN picker allows one
+  ...(when.triggerParams ? { triggerParams: when.triggerParams } : {}), // left out when there's no follow-up, so old saves look the same
+  actions: [buildAction(objectId, choice, textAssetId)],
+})
+
+// a fresh message asset id; random so no two messages share one, because loading rejects duplicate text asset ids
+const newMessageId = () => `${MESSAGE_ASSET_PREFIX}${crypto.randomUUID()}`
+
+// builds a "when <trigger>, do the chosen action" rule for one object and adds it to a copy of the project
 // a "show text" choice also saves its message as a new text asset in the same copy, so one undo removes both
-export const addEditorClickRule = (project: ProjectData, sceneId: string, objectId: string, choice: ClickRuleChoice): RuleOperationResult => {
-  // a random id so no two messages share one, because loading rejects duplicate text asset ids
-  const textAssetId = `${MESSAGE_ASSET_PREFIX}${crypto.randomUUID()}`
+export const addEditorRule = (project: ProjectData, sceneId: string, objectId: string, when: ReactionWhen, choice: ReactionChoice): RuleOperationResult => {
+  const textAssetId = newMessageId()
   let base = project
   if (choice.action === 'showText') {
-    base = cloneProject(project)
+    base = cloneProject(project) // copy first, because the message asset is added before the rule
     base.textAssets = [...(base.textAssets ?? []), { assetId: textAssetId, name: 'Message', format: 'plain', lang: 'en', content: choice.message }]
   }
-  return addObjectRule(base, {
-    sceneId,
-    objectId,
-    rule: {
-      // a random id so no two rules share one, because loading rejects duplicate ids
-      id: crypto.randomUUID(),
-      objectId,
-      // 'click' is typed by hand for now, a shared vocabulary list will replace it later
-      triggers: ['click'],
-      actions: [buildAction(objectId, choice, textAssetId)],
-    },
-  })
+  // a random id so no two rules share one, because loading rejects duplicate ids
+  return addObjectRule(base, { sceneId, objectId, rule: buildRule(crypto.randomUUID(), objectId, when, choice, textAssetId) })
 }
+
+// the old click-only entry point, kept so current callers work until the Reactions tab moves to addEditorRule
+export const addEditorClickRule = (project: ProjectData, sceneId: string, objectId: string, choice: ReactionChoice): RuleOperationResult =>
+  addEditorRule(project, sceneId, objectId, { trigger: 'click' }, choice)
 
 // the text asset ids a rule's showPanel actions open
 const shownTextAssetIds = (rule: InteractionRule): string[] =>
   rule.actions.flatMap((action) => (action.kind === 'showPanel' && typeof action.params?.assetId === 'string' ? [action.params.assetId] : []))
+
+// drops editor-made message assets that no rule in the project opens any more
+const dropOrphanMessages = (result: RuleOperationResult, candidates: string[]): RuleOperationResult => {
+  const stillShown = new Set((result.project.rules ?? []).flatMap(shownTextAssetIds))
+  const orphans = new Set(candidates.filter((id) => id.startsWith(MESSAGE_ASSET_PREFIX) && !stillShown.has(id))) // only ours, only unused
+  if (orphans.size > 0) result.project.textAssets = (result.project.textAssets ?? []).filter((asset) => !orphans.has(asset.assetId))
+  return result
+}
+
+/**
+ * Changes a saved reaction's WHEN and THEN in place, as one project copy so one undo restores it.
+ * A message reaction keeps its own message asset (its text is updated); switching away from
+ * "show text" removes the message it no longer shows. Same clean-up rule as removeEditorRule.
+ */
+export const updateEditorRule = (project: ProjectData, ruleId: string, when: ReactionWhen, choice: ReactionChoice): RuleOperationResult => {
+  const old = (project.rules ?? []).find((rule) => rule.id === ruleId)
+  if (!old || !old.objectId) throw new ObjectOperationError(`Rule "${ruleId}" was not found`) // editor reactions always belong to an object
+  const oldMessages = shownTextAssetIds(old).filter((id) => id.startsWith(MESSAGE_ASSET_PREFIX))
+  const base = cloneProject(project)
+  let textAssetId = oldMessages[0] ?? newMessageId() // reuse the reaction's own message, or make one
+  if (choice.action === 'showText') {
+    const existing = (base.textAssets ?? []).find((asset) => asset.assetId === textAssetId)
+    if (existing) existing.content = choice.message // same asset, new words
+    else base.textAssets = [...(base.textAssets ?? []), { assetId: textAssetId, name: 'Message', format: 'plain', lang: 'en', content: choice.message }]
+  } else {
+    textAssetId = '' // not used for other actions; the old message is cleaned up below
+  }
+  const result = updateRule(base, { ruleId, rule: buildRule(ruleId, old.objectId, when, choice, textAssetId) })
+  return dropOrphanMessages(result, oldMessages)
+}
 
 /**
  * Removes a rule and the message it showed, as one project copy so one undo restores both.
@@ -86,8 +131,25 @@ export const removeEditorRule = (project: ProjectData, ruleId: string): RuleOper
   const removed = (project.rules ?? []).find((rule) => rule.id === ruleId)
   const result = removeRule(project, { ruleId })
   if (!removed) return result
-  const stillShown = new Set((result.project.rules ?? []).flatMap(shownTextAssetIds))
-  const orphans = new Set(shownTextAssetIds(removed).filter((id) => id.startsWith(MESSAGE_ASSET_PREFIX) && !stillShown.has(id)))
-  if (orphans.size > 0) result.project.textAssets = (result.project.textAssets ?? []).filter((asset) => !orphans.has(asset.assetId))
-  return result
+  return dropOrphanMessages(result, shownTextAssetIds(removed))
+}
+
+// reads a saved rule's WHEN back into the picker's terms, so Edit opens with it filled in
+export const whenFromRule = (rule: InteractionRule): { trigger: string; triggerParams?: Record<string, unknown> } => ({
+  trigger: rule.triggers[0] ?? '', // a string, because old or hand-made saves may hold a name the picker doesn't know
+  ...(rule.triggerParams ? { triggerParams: rule.triggerParams } : {}),
+})
+
+// reads a saved action back into the THEN picker's terms; null for an action the picker can't show
+export const choiceFromAction = (action: ActionSpec | undefined, project: Pick<ProjectData, 'textAssets'>): ReactionChoice | null => { // only the messages are read
+  const params = action?.params ?? {}
+  if (action?.kind === 'showPanel' && typeof params.attachmentId === 'string') return { action: 'showCard', attachmentId: params.attachmentId }
+  if (action?.kind === 'showPanel' && typeof params.assetId === 'string') {
+    const message = (project.textAssets ?? []).find((asset) => asset.assetId === params.assetId)?.content // the words live in the text asset
+    return { action: 'showText', message: message ?? '' }
+  }
+  if (action?.kind === 'playMedia' && typeof params.attachmentId === 'string') return { action: 'playVideo', attachmentId: params.attachmentId }
+  if (action?.kind === 'playAudio' && typeof params.assetId === 'string') return { action: 'playAudio', assetId: params.assetId }
+  if (action?.kind === 'changeColor' && typeof params.color === 'number') return { action: 'changeColor', color: params.color }
+  return null // unknown or malformed: the editor shows its label but can't refill the picker
 }
