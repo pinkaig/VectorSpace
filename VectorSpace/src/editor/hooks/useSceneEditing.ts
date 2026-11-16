@@ -11,7 +11,7 @@
  * Turns a UI gesture into an editorOperations/ruleEditorOperations call and sends the
  * result through commit (or runCommand for transforms): environment, start view, add,
  * transform, rename, asset id, delete, duplicate, reparent, indent/outdent, visible,
- * enabled, click rules and new scene.
+ * enabled, reactions (add, edit, remove) and new scene.
  *
  * @inputs
  * The project, active scene and selection, plus commit, runCommand, setSelectedId and
@@ -54,7 +54,7 @@ import {
   updateEditorTransform,
   type EditorCommandBuilder,
 } from '../editorOperations'
-import { addEditorClickRule, removeEditorRule, type ClickRuleChoice } from '../ruleEditorOperations'
+import { addEditorRule, removeEditorRule, updateEditorRule, type ReactionChoice, type ReactionWhen } from '../ruleEditorOperations' // any-trigger add + edit for the reaction pickers
 import { grandparentId, previousSibling } from '../sceneTree'
 import { freeCell, isAllowedCell, roomAt, roomCell } from '../roomLayout'
 import { unlockNewObjects } from '../teacherTools'
@@ -175,15 +175,22 @@ export function useSceneEditing({ project, scene, selected, setSelectedId, commi
     commit('Set object visibility', setEditorObjectVisible(project, scene.id, selected.id, value).project)
   }
 
-  // adds a "when clicked" rule with the chosen action to the selected object as one undoable step
-  const addSelectedClickRule = (choice: ClickRuleChoice) => {
-    if (!selected) return
-    commit('Add interaction rule', addEditorClickRule(project, scene.id, selected.id, choice).project)
-  }
-
   // removes one interaction rule by its id as one undoable step
   const removeRuleById = (ruleId: string) => {
     commit('Remove interaction rule', removeEditorRule(project, ruleId).project)
+  }
+
+  // adds a reaction with any WHEN to the selected object as one undoable step; returns its id, or null if nothing is selected
+  const addRule = (when: ReactionWhen, choice: ReactionChoice): string | null => {
+    if (!selected) return null
+    const result = addEditorRule(project, scene.id, selected.id, when, choice)
+    commit('Add reaction', result.project) // one undo removes the reaction (and its message, if any)
+    return result.ruleId // lets the Reactions tab track the saved reaction it just made
+  }
+
+  // changes a saved reaction's WHEN and THEN in place as one undoable step
+  const updateRuleById = (ruleId: string, when: ReactionWhen, choice: ReactionChoice) => {
+    commit('Edit reaction', updateEditorRule(project, ruleId, when, choice).project) // each pick is its own undo step
   }
 
   const setSelectedEnabled = (value: boolean) => {
@@ -239,7 +246,7 @@ export function useSceneEditing({ project, scene, selected, setSelectedId, commi
   return {
     setEnvironment, captureStartView, addObject, updateSelected, moveObject, scaleObject, rotateObject,
     renameSelected, setSelectedAssetId, deleteSelected, duplicateSelected, reparentObjectTo,
-    indentObject, outdentObject, setSelectedVisible, addSelectedClickRule, removeRuleById,
+    indentObject, outdentObject, setSelectedVisible, addRule, updateRuleById, removeRuleById,
     setSelectedEnabled, addScene, removeScene, moveSceneInOrder, renameScene, setSceneSurfaces,
   }
 }
