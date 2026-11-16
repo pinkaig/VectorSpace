@@ -52,7 +52,8 @@ import { syncGizmo } from '../viewport/editing/syncGizmo'
 import { loadEnvironmentIntoGroup } from '../viewport/environmentController'
 import { styleRoomSurfaces } from '../content/roomSurfaces'
 import { createFloorGrid, findFloorHeight, floorLayoutBox, floorLayoutFor } from './floorGrid'
-import { centrePose, createRoomDoors, entrancePose, findDoorway, type DoorSide, type Doorway, type RoomDoor } from './roomDoors'
+import type { DoorSide, RoomDoor } from './roomDoors'
+import { createDoorController, type LoadedRoom } from './doorController'
 import { applyCameraPose, applyViewOrientation, dollyBy, frameBox, frameFloorPlan, frameObject, getCameraPose, realignOrbitUp, snapCameraTo, syncOrthoCamera, updateWalkCamera } from '../viewport/cameraController'
 import { createViewportInteractionController } from '../viewport/editing/interactionController'
 import { EYE_HEIGHT, getWalkDirection } from '../viewport/viewportTypes'
@@ -197,13 +198,6 @@ const VIEW_PRESET_DIRECTIONS: Record<ViewPreset, THREE.Vector3> = {
 
 const NO_KEYS: ReadonlySet<string> = new Set()
 
-// Each environment's doorways, by "<environmentId>|<side>", found once and kept for the
-// session (finding one casts a few hundred rays). Environment files don't change while open.
-const KNOWN_DOORWAYS = new Map<string, Doorway>()
-// In Play a door opens only from this close (metres, across the floor), and Tap to go
-// toward a far door stops this far in front of it
-const DOOR_REACH = 2.5
-const DOOR_STAND = 1.2
 const DOOR_NOTICE_MS = 2500
 
 // Fraction of the environment's height kept visible for each wall setting.
@@ -405,7 +399,7 @@ const Viewport = forwardRef<ViewportHandle, ViewportProps>(function Viewport(
   const cancelGlideRef = useRef<() => void>(() => {})
   // the room now standing in the scene, once it has loaded (null while the next one loads):
   // doors are only placed in it, never in the room being left
-  const loadedRoomRef = useRef<{ environmentId: string; sceneId: string | undefined } | null>(null)
+  const loadedRoomRef = useRef<LoadedRoom | null>(null)
   // "Walk up to the door…", shown for a moment when a far door is clicked while walking
   const [doorNotice, setDoorNotice] = useState<string | null>(null)
   const doorNoticeTimer = useRef<number | undefined>(undefined)
@@ -852,38 +846,20 @@ const Viewport = forwardRef<ViewportHandle, ViewportProps>(function Viewport(
     // moves less than a few pixels before release is a click; anything more was an orbit drag.
     const markers = createSceneMarkers(scene)
     markersRef.current = markers
-    // DOORS stand in the room's doorways (roomDoors.ts, findDoorway). The room's outline is
-    // its environment's bounds, or the floor grid's for an empty room. Each side's doorway is
-    // found once per environment and remembered (KNOWN_DOORWAYS), so going back to a room
-    // costs nothing.
-    const doorLayer = createRoomDoors(scene)
-    const doorwayOn = (side: DoorSide) => {
-      const key = `${loadedRoomRef.current?.environmentId ?? ''}|${side}`
-      const known = KNOWN_DOORWAYS.get(key)
-      if (known) return known
-      const loaded = new THREE.Box3().setFromObject(environmentGroup)
-      const found = loaded.isEmpty()
-        ? findDoorway(null, floorLayoutBox(floor.layout), side)
-        : findDoorway(environmentGroup, loaded, side)
-      if (loadedRoomRef.current) KNOWN_DOORWAYS.set(key, found)
-      return found
-    }
-    refreshDoorsRef.current = () => {
-      // no doors until this room has loaded: the old room's walls are no guide to them
-      const ready = loadedRoomRef.current !== null && loadedRoomRef.current.sceneId === dataRef.current.sceneId
-      doorLayer.update(ready ? dataRef.current.doors ?? [] : [], doorwayOn)
-      requestRenderRef.current()
-    }
-    // where Play starts (and the tour's Entrance spot): in front of the door you came through,
-    // else the middle of the room. The editor keeps the start view.
-    entrancePoseRef.current = () => {
-      const { arriveFrom: side, doors: shown, runtimeMode: mode, startCamera: start } = dataRef.current
-      if (mode !== 'play') return start
-      if (side && shown?.some((door) => door.side === side)) return entrancePose(doorwayOn(side))
-      const loaded = new THREE.Box3().setFromObject(environmentGroup)
-      const room = loaded.isEmpty() ? floorLayoutBox(floor.layout) : loaded
-      return centrePose(room, start)
-    }
+    // DOORS stand in the room's doorways; doorController.ts places them, picks Play's entrance
+    // pose and handles clicks on them.
+    const doorController = createDoorController({
+      scene,
+      environmentGroup,
+      getEmptyRoomBox: () => floorLayoutBox(floor.layout),
+      getLoadedRoom: () => loadedRoomRef.current,
+      getState: () => dataRef.current,
+      playMovement,
+      showNotice: (text) => showDoorNoticeRef.current(text),
+      requestRender: () => requestRenderRef.current(),
+    })
+    refreshDoorsRef.current = doorController.refresh
+    entrancePoseRef.current = doorController.entrancePose
     let pressAt: { x: number; y: number } | null = null
     const onPickDown = (event: PointerEvent) => { pressAt = event.button === 0 ? { x: event.clientX, y: event.clientY } : null }
     const onPickUp = (event: PointerEvent) => {
@@ -895,25 +871,8 @@ const Viewport = forwardRef<ViewportHandle, ViewportProps>(function Viewport(
       const ndc = new THREE.Vector2(((event.clientX - rect.left) / rect.width) * 2 - 1, -((event.clientY - rect.top) / rect.height) * 2 + 1)
       const picker = new THREE.Raycaster()
       picker.setFromCamera(ndc, activeCameraRef.current)
-      // a door (or its label) goes to its room. In Play the visitor has to be at the door
-      // first: from further off, Tap to go walks up to it and Walk says to come closer.
-      const doorSceneId = onDoor ? doorLayer.pickDoor(picker) : null
-      if (doorSceneId) {
-        const door = (dataRef.current.doors ?? []).find((item) => item.sceneId === doorSceneId)
-        const doorway = door && dataRef.current.runtimeMode === 'play' ? doorwayOn(door.side) : null
-        const away = doorway ? Math.hypot(camera.position.x - doorway.point.x, camera.position.z - doorway.point.z) : 0
-        if (doorway && away > DOOR_REACH) {
-          if (dataRef.current.playMove !== 'walk') {
-            playMovement.walkTo(doorway.point.clone().addScaledVector(doorway.inward, DOOR_STAND))
-          } else {
-            showDoorNoticeRef.current(`Walk up to the door to go to ${door!.label}`)
-          }
-          return
-        }
-        playMovement.cancel()
-        onDoor!(doorSceneId)
-        return
-      }
+      // a door (or its label) goes to its room (doorController.handleClick)
+      if (onDoor && doorController.handleClick(picker, camera.position, onDoor)) return
       if (!handler) return
       // the nearest hit that belongs to an authored object (meshes are nested under one named by its id)
       const ids = new Set(dataRef.current.objects.map((object) => object.id))
@@ -1087,7 +1046,7 @@ const Viewport = forwardRef<ViewportHandle, ViewportProps>(function Viewport(
       renderer.domElement.removeEventListener('pointerup', onPickUp)
       markers.dispose()
       markersRef.current = null
-      doorLayer.dispose()
+      doorController.dispose()
       refreshDoorsRef.current = () => {}
       entrancePoseRef.current = () => dataRef.current.startCamera
       cancelGlideRef.current = () => {}
