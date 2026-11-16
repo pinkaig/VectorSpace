@@ -476,3 +476,68 @@
 .student-home-dialog-close:hover {
   background: color-mix(in srgb, var(--surface), var(--Black) 4%);
 }
+/* ── Approved: green banner and the grade / feedback / share pop-up (Weian Ching, prototype V3.06) ── */
+.student-home-banner-approved {
+  border-color: #9FD6BA;
+  background: var(--green-50);
+}
+
+.student-home-banner-approved .student-home-banner-icon,
+.student-home-dialog-approved .student-home-banner-icon {
+  background: var(--green-500);
+}
+
+.student-home-feedback {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  margin-top: 20px;
+}
+
+.student-home-grade {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 14px 16px;
+  border-radius: var(--radius-box);
+  background: var(--green-50);
+}
+
+.student-home-grade strong {
+  font-family: var(--font-heading);
+  font-size: 22px;
+  font-weight: 600;
+  color: var(--green-800);
+}
+
+.student-home-grade small,
+.student-home-says span {
+  font-size: 13px;
+  font-weight: 800;
+  color: var(--text-muted);
+}
+
+.student-home-says p {
+  margin: 4px 0 0;
+  font-size: 15px;
+  line-height: 1.5;
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
+
+.student-home-share {
+  display: flex;
+  gap: 10px;
+}
+
+.student-home-share input {
+  flex: 1;
+  min-width: 0;
+  height: 52px;
+  padding: 0 14px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-btn-lg);
+  font-family: var(--font-body);
+  font-size: 14px;
+  color: var(--ink);
+}
