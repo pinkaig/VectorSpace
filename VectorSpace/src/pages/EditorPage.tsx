@@ -40,6 +40,8 @@ import { useViewportSettings } from '../editor/hooks/useViewportSettings'
 import { useAutosave } from '../editor/hooks/useAutosave'
 import { MissionBriefPanel } from '../sections/missionBrief/MissionBriefPanel'
 import { KickoffTutorial, markTutorialSeen, tutorialSeen } from '../sections/tutorial/KickoffTutorial'
+import { apiUrl } from '../api/client'
+import { fetchTutorialSeen, saveTutorialSeen } from '../api/tutorial'
 import { ReactionsTip } from '../sections/tutorial/ReactionsTip'
 import { SpotlightTour, tourStops } from '../sections/tutorial/SpotlightTour'
 import { ZonesTip, markZonesTipSeen, zonesTipSeen } from '../sections/tutorial/ZonesTip'
@@ -315,20 +317,38 @@ export default function EditorPage({ start, preview = false }: { start?: Project
   // Review; anyone else's project is published straight away (PATCH /projects/:id). Either saves
   // first. A browser draft has no server row to share, and a teacher preview changes nothing.
   const sendsToTeacher = role === 'student'
-  // the kick-off tutorial: opens the first time in this browser; the "?" opens it again.
-  // A teacher preview never marks it seen, so the student still gets it.
-  const [tutorialOpen, setTutorialOpen] = useState(() => !tutorialSeen())
+  // The kick-off tutorial ("Getting started"); the "?" opens it again any time.
+  // With a server, whether it was shown is saved on the student's ACCOUNT (GET /me answers
+  // tutorial_seen, POST /me/tutorial-seen sets it), so each student gets it once, on any computer.
+  // Without a server (offline picker mode), a teacher preview, or a browser test, it falls back to
+  // this browser (tutorialSeen in KickoffTutorial.tsx). A teacher preview never marks it seen.
+  const seenOnAccount = !!apiUrl && !preview && !navigator.webdriver
+  const [tutorialOpen, setTutorialOpen] = useState(() => !seenOnAccount && !tutorialSeen())
   // The mission brief waits until the first tutorial is closed, then opens (manual: Opening a
   // project). After that it stays on screen, so reopening the tutorial with "?" keeps it open
   // or folded the way the student left it.
-  const [briefReady, setBriefReady] = useState(() => tutorialSeen())
+  const [briefReady, setBriefReady] = useState(() => !seenOnAccount && tutorialSeen())
+  // Ask the account once when the editor opens. Until it answers, neither the tips nor the brief
+  // show. If it cannot be asked, skip the tips rather than repeat them to someone who saw them.
+  const askedAccountRef = useRef(false)
+  useEffect(() => {
+    if (!seenOnAccount || askedAccountRef.current) return
+    askedAccountRef.current = true
+    fetchTutorialSeen(getToken).then(
+      (seen) => (seen ? setBriefReady(true) : setTutorialOpen(true)),
+      () => setBriefReady(true),
+    )
+  }, [seenOnAccount, getToken])
   const closeTutorial = useCallback(() => {
     setTutorialOpen(false)
     // the Brief sound marks the brief opening for the first time, not every close of the tutorial
     if (!briefReady) uiSound.play('ui.brief')
     setBriefReady(true)
-    if (!preview) markTutorialSeen()
-  }, [preview, briefReady])
+    if (preview) return
+    // a failed save only means the tips may show once more next time; nothing to tell the student
+    if (seenOnAccount) saveTutorialSeen(getToken).catch(() => {})
+    else markTutorialSeen()
+  }, [preview, briefReady, seenOnAccount, getToken])
   // the Step 3 tip ("Make things happen"): only opened from "?" → Make it react, never on its own
   const [reactionsTipOpen, setReactionsTipOpen] = useState(false)
   const closeReactionsTip = useCallback(() => setReactionsTipOpen(false), [])

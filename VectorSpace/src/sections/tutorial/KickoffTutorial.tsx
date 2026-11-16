@@ -8,8 +8,10 @@
  *              (2) look around the room, (3) add your first exhibit. "Getting started" in the
  *              "?" menu of the editor's top bar opens it again from the first tip.
  *
- *              Whether it was seen is remembered in this browser (tutorialSeen / markTutorialSeen),
- *              so it only shows once. Escape skips it, like Skip tutorial.
+ *              Whether it was seen is saved on the student's account (api/tutorial.ts, wired in
+ *              EditorPage), so it shows once per student on any computer. tutorialSeen /
+ *              markTutorialSeen below are the fallback for when there is no server (offline
+ *              picker mode) and for teacher previews. Escape skips it, like Skip tutorial.
  *
  * @copyright   Copyright (C) 2026 DigiPen Institute of Technology.
  *              Reproduction or disclosure of this file or its contents without the
@@ -37,8 +39,8 @@ const TIPS = [
   },
 ];
 
-// Remembered in this browser only. The storage can be turned off or full, so a failure just
-// means the tutorial may show again, never that the editor breaks.
+// The fallback with no server: remembered in this browser only. The storage can be turned off
+// or full, so a failure just means the tutorial may show again, never that the editor breaks.
 const SEEN_KEY = "vectorspace.kickoffTutorialSeen";
 
 export const tutorialSeen = (): boolean => {
