@@ -1,0 +1,194 @@
+/**
+ * @file        spotlightTour.css
+ * @project     VectorSpace
+ * @author      Daniel
+ * @brief       Styles for SpotlightTour, as in the 3.06 prototype: the editor dimmed, one part
+ *              left bright inside a lilac ring, and a white card beside it ("1 of 5" in green,
+ *              progress dots, title, text, Skip / Back / Next). The ring glides from stop to
+ *              stop (no glide with reduced motion).
+ *
+ * @copyright   Copyright (C) 2026 DigiPen Institute of Technology.
+ *              Reproduction or disclosure of this file or its contents without the
+ *              prior written consent of DigiPen Institute of Technology is prohibited.
+ */
+/******************************************************************************/
+
+/* ── The layer over the whole editor ──────────────────────────────────── */
+.spot-layer {
+  position: fixed;
+  inset: 0;
+  z-index: 210; /* above the kick-off tutorial (200), which is closed by now anyway */
+}
+
+/* catches clicks on the editor so the student stays in the tour */
+.spot-blocker {
+  position: absolute;
+  inset: 0;
+}
+
+/* no element to light up: dim the lot */
+.spot-blocker--dim {
+  background: var(--overlay);
+}
+
+/* ── The lit hole ─────────────────────────────────────────────────────────
+   One box at the element's size. The 4px lilac + white rings outline it, and the
+   9999px shadow spreads past every edge of the window: that shadow IS the dim.
+   pointer-events: none so it never steals a click (the blocker does that job). */
+.spot-ring {
+  position: fixed;
+  border-radius: 20px;
+  box-shadow:
+    0 0 0 3px var(--surface),
+    0 0 0 7px #8F82E6,
+    0 0 0 9999px var(--overlay);
+  pointer-events: none;
+  transition:
+    top 300ms ease-in-out,
+    left 300ms ease-in-out,
+    width 300ms ease-in-out,
+    height 300ms ease-in-out;
+}
+
+/* ── The card ─────────────────────────────────────────────────────────── */
+.spot-card {
+  position: fixed;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: 360px; /* CARD_WIDTH in SpotlightTour.tsx */
+  max-width: calc(100vw - 32px);
+  box-sizing: border-box;
+  padding: 20px 22px;
+  border-radius: var(--radius-popup);
+  background: var(--surface);
+  box-shadow: var(--shadow-popup);
+  font-family: var(--font-body);
+  color: var(--ink);
+  animation: spot-in 250ms ease-out;
+}
+
+.spot-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.spot-count {
+  font-size: 13px;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--green-800);
+}
+
+/* the dots: done and current are purple, the current one stretched into a pill */
+.spot-dots {
+  display: flex;
+  gap: 5px;
+}
+
+.spot-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 999px;
+  background: var(--border);
+  transition: width 250ms ease-in-out, background-color 250ms ease-in-out;
+}
+
+.spot-dot.is-done {
+  background: var(--purple-500);
+}
+
+.spot-dot.is-current {
+  width: 20px;
+  background: var(--purple-500);
+}
+
+.spot-title {
+  margin: 2px 0 0;
+  font-family: var(--font-heading);
+  font-size: 22px;
+  font-weight: 600;
+  line-height: 1.2;
+}
+
+.spot-text {
+  margin: 0;
+  font-size: 15px;
+  line-height: 1.5;
+  color: var(--ink-2);
+}
+
+/* Skip on the left; Back and Next on the right */
+.spot-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-top: 8px;
+}
+
+.spot-actions-right {
+  display: flex;
+  gap: 8px;
+  margin-left: auto;
+}
+
+.spot-skip,
+.spot-back,
+.spot-next {
+  min-height: 44px;
+  padding: 0 16px;
+  border-radius: var(--radius-btn);
+  font-family: var(--font-body);
+  font-size: 15px;
+  font-weight: 800;
+  cursor: pointer;
+  transition: background-color 250ms ease-in-out;
+}
+
+.spot-skip {
+  padding: 0 10px;
+  border: none;
+  background: transparent;
+  color: var(--text-muted);
+}
+
+.spot-back {
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--ink);
+}
+
+.spot-next {
+  border: none;
+  background: var(--purple-500);
+  color: var(--surface);
+}
+
+.spot-skip:hover,
+.spot-back:hover {
+  background: color-mix(in srgb, var(--surface), var(--Black) 4%);
+}
+
+.spot-next:hover {
+  background: var(--purple-600);
+}
+
+.spot-skip:focus-visible,
+.spot-back:focus-visible,
+.spot-next:focus-visible {
+  outline: 2px solid var(--purple-500);
+  outline-offset: 2px;
+}
+
+@keyframes spot-in {
+  from { opacity: 0; translate: 0 6px; }
+  to   { opacity: 1; translate: 0 0; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .spot-ring,
+  .spot-dot { transition: none; }
+  .spot-card { animation: none; }
+}

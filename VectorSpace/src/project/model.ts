@@ -52,6 +52,7 @@ export type {
   AudioAssetMeta,
   AudioAttachment,
   AudioSettings,
+  BriefTips,
   CameraPose,
   CardField,
   CardTask,

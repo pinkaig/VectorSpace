@@ -399,6 +399,9 @@ const validateMissionBrief = (project: ProjectData): void => {
     }
   }
   if (brief.cardTasks !== undefined) validateCardTasks(brief.cardTasks)
+  if (brief.tips !== undefined && (!brief.tips || typeof brief.tips !== 'object' || typeof brief.tips.reactions !== 'boolean' || typeof brief.tips.zones !== 'boolean')) {
+    throw new Error('Project contains an invalid mission brief')
+  }
 }
 
 // the info cards a teacher asks for: a title, a kind and the same fields a card carries

@@ -40,7 +40,11 @@ import { useViewportSettings } from '../editor/hooks/useViewportSettings'
 import { useAutosave } from '../editor/hooks/useAutosave'
 import { MissionBriefPanel } from '../sections/missionBrief/MissionBriefPanel'
 import { KickoffTutorial, markTutorialSeen, tutorialSeen } from '../sections/tutorial/KickoffTutorial'
+import { apiUrl } from '../api/client'
+import { fetchTutorialSeen, saveTutorialSeen } from '../api/tutorial'
 import { ReactionsTip } from '../sections/tutorial/ReactionsTip'
+import { SpotlightTour, tourStops } from '../sections/tutorial/SpotlightTour'
+import { ZonesTip, markZonesTipSeen, zonesTipSeen } from '../sections/tutorial/ZonesTip'
 import { useUserAssets } from '../editor/hooks/useUserAssets'
 import { usePackAssets } from '../editor/hooks/usePackAssets'
 import { AssetGate } from '../content/AssetGate'
@@ -313,23 +317,54 @@ export default function EditorPage({ start, preview = false }: { start?: Project
   // Review; anyone else's project is published straight away (PATCH /projects/:id). Either saves
   // first. A browser draft has no server row to share, and a teacher preview changes nothing.
   const sendsToTeacher = role === 'student'
-  // the kick-off tutorial: opens the first time in this browser; the "?" opens it again.
-  // A teacher preview never marks it seen, so the student still gets it.
-  const [tutorialOpen, setTutorialOpen] = useState(() => !tutorialSeen())
+  // The kick-off tutorial ("Getting started"); the "?" opens it again any time.
+  // With a server, whether it was shown is saved on the student's ACCOUNT (GET /me answers
+  // tutorial_seen, POST /me/tutorial-seen sets it), so each student gets it once, on any computer.
+  // Without a server (offline picker mode), a teacher preview, or a browser test, it falls back to
+  // this browser (tutorialSeen in KickoffTutorial.tsx). A teacher preview never marks it seen.
+  const seenOnAccount = !!apiUrl && !preview && !navigator.webdriver
+  const [tutorialOpen, setTutorialOpen] = useState(() => !seenOnAccount && !tutorialSeen())
   // The mission brief waits until the first tutorial is closed, then opens (manual: Opening a
   // project). After that it stays on screen, so reopening the tutorial with "?" keeps it open
   // or folded the way the student left it.
-  const [briefReady, setBriefReady] = useState(() => tutorialSeen())
+  const [briefReady, setBriefReady] = useState(() => !seenOnAccount && tutorialSeen())
+  // Ask the account once when the editor opens. Until it answers, neither the tips nor the brief
+  // show. If it cannot be asked, skip the tips rather than repeat them to someone who saw them.
+  const askedAccountRef = useRef(false)
+  useEffect(() => {
+    if (!seenOnAccount || askedAccountRef.current) return
+    askedAccountRef.current = true
+    fetchTutorialSeen(getToken).then(
+      (seen) => (seen ? setBriefReady(true) : setTutorialOpen(true)),
+      () => setBriefReady(true),
+    )
+  }, [seenOnAccount, getToken])
   const closeTutorial = useCallback(() => {
     setTutorialOpen(false)
     // the Brief sound marks the brief opening for the first time, not every close of the tutorial
     if (!briefReady) uiSound.play('ui.brief')
     setBriefReady(true)
-    if (!preview) markTutorialSeen()
-  }, [preview, briefReady])
+    if (preview) return
+    // a failed save only means the tips may show once more next time; nothing to tell the student
+    if (seenOnAccount) saveTutorialSeen(getToken).catch(() => {})
+    else markTutorialSeen()
+  }, [preview, briefReady, seenOnAccount, getToken])
   // the Step 3 tip ("Make things happen"): only opened from "?" → Make it react, never on its own
   const [reactionsTipOpen, setReactionsTipOpen] = useState(false)
   const closeReactionsTip = useCallback(() => setReactionsTipOpen(false), [])
+  // Which tips may recommend a feature. Worked out once when the teacher saved the brief
+  // (tidyBrief in mission/missionBrief.ts); no brief, or an older one, recommends everything.
+  const reactionsOk = project.missionBrief?.tips?.reactions ?? true
+  const zonesOk = project.missionBrief?.tips?.zones ?? true
+  // "No reactions": the Step 3 tip opens by itself the first time the student goes to Step 3
+  // (once per visit to the editor), so they are warned before they make one
+  const reactionsWarnedRef = useRef(false)
+  // the "Show me around" spotlight tour: from the last kick-off tip only (SpotlightTour.tsx)
+  const [tourOpen, setTourOpen] = useState(false)
+  const closeTour = useCallback(() => setTourOpen(false), [])
+  // the Zones tip: the first time the Zones chip is picked, and from "?" -> Zones (ZonesTip.tsx)
+  const [zonesTipOpen, setZonesTipOpen] = useState(false)
+  const closeZonesTip = useCallback(() => setZonesTipOpen(false), [])
   const [published, setPublished] = useState(initialLoad.status === 'published')
   const [sharing, setSharing] = useState<ProjectSharing>(
     initialLoad.sharing ?? { reviewStatus: null, shareWith: null, reviewComment: null, reviewGrade: null, teacherName: null, slug: null },
@@ -459,6 +494,7 @@ export default function EditorPage({ start, preview = false }: { start?: Project
     setStepNotice(null)
     // moving to any step closes the Step 3 tip (the "?" menu reopens it after this)
     setReactionsTipOpen(false)
+    setZonesTipOpen(false)
     setStep(n)
     // Add info opens the things list, where each thing shows whether it has its fact card yet
     if (n === 2) setThingsOpen(true)
@@ -471,6 +507,7 @@ export default function EditorPage({ start, preview = false }: { start?: Project
     if (n === 4) {
       setStepNotice(null)
       setReactionsTipOpen(false)
+      setZonesTipOpen(false)
       setViewMode('runtime')
       return
     }
@@ -478,6 +515,10 @@ export default function EditorPage({ start, preview = false }: { start?: Project
     if (playing) setViewMode('editor')
     openTab(n)
     if (n === 1) return
+    if (n === 3 && !reactionsOk && !reactionsWarnedRef.current) {
+      reactionsWarnedRef.current = true
+      setReactionsTipOpen(true)
+    }
     const next = n === 2
       ? nextStepThing(scene.objects, hasInfo, selectedId, arriving)
       : nextStepThing(reactable, hasReaction, selectedId, arriving)
@@ -567,7 +608,7 @@ export default function EditorPage({ start, preview = false }: { start?: Project
         <span className="topbar-divider" />
         {/* Tutorial steps: the one being viewed shows its label, the rest only their number
             (the label stays in the tooltip) */}
-        <nav className="Tutorial-steps">
+        <nav className="Tutorial-steps" data-tour="steps">
         {tutorialSteps.map(({ step: n, label }) => {
           const viewing = n === (playing ? 4 : step)
           const colour = viewing ? 'viewing' : stepDone[n] ? 'green' : 'todo'
@@ -594,9 +635,9 @@ export default function EditorPage({ start, preview = false }: { start?: Project
 
         <div className="top-actions"> {/**** Top bar buttons *****/}
           {/* "?": Show a tip again. Getting started reopens the kick-off tutorial; Make it react goes
-              to Step 3 and shows its tip (the only way it opens). Zones comes later. */}
-          <div className="help-anchor" ref={helpMenuRef}>
-            <button className="top-icon-button top-help-button" onClick={() => { setReactionsTipOpen(false); setHelpMenuOpen((open) => !open) }} disabled={playing} aria-expanded={helpMenuOpen} title="Show a tip again" aria-label="Show a tip again">?</button>
+              to Step 3 and shows its tip (the only way it opens); Zones goes to Step 1 and shows the Zones tip. */}
+          <div className="help-anchor" ref={helpMenuRef} data-tour="help">
+            <button className="top-icon-button top-help-button" onClick={() => { setReactionsTipOpen(false); setZonesTipOpen(false); setHelpMenuOpen((open) => !open) }} disabled={playing} aria-expanded={helpMenuOpen} title="Show a tip again" aria-label="Show a tip again">?</button>
             {helpMenuOpen && (
               <div className="help-menu" role="menu" aria-label="Show a tip again">
                 <span className="help-menu-label">Show a tip again</span>
@@ -607,6 +648,10 @@ export default function EditorPage({ start, preview = false }: { start?: Project
                 <button type="button" role="menuitem" className="help-menu-item" onClick={() => { setHelpMenuOpen(false); goToStep(3); setReactionsTipOpen(true) }}>
                   <strong>Make it react</strong>
                   <small>WHEN and THEN</small>
+                </button>
+                <button type="button" role="menuitem" className="help-menu-item" onClick={() => { setHelpMenuOpen(false); goToStep(1); setZonesTipOpen(true) }}>
+                  <strong>Zones</strong>
+                  <small>Bubbles visitors walk into</small>
                 </button>
               </div>
             )}
@@ -622,7 +667,7 @@ export default function EditorPage({ start, preview = false }: { start?: Project
           >
             {saveProblem ? <AlertTriangle size={15} /> : <Check size={15} />} {saveLabel}
           </button>
-          <button className={playing ? 'top-play playing' : 'top-play'} onClick={() => (playing ? setViewMode('editor') : goToStep(4))}><Play size={13} fill="currentColor" /> {playing ? 'Stop' : 'Play'}</button>
+          <button data-tour="play" className={playing ? 'top-play playing' : 'top-play'} onClick={() => (playing ? setViewMode('editor') : goToStep(4))}><Play size={13} fill="currentColor" /> {playing ? 'Stop' : 'Play'}</button>
           {/* opens "Share your project"; the label follows where the project is: draft, waiting, live */}
           <button className="top-publish" onClick={() => { setPublishError(null); setShareOpen(true) }} disabled={!canShare} title={publishTitle}>
             {published ? <><Check size={15} /> Published</> : sent ? <><Clock size={15} /> Waiting</> : 'Publish'}
@@ -935,7 +980,7 @@ export default function EditorPage({ start, preview = false }: { start?: Project
           and back up on step 1 (styles.css, .catalogue-slot); it stays mounted so it can slide */}
       <div className={step === 1 ? 'catalogue-slot' : 'catalogue-slot closed'} inert={step !== 1}>
       <div className="catalogue-clip">
-      <section className="catalogue">
+      <section className="catalogue" data-tour="catalogue">
         <div className="catalogue-head">
           <h2>Catalogue</h2>
             <div className="catalogue-types" role="tablist">
@@ -951,7 +996,12 @@ export default function EditorPage({ start, preview = false }: { start?: Project
                     key ={item.label}
                     role="tab"
                     title={`${item.label}`}
-                    onClick={()=>{setCategory(item.id);}}
+                    data-tour={item.id === 'zones' ? 'zones-chip' : undefined}
+                    onClick={()=>{
+                      setCategory(item.id)
+                      // the first time a student opens Zones, explain what a zone is
+                      if (item.id === 'zones' && !preview && !zonesTipSeen()) { markZonesTipSeen(); setZonesTipOpen(true) }
+                    }}
                     >{item.tone === 'zone' && <CircleDashed size={16} aria-hidden="true" />}{item.label}</button>
                   )
               })}
@@ -994,10 +1044,27 @@ export default function EditorPage({ start, preview = false }: { start?: Project
       </div>
       </div>
       </>}
-      {tutorialOpen && <KickoffTutorial onClose={closeTutorial} />}
+      {tutorialOpen && (
+        <KickoffTutorial
+          onClose={closeTutorial}
+          // Show me around: close the tips (which also opens the brief), make sure the catalogue
+          // is up (Step 1), then light up the editor one part at a time
+          onShowAround={() => { closeTutorial(); goToStep(1); setTourOpen(true) }}
+          reactionsOk={reactionsOk}
+        />
+      )}
+      {tourOpen && !tutorialOpen && !playing && <SpotlightTour onClose={closeTour} stops={tourStops(reactionsOk)} />}
+      {/* the Zones tip sits on the catalogue, which is only up on Step 1 */}
+      {zonesTipOpen && step === 1 && !tutorialOpen && !tourOpen && !playing && (
+        <ZonesTip
+          onClose={closeZonesTip}
+          onTry={() => { setZonesTipOpen(false); setCategory('zones') }}
+          recommended={zonesOk}
+        />
+      )}
       {/* never over the kick-off tutorial or while playing */}
       {reactionsTipOpen && !tutorialOpen && !playing && (
-        <ReactionsTip onClose={closeReactionsTip} onMakeFirst={closeReactionsTip} />
+        <ReactionsTip onClose={closeReactionsTip} onMakeFirst={closeReactionsTip} recommended={reactionsOk} />
       )}
     </main>
   )
@@ -1222,7 +1289,7 @@ function SceneRoomPopUp({ project, roomKinds, fromTeacher, onSelectScene, onAddR
   return (
     <div className="rooms-anchor" ref={anchorRef}>
       <Link to={home} className="rooms-home" title="Back to home"><Box size={20} /></Link>{/* THE CUBE: back to the home page (the editor saves as you go, so nothing is lost) */}
-      <button type="button" className="rooms-trigger" onClick={() => setIsOpen(!isOpen)} aria-expanded={isOpen}>{/* THE BUTTON: project name, then which room is being edited; opens "Your rooms" */}
+      <button type="button" className="rooms-trigger" data-tour="rooms" onClick={() => setIsOpen(!isOpen)} aria-expanded={isOpen}>{/* THE BUTTON: project name, then which room is being edited; opens "Your rooms" */}
         <span className="rooms-trigger-text">
           <strong>{project.name}</strong>
           <span className="rooms-trigger-room">
