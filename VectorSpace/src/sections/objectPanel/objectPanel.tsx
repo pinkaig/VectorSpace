@@ -71,7 +71,7 @@ export type ObjectPanelProps = {
   onUpdateRule?: (ruleId: string, when: ReactionWhen, choice: ReactionChoice) => void // absent = edits aren't saved (layout test)
   onRemoveRule: (ruleId: string) => void
   makeFirst? : number // "Make my first one" for this object: open a draft with  WHEN showing
-  onmakeFirstHandled?: () => void // the Reactions tab used the request
+  onMakeFirstHandled?: () => void // the Reactions tab used the request
   roomName?: string // the object's room, for "Which room?"
   roomCards?: readonly RoomCard[] // every fact card in the room, for "Which Card?" dropdown
   textAssets?: readonly TextAssetMeta[] // so Edit can show an older reaction's message
@@ -198,7 +198,7 @@ export function ObjectPanel(props: ObjectPanelProps) {
           onUpdate={props.onUpdateRule}
           onRemove={props.onRemoveRule}
           makeFirst={props.makeFirst}
-          onMakeFirstHandled={props.onmakeFirstHandled}
+          onMakeFirstHandled={props.onMakeFirstHandled}
           roomName={props.roomName}
           roomCards={props.roomCards}
           textAssets={props.textAssets}
