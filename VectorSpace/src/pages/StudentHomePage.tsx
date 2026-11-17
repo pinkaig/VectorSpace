@@ -2,6 +2,7 @@
  * @file        StudentHomePage.tsx
  * @project     VectorSpace
  * @author      Chloe Lau Rey En
+ * @contributor Weian Ching (notifications: the bell's feed, the approved banner and pop-up)
  * @brief       Student home: greeting, the project assigned by the teacher
  *              (with Start building / Keep building / Fix my project, which
  *              opens the editor), the student's other projects, and the
@@ -10,9 +11,13 @@
  *              assigned project, its task, due date and teacher (assignments),
  *              and its status chip: Waiting for approval or Sent back from its
  *              newest hand-in, otherwise Published, Building or Not started.
- *              When the teacher sends it back, an amber banner and a popup
- *              show the teacher's comment. There are no notifications until
- *              the backend sends them.
+ *              The bell shows the student's notifications (GET /me/notifications),
+ *              loaded on open and every 60 s while the page is visible; opening
+ *              the bell marks them seen. The banner shows the newest sent-back
+ *              (amber) or approved (green) result not opened yet; opening its
+ *              pop-up marks it read, which clears the banner. A sent-back hand-in
+ *              from before notifications existed still shows its banner from the
+ *              project's review status.
  *
  * @copyright   Copyright (C) 2026 DigiPen Institute of Technology.
  *              Reproduction or disclosure of this file or its contents without the
@@ -20,7 +25,7 @@
  */
 /******************************************************************************/
 
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import { useNavigate } from "react-router";
 import { useSession } from "../session/session";
 import { LandingPageTopBar } from "../ui/LandingPageTopBar";
@@ -28,11 +33,24 @@ import { MuseumPreview } from "../ui/museumPreview";
 import { NotificationBell, type AppNotification } from "../ui/NotificationBell";
 import { listMyProjects, type Project } from "../api/projects";
 import { useLoad } from "../api/useLoad";
-import { AlertTriangle, X } from "lucide-react";
+import { apiUrl } from "../api/client";
+import {
+  bannerNotification,
+  bannerText,
+  getMyNotifications,
+  markNotificationRead,
+  markNotificationsSeen,
+  shareLink,
+  toBellItems,
+  type StudentNotification,
+} from "../api/notifications";
+import { AlertTriangle, Check, X } from "lucide-react";
 import "./StudentHomePage.css";
 
-// None until the backend sends notifications (new project, visits, approvals and grades).
-const notifications: AppNotification[] = [];
+// how often the feed is asked again while the page is visible
+const POLL_MS = 60_000;
+
+const isReview = (n: StudentNotification) => n.kind === "sent_back" || n.kind === "approved";
 
 // the chip on the assigned project: published, waiting for the teacher, sent back by them,
 // untouched since the teacher sent it, or being built
@@ -87,20 +105,76 @@ export default function StudentHomePage() {
   const firstName = displayName.split(" ")[0];
   const navigate = useNavigate();
 
-  // the bell's dot shows while there is something new, until the student opens the list
-  const [unread, setUnread] = useState(notifications.length > 0);
+  // the student's notifications; the bell's dot shows while any are unseen
+  const [feed, setFeed] = useState<StudentNotification[]>([]);
+  const [unseen, setUnseen] = useState(0);
+  const [now, setNow] = useState(() => new Date());
 
-  // the "sent it back" popup with the teacher's comment
-  const [commentOpen, setCommentOpen] = useState(false);
+  // loaded on open, then every 60 s and on coming back to the tab, while the page is visible
+  useEffect(() => {
+    if (!apiUrl) return; // the offline role picker has no API, so no notifications
+    let alive = true;
+    const load = () => {
+      getMyNotifications(getToken)
+        .then((answer) => {
+          if (!alive) return;
+          setFeed(answer.items);
+          setUnseen(answer.unseen);
+          setNow(new Date());
+        })
+        .catch(() => undefined); // keep what is shown; the next poll tries again
+    };
+    const onVisible = () => {
+      if (document.visibilityState === "visible") load();
+    };
+    load();
+    const timer = window.setInterval(onVisible, POLL_MS);
+    document.addEventListener("visibilitychange", onVisible);
+    return () => {
+      alive = false;
+      window.clearInterval(timer);
+      document.removeEventListener("visibilitychange", onVisible);
+    };
+  }, [getToken]);
+
+  // opening the bell: everything listed is seen, so the dot clears
+  const openBell = () => {
+    if (unseen === 0) return;
+    setUnseen(0);
+    const at = new Date().toISOString();
+    setFeed((items) => items.map((n) => (n.seen_at ? n : { ...n, seen_at: at })));
+    if (apiUrl) markNotificationsSeen(getToken).catch(() => undefined);
+  };
+
+  // opening one: it is read, so its row loses the tint and its banner clears
+  const markRead = (n: StudentNotification) => {
+    if (n.read_at) return;
+    const at = new Date().toISOString();
+    setFeed((items) =>
+      items.map((item) => (item.id === n.id ? { ...item, read_at: at, seen_at: item.seen_at ?? at } : item)),
+    );
+    if (apiUrl) markNotificationRead(getToken, n.id).catch(() => undefined);
+  };
+
+  // the pop-up: a review notification, or "legacy" for a sent-back hand-in with no notification
+  const [dialog, setDialog] = useState<StudentNotification | "legacy" | null>(null);
+  const [copied, setCopied] = useState(false);
+  const assignedRef = useRef<HTMLElement>(null);
+
+  const openNotice = (n: StudentNotification) => {
+    markRead(n);
+    setCopied(false);
+    setDialog(n);
+  };
 
   useEffect(() => {
-    if (!commentOpen) return;
+    if (!dialog) return;
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape") setCommentOpen(false);
+      if (event.key === "Escape") setDialog(null);
     };
     document.addEventListener("keydown", onKeyDown);
     return () => document.removeEventListener("keydown", onKeyDown);
-  }, [commentOpen]);
+  }, [dialog]);
 
   // the student's projects, without archived ones
   const myProjects = (projects ?? []).filter((p) => p.status !== "archived");
@@ -118,6 +192,41 @@ export default function StudentHomePage() {
   const sentBack = status === "Sent back";
   const teacher = assignedProject?.assigned_by_name ?? "Your teacher";
 
+  // the banner: the newest review result not opened yet. A sent-back project with no review
+  // notification at all (sent back before notifications existed) keeps the old banner.
+  const reviewNotice = bannerNotification(feed);
+  const legacySentBack =
+    sentBack && !feed.some((n) => isReview(n) && n.project_id === assignedProject?.id);
+
+  // a bell row: a review opens its pop-up, a reminder opens the project, a new project shows its card
+  const selectNotification = (item: AppNotification) => {
+    const n = feed.find((f) => f.id === item.id);
+    if (!n) return;
+    if (isReview(n)) return openNotice(n);
+    markRead(n);
+    if (n.kind === "reminder" && n.project_id) return navigate(`/editor/${n.project_id}`);
+    assignedRef.current?.scrollIntoView({ behavior: "smooth", block: "center" });
+  };
+
+  // what the pop-up shows
+  const notice = dialog && dialog !== "legacy" ? dialog : null;
+  const noticeTeacher = notice?.payload.teacher || teacher;
+  const noticeTitle = notice?.payload.title || assignedProject?.name || "project";
+  const noticeComment = notice ? notice.payload.comment : assignedProject?.review_comment;
+  const noticeProjectId = notice?.project_id ?? assignedProject?.id;
+  const noticeLink =
+    notice?.kind === "approved" && notice.payload.slug ? shareLink(notice.payload.slug) : null;
+
+  const copyLink = async () => {
+    if (!noticeLink) return;
+    try {
+      await navigator.clipboard.writeText(noticeLink);
+      setCopied(true);
+    } catch {
+      setCopied(false); // clipboard blocked: the link can still be selected by hand
+    }
+  };
+
   return (
     <div className="student-home">
       <LandingPageTopBar
@@ -126,9 +235,10 @@ export default function StudentHomePage() {
         onSignOut={signOut}
         actions={
           <NotificationBell
-            notifications={notifications}
-            unread={unread}
-            onOpen={() => setUnread(false)}
+            notifications={toBellItems(feed, now)}
+            unread={unseen > 0}
+            onOpen={openBell}
+            onSelect={selectNotification}
             footer="Grades show only to you, your teacher and VThere staff."
           />
         }
@@ -147,7 +257,26 @@ export default function StudentHomePage() {
           </p>
         )}
 
-        {sentBack && assignedProject && (
+        {reviewNotice && (
+          <div
+            className={`student-home-banner${reviewNotice.kind === "approved" ? " student-home-banner-approved" : ""}`}
+            role="status"
+          >
+            <span className="student-home-banner-icon">
+              {reviewNotice.kind === "approved" ? <Check size={18} /> : <AlertTriangle size={18} />}
+            </span>
+            <span className="student-home-banner-text">{bannerText(reviewNotice).text}</span>
+            <button
+              type="button"
+              className="student-home-banner-button"
+              onClick={() => openNotice(reviewNotice)}
+            >
+              {bannerText(reviewNotice).button}
+            </button>
+          </div>
+        )}
+
+        {!reviewNotice && legacySentBack && assignedProject && (
           <div className="student-home-banner" role="status">
             <span className="student-home-banner-icon">
               <AlertTriangle size={18} />
@@ -158,7 +287,7 @@ export default function StudentHomePage() {
             <button
               type="button"
               className="student-home-banner-button"
-              onClick={() => setCommentOpen(true)}
+              onClick={() => setDialog("legacy")}
             >
               See comment
             </button>
@@ -172,7 +301,7 @@ export default function StudentHomePage() {
         )}
 
         {assignedProject && (
-          <article className="student-home-assigned">
+          <article className="student-home-assigned" ref={assignedRef}>
             <div className="student-home-assigned-image">
               <MuseumPreview title={assignedProject.name} />
             </div>
@@ -303,13 +432,10 @@ export default function StudentHomePage() {
           </section>
         )}
 
-        {commentOpen && assignedProject && (
-          <div
-            className="student-home-overlay"
-            onClick={() => setCommentOpen(false)}
-          >
+        {dialog && noticeProjectId && (
+          <div className="student-home-overlay" onClick={() => setDialog(null)}>
             <div
-              className="student-home-dialog"
+              className={`student-home-dialog${notice?.kind === "approved" ? " student-home-dialog-approved" : ""}`}
               role="dialog"
               aria-modal="true"
               aria-labelledby="student-home-comment-title"
@@ -317,33 +443,62 @@ export default function StudentHomePage() {
             >
               <div className="student-home-dialog-head">
                 <span className="student-home-banner-icon student-home-dialog-icon">
-                  <AlertTriangle size={24} />
+                  {notice?.kind === "approved" ? <Check size={24} /> : <AlertTriangle size={24} />}
                 </span>
                 <div>
-                  <h2
-                    id="student-home-comment-title"
-                    className="student-home-dialog-title"
-                  >
-                    {teacher} sent it back
+                  <h2 id="student-home-comment-title" className="student-home-dialog-title">
+                    {notice?.kind === "approved"
+                      ? `${noticeTeacher} approved your ${noticeTitle}`
+                      : `${noticeTeacher} sent it back`}
                   </h2>
-                  <p className="student-home-dialog-text">
-                    {assignedProject.name} · {assignedProject.review_comment}
-                  </p>
+                  {notice?.kind !== "approved" && (
+                    <p className="student-home-dialog-text">
+                      {noticeTitle} · {noticeComment}
+                    </p>
+                  )}
                 </div>
                 <button
                   type="button"
                   className="student-home-dialog-close"
                   aria-label="Close"
-                  onClick={() => setCommentOpen(false)}
+                  onClick={() => setDialog(null)}
                 >
                   <X size={18} />
                 </button>
               </div>
+
+              {notice?.kind === "approved" && (
+                <div className="student-home-feedback">
+                  {notice.payload.grade && (
+                    <div className="student-home-grade">
+                      <strong>Grade {notice.payload.grade}</strong>
+                      <small>
+                        Only you, {noticeTeacher} and VThere staff can see this. Visitors never do.
+                      </small>
+                    </div>
+                  )}
+                  {noticeComment && (
+                    <div className="student-home-says">
+                      <span>{noticeTeacher.toUpperCase()} SAYS</span>
+                      <p>{noticeComment}</p>
+                    </div>
+                  )}
+                  {noticeLink && (
+                    <div className="student-home-share">
+                      <input readOnly value={noticeLink} aria-label="Share link" onFocus={(e) => e.target.select()} />
+                      <button type="button" className="student-home-secondary" onClick={copyLink}>
+                        {copied ? "Copied" : "Copy"}
+                      </button>
+                    </div>
+                  )}
+                </div>
+              )}
+
               <div className="student-home-dialog-actions">
                 <button
                   type="button"
                   className="student-home-secondary"
-                  onClick={() => setCommentOpen(false)}
+                  onClick={() => setDialog(null)}
                   autoFocus
                 >
                   Close
@@ -351,9 +506,9 @@ export default function StudentHomePage() {
                 <button
                   type="button"
                   className="student-home-start"
-                  onClick={() => navigate(`/editor/${assignedProject.id}`)}
+                  onClick={() => navigate(`/editor/${noticeProjectId}`)}
                 >
-                  Fix it now
+                  {notice?.kind === "approved" ? "Keep building" : "Fix it now"}
                 </button>
               </div>
             </div>

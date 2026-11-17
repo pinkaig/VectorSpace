@@ -62,6 +62,11 @@ REQUEST_ID_MATCHES = ("pm.test('the body quotes the same request id as the heade
 HEALTH = obj(status={"const": "ok"}, service=STR)
 ME = obj(id=UUID, organisation_id=UUID, display_name=STR, role={"enum": ["admin", "teacher", "student"]},
          class_ids=array(UUID), tutorial_seen=BOOL)
+NOTIFICATION = obj(id=UUID, kind={"enum": ["assigned", "sent_back", "approved", "reminder"]},
+                   project_id=nullable(UUID), submission_id=nullable(UUID), payload={"type": "object"},
+                   created_at=STR, seen_at=nullable(STR), read_at=nullable(STR))
+NOTIFICATION_FEED = obj(items=array(NOTIFICATION), unseen=INT)
+REMIND = obj(already_sent=BOOL)
 CLASS = obj(id=UUID, school_id=UUID, name=STR, member_count=INT)
 MEMBER = obj(id=UUID, display_name=STR, role=STR)
 MOVE = obj(student=MEMBER, from_class=CLASS, to_class=CLASS)
@@ -476,11 +481,21 @@ submissions = folder("Submissions", "Assign → hand in → send back → hand i
         writes=True, body='{\n  "student_id": "{{student2_id}}"\n}'),
     req("Sent work cannot be deleted (409)", "DELETE", "/projects/{{source_id}}", as_="teacher", status=409, schema=ERROR,
         writes=True),
+    req("Teacher reminds the student", "POST", "/projects/{{copy_id}}/remind", as_="teacher", status=200, schema=REMIND,
+        writes=True, spec="POST /api/v1/projects/{project_id}/remind",
+        tests="pm.test('a new reminder', () => pm.expect(pm.response.json().already_sent).to.eql(false));"),
+    req("A second reminder today writes nothing", "POST", "/projects/{{copy_id}}/remind", as_="teacher", status=200,
+        schema=REMIND, writes=True,
+        tests="pm.test('already sent', () => pm.expect(pm.response.json().already_sent).to.eql(true));"),
+    req("Student may not send a reminder (404)", "POST", "/projects/{{copy_id}}/remind", as_="student", status=404,
+        schema=ERROR, writes=True),
     req("Student hands it in", "POST", "/projects/{{copy_id}}/submit", as_="student", status=201, schema=SUBMISSION,
         writes=True, spec="POST /api/v1/projects/{project_id}/submit", body={"share_with": "public"},
         tests="pm.test('waits', () => pm.expect(pm.response.json().status).to.eql('waiting'));"),
     req("Handing in twice is 409", "POST", "/projects/{{copy_id}}/submit", as_="student", status=409, schema=ERROR,
         writes=True, body={}),
+    req("No reminder while it waits (409)", "POST", "/projects/{{copy_id}}/remind", as_="teacher", status=409,
+        schema=ERROR, writes=True),
     req("Student may not approve own work (403)", "POST", "/projects/{{copy_id}}/approve", as_="student", status=403,
         schema=ERROR, writes=True, body={"grade": "A"}),
     req("Send back needs a comment (422)", "POST", "/projects/{{copy_id}}/send-back", as_="teacher", status=422,
@@ -502,6 +517,39 @@ submissions = folder("Submissions", "Assign → hand in → send back → hand i
     req("Anyone can visit it now, no token", "GET", "/visit/{{copy_slug}}", status=200, schema=VISIT, writes=True,
         spec="GET /api/v1/visit/{slug}",
         tests="pm.test('carries the saved scene', () => pm.expect(pm.response.json().data.scenes).to.be.an('array'));"),
+])
+
+notifications = folder("Notifications", "The student's bell: their own feed only, seen when the bell opens. "
+                       "Teachers and admins read an empty feed.", [
+    req("Student's feed", "GET", "/me/notifications", as_="student", status=200, schema=NOTIFICATION_FEED,
+        spec="GET /api/v1/me/notifications",
+        tests="pm.test('unseen is never negative', () => pm.expect(pm.response.json().unseen).to.be.at.least(0));"),
+    req("A teacher's feed is empty, not an error", "GET", "/me/notifications", as_="teacher", status=200,
+        schema=NOTIFICATION_FEED,
+        tests="pm.test('no items and nothing unseen', () => pm.expect(pm.response.json()).to.eql({items: [], unseen: 0}));"),
+    req("Limit above 50 is 422", "GET", "/me/notifications", as_="student", query={"limit": "51"}, status=422,
+        schema=VALIDATION_ERROR),
+    req("Reading an unknown notification is 404", "POST",
+        "/me/notifications/00000000-0000-4000-8000-000000000000/read", as_="student", status=404, schema=ERROR),
+    req("The student was told about the approval", "GET", "/me/notifications", as_="student", status=200,
+        schema=NOTIFICATION_FEED, writes=True, tests="\n".join([
+            "const copy = pm.collectionVariables.get('copy_id');",
+            "const mine = pm.response.json().items.filter((n) => n.project_id === copy);",
+            "const approved = mine.find((n) => n.kind === 'approved');",
+            "pm.test('assigned, reminded, sent back and approved', () => ['assigned', 'reminder', 'sent_back', 'approved'].forEach((k) => pm.expect(mine.map((n) => n.kind)).to.include(k)));",
+            "pm.test('the approval carries the grade', () => pm.expect(approved.payload.grade).to.eql('A'));",
+            save("notification_id", "approved.id"),
+        ])),
+    req("Another student cannot open it (404)", "POST", "/me/notifications/{{notification_id}}/read", as_="student2",
+        status=404, schema=ERROR, writes=True),
+    req("Student opens the approval", "POST", "/me/notifications/{{notification_id}}/read", as_="student", status=200,
+        schema=NOTIFICATION, writes=True, spec="POST /api/v1/me/notifications/{notification_id}/read",
+        tests="pm.test('read and seen', () => { const n = pm.response.json(); pm.expect(n.read_at).to.be.a('string'); pm.expect(n.seen_at).to.be.a('string'); });"),
+    req("Opening the bell marks everything seen", "POST", "/me/notifications/seen", as_="student", status=204,
+        writes=True, spec="POST /api/v1/me/notifications/seen"),
+    req("Nothing unseen after the bell opened", "GET", "/me/notifications", as_="student", status=200,
+        schema=NOTIFICATION_FEED, writes=True,
+        tests="pm.test('the dot is clear', () => pm.expect(pm.response.json().unseen).to.eql(0));"),
 ])
 
 public = folder("Public", "What the sign-in page and a visitor read without signing in.", [
@@ -716,10 +764,10 @@ COLLECTION = {
         "run_id", "admin_id", "school_id", "teacher_id", "teacher_class_ids", "student_id", "student2_id", "class_id",
         "project_id", "version_id", "my_total", "media_project_id", "media_id", "link_id", "source_id", "copy_id",
         "copy_slug", "library_asset_id", "account_id", "pack_slug",
-        "ft_students", "ft_educators", "ft_can_adjust", "template_id",
+        "ft_students", "ft_educators", "ft_can_adjust", "template_id", "notification_id",
     )],
-    "item": [health, auth, me, classes, projects, media, submissions, public, analytics, library, packs, admin,
-             permissions],
+    "item": [health, auth, me, classes, projects, media, submissions, notifications, public, analytics, library,
+             packs, admin, permissions],
 }
 
 
