@@ -54,7 +54,8 @@ import { styleRoomSurfaces } from '../content/roomSurfaces'
 import { createFloorGrid, findFloorHeight, floorLayoutBox, floorLayoutFor } from './floorGrid'
 import type { DoorSide, RoomDoor } from './roomDoors'
 import { createDoorController, type LoadedRoom } from './doorController'
-import { applyCameraPose, applyViewOrientation, dollyBy, frameBox, frameFloorPlan, frameObject, getCameraPose, realignOrbitUp, snapCameraTo, syncOrthoCamera, updateWalkCamera } from '../viewport/cameraController'
+import { createWallFade } from './wallFade'
+import { applyCameraPose, applyViewOrientation, createCameraGlide, dollyBy, frameBox, frameFloorPlan, frameObject, getCameraPose, realignOrbitUp, snapCameraTo, syncOrthoCamera, updateWalkCamera } from '../viewport/cameraController'
 import { createViewportInteractionController } from '../viewport/editing/interactionController'
 import { EYE_HEIGHT, getWalkDirection } from '../viewport/viewportTypes'
 import { createPlayMovement } from './playMovement'
@@ -506,6 +507,8 @@ const Viewport = forwardRef<ViewportHandle, ViewportProps>(function Viewport(
     // current up, so a rolled view survives them). State is set before 'start' fires;
     // 0 / 3 / 6 are OrbitControls' ROTATE / TOUCH_ROTATE / TOUCH_DOLLY_ROTATE.
     controls.addEventListener('start', () => {
+      // grabbing the camera stops a View-button glide where it is
+      cameraGlide.cancel()
       const { state } = controls as unknown as { state: number } // runtime field, missing from @types/three
       if (state === 0 || state === 3 || state === 6) {
         realignOrbitUp(camera, controls)
@@ -516,6 +519,8 @@ const Viewport = forwardRef<ViewportHandle, ViewportProps>(function Viewport(
       }
     })
     controlsRef.current = controls
+    // View buttons swing the camera to their view instead of jumping (cameraController.ts)
+    const cameraGlide = createCameraGlide(camera, controls)
 
     // Orthographic camera mirrors the perspective camera's position/rotation every frame
     // (see syncOrthoCamera) so switching projection never requires re-binding controls.
@@ -523,6 +528,7 @@ const Viewport = forwardRef<ViewportHandle, ViewportProps>(function Viewport(
     const activeCameraRef: { current: THREE.Camera } = { current: camera }
 
     applyPoseRef.current = (pose) => {
+      cameraGlide.cancel()
       const effectivePose = dataRef.current.runtimeMode === 'play'
         ? { position: [pose.position[0], EYE_HEIGHT, pose.position[2]] as [number, number, number], target: [pose.target[0], EYE_HEIGHT, pose.target[2]] as [number, number, number] }
         : pose
@@ -540,6 +546,8 @@ const Viewport = forwardRef<ViewportHandle, ViewportProps>(function Viewport(
     const scheduler = createRenderScheduler()
     const { requestRender } = scheduler
     requestRenderRef.current = requestRender
+    // Walls between the orbit camera and the room turn see-through (wallFade.ts)
+    const wallFade = createWallFade(scene, environmentGroup, requestRender)
 
     // Info inside the room: fact cards shown as signs above their things (see
     // inRoomMedia.ts). Rebuilt with the objects, placed every frame.
@@ -679,15 +687,19 @@ const Viewport = forwardRef<ViewportHandle, ViewportProps>(function Viewport(
       setViewPreset: (preset) => {
         if (!isOrbiting()) return
         const direction = VIEW_PRESET_DIRECTIONS[preset]
-        const orientation = preset === 'angled'
-          ? applyViewOrientation(camera, controls, direction, new THREE.Vector3(0, 1, 0))
-          : snapCameraTo(camera, controls, direction)
-        // Top looks down on the whole room, north up like the room map (the floor grid for an
-        // empty room)
-        if (preset === 'top') {
-          const room = new THREE.Box3().setFromObject(environmentGroup)
-          frameFloorPlan(camera, controls, room.isEmpty() ? new THREE.Box3().setFromObject(grid) : room)
-        }
+        let orientation = { yaw: yawRef.current, pitch: pitchRef.current }
+        // Work out the end view instantly, then glide there from the current one.
+        cameraGlide.start(() => {
+          orientation = preset === 'angled'
+            ? applyViewOrientation(camera, controls, direction, new THREE.Vector3(0, 1, 0))
+            : snapCameraTo(camera, controls, direction)
+          // Top looks down on the whole room, north up like the room map (the floor grid for an
+          // empty room)
+          if (preset === 'top') {
+            const room = new THREE.Box3().setFromObject(environmentGroup)
+            frameFloorPlan(camera, controls, room.isEmpty() ? new THREE.Box3().setFromObject(grid) : room)
+          }
+        })
         yawRef.current = orientation.yaw
         pitchRef.current = orientation.pitch
         setFaceLabel(preset === 'angled' ? null : faceLabelFor(direction))
@@ -697,17 +709,20 @@ const Viewport = forwardRef<ViewportHandle, ViewportProps>(function Viewport(
       },
       zoomBy: (factor) => {
         if (!isOrbiting()) return
+        cameraGlide.cancel()
         dollyBy(camera, controls, factor)
         requestRender()
       },
       focusSelected: () => {
         if (!isOrbiting()) return
+        cameraGlide.cancel()
         const { selectedId } = dataRef.current
         const mesh = selectedId ? objectsGroup.getObjectByName(selectedId) : undefined
         if (mesh && frameObject(camera, controls, mesh)) requestRender()
       },
       frameAll: () => {
         if (!isOrbiting()) return
+        cameraGlide.cancel()
         const box = new THREE.Box3().setFromObject(environmentGroup).union(new THREE.Box3().setFromObject(objectsGroup))
         // An empty environment with no objects still has the floor grid to frame.
         if (box.isEmpty()) box.setFromObject(grid)
@@ -800,12 +815,14 @@ const Viewport = forwardRef<ViewportHandle, ViewportProps>(function Viewport(
         commitRotate: (id, rotation, position) => dataRef.current.onRotate?.(id, rotation, position),
         applyStartPose: () => applyPoseRef.current(entrancePoseRef.current()),
         applyOrientation: (direction, up) => {
+          cameraGlide.cancel()
           const orientation = applyViewOrientation(camera, controls, direction, up)
           yawRef.current = orientation.yaw
           pitchRef.current = orientation.pitch
           setFaceLabel(faceLabelFor(direction))
         },
         snapTo: (direction) => {
+          cameraGlide.cancel()
           const orientation = snapCameraTo(camera, controls, direction)
           yawRef.current = orientation.yaw
           pitchRef.current = orientation.pitch
@@ -1004,9 +1021,11 @@ const Viewport = forwardRef<ViewportHandle, ViewportProps>(function Viewport(
           eyeHeight: walkHeightRef.current,
           joystick: playing ? joystick : undefined,
         })
-      } else {
+        cameraGlide.cancel()
+      } else if (!cameraGlide.update()) {
         controls.update()
       }
+      wallFade.update(delta, dataRef.current.cameraMode === 'orbit' && !playing)
 
       // Orthographic mode reuses the perspective camera's live position/rotation, only
       // swapping the projection — see syncOrthoCamera.
@@ -1060,6 +1079,7 @@ const Viewport = forwardRef<ViewportHandle, ViewportProps>(function Viewport(
       restartRuntimeRef.current = () => {}
       requestRenderRef.current = () => {}
       inRoom.dispose()
+      wallFade.dispose()
       playActionsRef.current = { goToSpot: () => {}, spotScreenPoint: () => null }
       playMovement.dispose()
       observer.disconnect()
