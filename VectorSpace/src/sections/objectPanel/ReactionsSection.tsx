@@ -21,7 +21,7 @@
  *              prior written consent of DigiPen Institute of Technology is prohibited.
  */
 /******************************************************************************/
-import { useRef, useState } from 'react'
+import { useRef, useState, useLayoutEffect } from 'react'
 import { Check, ChevronDown, Pencil, Play, Trash2 } from 'lucide-react'
 import { TRIGGERS, WHEN_PICKER, isTriggerName, triggerLabel, type ActionSpec, type InteractionRule, type TextAssetMeta } from '@vectorspace/project'
 import { audioAssetCatalog } from '../../content/audioAssets'
@@ -139,13 +139,14 @@ interface OpenReactionProps {
   onRemove: (ruleId: string) => void
   onSaved: (ruleId: string) => void // a draft just became a saved reaction
   onClose: () => void
+  openWhen?: number // a new number opens the WHEN picker ("Make my first one")
 }
 
 // settings a single pick can change; anything left out keeps its current value
 type SaveOverrides = { sound?: string; colour?: string; words?: string; card?: string | null }
 
 // the one reaction being edited: WHEN and THEN buttons, their follow-ups, and Delete / Try it / Done
-function OpenReaction({ num, rule, presetThen, cardId, videoId, roomName, roomCards, suggestCard, textAssets, onAdd, onUpdate, onRemove, onSaved, onClose }: OpenReactionProps) {
+function OpenReaction({ num, rule, presetThen, cardId, videoId, roomName, roomCards, suggestCard, textAssets, onAdd, onUpdate, onRemove, onSaved, onClose, openWhen }: OpenReactionProps) {
   const initial = rule ? picksFrom(rule, textAssets) : null // fills the pickers for Edit
   const [when, setWhen] = useState<string | null>(initial?.when ?? null)
   const [whenCard, setWhenCard] = useState<string | null>(initial?.whenCard ?? null) // the card whose closing starts it
@@ -205,6 +206,13 @@ function OpenReaction({ num, rule, presetThen, cardId, videoId, roomName, roomCa
     setPickerTop(cardRef.current?.getBoundingClientRect().top ?? 120)
     setPicker((current) => (current === which ? null : which))
   }
+
+  // "Make my first one": open WHEN after layout, so the picker lines up with this card
+  useLayoutEffect(() => {
+    if (!openWhen) return // 0 or absent: nobody asked
+    setPickerTop(cardRef.current?.getBoundingClientRect().top ?? 120) // same spot openPicker uses
+    setPicker('when') // set, not toggled, so asking twice never closes it
+  }, [openWhen])
 
   const pickWhen = (id: string) => {
     if (id === SUGGESTED_ID && suggestCard) { // the suggestion: "closes a card" with this object's card already chosen
