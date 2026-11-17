@@ -61,7 +61,7 @@ REQUEST_ID_MATCHES = ("pm.test('the body quotes the same request id as the heade
                       "pm.expect(pm.response.json().requestId).to.eql(pm.response.headers.get('x-request-id')));")
 HEALTH = obj(status={"const": "ok"}, service=STR)
 ME = obj(id=UUID, organisation_id=UUID, display_name=STR, role={"enum": ["admin", "teacher", "student"]},
-         class_ids=array(UUID))
+         class_ids=array(UUID), tutorial_seen=BOOL)
 NOTIFICATION = obj(id=UUID, kind={"enum": ["assigned", "sent_back", "approved", "reminder"]},
                    project_id=nullable(UUID), submission_id=nullable(UUID), payload={"type": "object"},
                    created_at=STR, seen_at=nullable(STR), read_at=nullable(STR))
@@ -301,6 +301,10 @@ me = folder("Me", "Who each token belongs to. Saves the ids the later folders ne
         "pm.test('is a different student', () => { pm.expect(me.role).to.eql('student'); pm.expect(me.id).to.not.eql(pm.collectionVariables.get('student_id')); });",
         save("student2_id", "me.id"),
     ])),
+    req("Student closes the Getting started tips", "POST", "/me/tutorial-seen", as_="student", status=204, writes=True,
+        description="Sets tutorial_seen on the student's account; doing it twice is fine."),
+    req("Student is remembered as having seen them", "GET", "/me", as_="student", status=200, schema=ME, writes=True,
+        tests="pm.test('tutorial_seen is now true', () => pm.expect(pm.response.json().tutorial_seen).to.eql(true));"),
 ])
 
 classes = folder("Classes", "Rosters: teachers see their classes; students may not list one.", [

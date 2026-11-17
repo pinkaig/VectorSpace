@@ -30,7 +30,7 @@ import { X } from "lucide-react";
 import { Button } from "../../ui/button";
 import { StatusChip } from "../../ui/statusChip";
 import { newBriefId, type MissionBrief } from "../../mission/missionBrief";
-import { describeGoal, findConflicts, parseTodo } from "../../mission/parseTodo";
+import { STARTERS, describeGoal, findConflicts, parseTodo } from "../../mission/parseTodo";
 import { CardTasksSection } from "./CardTasksSection";
 // the text boxes use the shared .ui-input look, which lives in field.css
 import "../../ui/field.css";
@@ -59,11 +59,20 @@ export function MissionBriefSection({ brief, onChange, things = [] }: MissionBri
   const [tab, setTab] = useState<Tab>("brief");
   const taskCount = brief.cardTasks?.length ?? 0;
 
-  // to-dos that cannot both be ticked; worked out again on every keystroke
-  const clashes = findConflicts(brief.todos.map((todo) => (todo.text.trim() ? parseTodo(todo.text) : null)));
+  // to-dos and rules that cannot all be kept, worked out again on every keystroke. Rules go in
+  // too ("No reactions" clashes with "Add 3 reactions"), after the to-dos, so rule n is at
+  // todos.length + n. The starter objects count as well (a limit they already break).
+  const lines = [...brief.todos, ...brief.rules];
+  const clashes = findConflicts(lines.map((line) => (line.text.trim() ? parseTodo(line.text) : null)), things.length);
   const clashText = (index: number): string | undefined => {
     const others = clashes.get(index);
-    return others?.map((other) => `"${brief.todos[other].text.trim()}"`).join(", ");
+    return others
+      ?.map((other) =>
+        other === STARTERS
+          ? `your ${things.length} starter object${things.length === 1 ? "" : "s"}`
+          : `"${lines[other].text.trim()}"`,
+      )
+      .join(", ");
   };
 
   // ── adding, editing and removing rows (to-dos and rules work the same way) ──
@@ -141,10 +150,10 @@ export function MissionBriefSection({ brief, onChange, things = [] }: MissionBri
           </ul>
           <Button variant="add" size="small" className="brief-add" onClick={() => addRow("todos")}>+ Add a to-do</Button>
 
-          {/* RULES: free text; students read these, nothing checks them */}
+          {/* RULES: free text students read; a rule only gets a chip when it clashes with something */}
           <h3 className="setup-heading">Rules</h3>
           <ul className="brief-list">
-            {brief.rules.map((rule) => (
+            {brief.rules.map((rule, index) => (
               <li key={rule.id} className="brief-item">
                 <input
                   className="ui-input brief-input"
@@ -155,6 +164,9 @@ export function MissionBriefSection({ brief, onChange, things = [] }: MissionBri
                   onChange={(event) => editRow("rules", rule.id, event.target.value)}
                   onKeyDown={enterAdds("rules")}
                 />
+                {clashText(brief.todos.length + index) && (
+                  <TodoChip text={rule.text} clashesWith={clashText(brief.todos.length + index)} />
+                )}
                 <button type="button" className="ui-icon-btn brief-remove" onClick={() => removeRow("rules", rule.id)}>
                   <X size={16} />
                 </button>

@@ -443,7 +443,7 @@
                 "type": "text/javascript",
                 "exec": [
                   "pm.test('status is 200', () => pm.response.to.have.status(200));",
-                  "pm.test('matches the documented shape', () => pm.response.to.have.jsonSchema({\"type\": \"object\", \"required\": [\"id\", \"organisation_id\", \"display_name\", \"role\", \"class_ids\"], \"properties\": {\"id\": {\"type\": \"string\", \"pattern\": \"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$\"}, \"organisation_id\": {\"type\": \"string\", \"pattern\": \"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$\"}, \"display_name\": {\"type\": \"string\"}, \"role\": {\"enum\": [\"admin\", \"teacher\", \"student\"]}, \"class_ids\": {\"type\": \"array\", \"items\": {\"type\": \"string\", \"pattern\": \"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$\"}}}}));",
+                  "pm.test('matches the documented shape', () => pm.response.to.have.jsonSchema({\"type\": \"object\", \"required\": [\"id\", \"organisation_id\", \"display_name\", \"role\", \"class_ids\", \"tutorial_seen\"], \"properties\": {\"id\": {\"type\": \"string\", \"pattern\": \"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$\"}, \"organisation_id\": {\"type\": \"string\", \"pattern\": \"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$\"}, \"display_name\": {\"type\": \"string\"}, \"role\": {\"enum\": [\"admin\", \"teacher\", \"student\"]}, \"class_ids\": {\"type\": \"array\", \"items\": {\"type\": \"string\", \"pattern\": \"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$\"}}, \"tutorial_seen\": {\"type\": \"boolean\"}}}));",
                   "const me = pm.response.json();",
                   "pm.test('is an admin', () => pm.expect(me.role).to.eql('admin'));",
                   "pm.collectionVariables.set('admin_id', me.id);",
@@ -506,7 +506,7 @@
                   "value": "application/json"
                 }
               ],
-              "body": "{\n  \"id\": \"06a69ee4-f714-42b1-850e-3a3d568c6bab\",\n  \"organisation_id\": \"dda931a3-b138-454b-9c09-682c47448297\",\n  \"display_name\": \"s1\",\n  \"role\": \"student\",\n  \"class_ids\": [\n    \"db5997cb-29cd-4715-90a6-efc4182d4cba\"\n  ]\n}"
+              "body": "{\n  \"id\": \"06a69ee4-f714-42b1-850e-3a3d568c6bab\",\n  \"organisation_id\": \"dda931a3-b138-454b-9c09-682c47448297\",\n  \"display_name\": \"s1\",\n  \"role\": \"student\",\n  \"class_ids\": [\n    \"db5997cb-29cd-4715-90a6-efc4182d4cba\"\n  ],\n  \"tutorial_seen\": false\n}"
             }
           ]
         },
@@ -519,7 +519,7 @@
                 "type": "text/javascript",
                 "exec": [
                   "pm.test('status is 200', () => pm.response.to.have.status(200));",
-                  "pm.test('matches the documented shape', () => pm.response.to.have.jsonSchema({\"type\": \"object\", \"required\": [\"id\", \"organisation_id\", \"display_name\", \"role\", \"class_ids\"], \"properties\": {\"id\": {\"type\": \"string\", \"pattern\": \"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$\"}, \"organisation_id\": {\"type\": \"string\", \"pattern\": \"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$\"}, \"display_name\": {\"type\": \"string\"}, \"role\": {\"enum\": [\"admin\", \"teacher\", \"student\"]}, \"class_ids\": {\"type\": \"array\", \"items\": {\"type\": \"string\", \"pattern\": \"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$\"}}}}));",
+                  "pm.test('matches the documented shape', () => pm.response.to.have.jsonSchema({\"type\": \"object\", \"required\": [\"id\", \"organisation_id\", \"display_name\", \"role\", \"class_ids\", \"tutorial_seen\"], \"properties\": {\"id\": {\"type\": \"string\", \"pattern\": \"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$\"}, \"organisation_id\": {\"type\": \"string\", \"pattern\": \"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$\"}, \"display_name\": {\"type\": \"string\"}, \"role\": {\"enum\": [\"admin\", \"teacher\", \"student\"]}, \"class_ids\": {\"type\": \"array\", \"items\": {\"type\": \"string\", \"pattern\": \"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$\"}}, \"tutorial_seen\": {\"type\": \"boolean\"}}}));",
                   "const me = pm.response.json();",
                   "pm.test('is a teacher in a class', () => { pm.expect(me.role).to.eql('teacher'); pm.expect(me.class_ids).to.not.be.empty; });",
                   "pm.collectionVariables.set('teacher_id', me.id);",
@@ -560,7 +560,7 @@
                 "type": "text/javascript",
                 "exec": [
                   "pm.test('status is 200', () => pm.response.to.have.status(200));",
-                  "pm.test('matches the documented shape', () => pm.response.to.have.jsonSchema({\"type\": \"object\", \"required\": [\"id\", \"organisation_id\", \"display_name\", \"role\", \"class_ids\"], \"properties\": {\"id\": {\"type\": \"string\", \"pattern\": \"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$\"}, \"organisation_id\": {\"type\": \"string\", \"pattern\": \"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$\"}, \"display_name\": {\"type\": \"string\"}, \"role\": {\"enum\": [\"admin\", \"teacher\", \"student\"]}, \"class_ids\": {\"type\": \"array\", \"items\": {\"type\": \"string\", \"pattern\": \"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$\"}}}}));",
+                  "pm.test('matches the documented shape', () => pm.response.to.have.jsonSchema({\"type\": \"object\", \"required\": [\"id\", \"organisation_id\", \"display_name\", \"role\", \"class_ids\", \"tutorial_seen\"], \"properties\": {\"id\": {\"type\": \"string\", \"pattern\": \"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$\"}, \"organisation_id\": {\"type\": \"string\", \"pattern\": \"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$\"}, \"display_name\": {\"type\": \"string\"}, \"role\": {\"enum\": [\"admin\", \"teacher\", \"student\"]}, \"class_ids\": {\"type\": \"array\", \"items\": {\"type\": \"string\", \"pattern\": \"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$\"}}, \"tutorial_seen\": {\"type\": \"boolean\"}}}));",
                   "const me = pm.response.json();",
                   "const taught = JSON.parse(pm.collectionVariables.get('teacher_class_ids') || '[]');",
                   "const shared = me.class_ids.find((id) => taught.includes(id));",
@@ -603,7 +603,7 @@
                 "type": "text/javascript",
                 "exec": [
                   "pm.test('status is 200', () => pm.response.to.have.status(200));",
-                  "pm.test('matches the documented shape', () => pm.response.to.have.jsonSchema({\"type\": \"object\", \"required\": [\"id\", \"organisation_id\", \"display_name\", \"role\", \"class_ids\"], \"properties\": {\"id\": {\"type\": \"string\", \"pattern\": \"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$\"}, \"organisation_id\": {\"type\": \"string\", \"pattern\": \"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$\"}, \"display_name\": {\"type\": \"string\"}, \"role\": {\"enum\": [\"admin\", \"teacher\", \"student\"]}, \"class_ids\": {\"type\": \"array\", \"items\": {\"type\": \"string\", \"pattern\": \"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$\"}}}}));",
+                  "pm.test('matches the documented shape', () => pm.response.to.have.jsonSchema({\"type\": \"object\", \"required\": [\"id\", \"organisation_id\", \"display_name\", \"role\", \"class_ids\", \"tutorial_seen\"], \"properties\": {\"id\": {\"type\": \"string\", \"pattern\": \"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$\"}, \"organisation_id\": {\"type\": \"string\", \"pattern\": \"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$\"}, \"display_name\": {\"type\": \"string\"}, \"role\": {\"enum\": [\"admin\", \"teacher\", \"student\"]}, \"class_ids\": {\"type\": \"array\", \"items\": {\"type\": \"string\", \"pattern\": \"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$\"}}, \"tutorial_seen\": {\"type\": \"boolean\"}}}));",
                   "const me = pm.response.json();",
                   "pm.test('is a different student', () => { pm.expect(me.role).to.eql('student'); pm.expect(me.id).to.not.eql(pm.collectionVariables.get('student_id')); });",
                   "pm.collectionVariables.set('student2_id', me.id);"
@@ -617,6 +617,110 @@
               {
                 "key": "Authorization",
                 "value": "Bearer {{token_student2}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/me",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "me"
+              ],
+              "query": []
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Student closes the Getting started tips",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "// Leaves rows behind (an account, a student's copy, a hand-in): runs only where allow_writes is true,",
+                  "// which is the seeded local and CI databases, never the deployed one by default.",
+                  "if (pm.environment.get('allow_writes') !== 'true') {",
+                  "    console.log(`skipped (allow_writes is not true): ${pm.info.requestName}`);",
+                  "    pm.execution.skipRequest();",
+                  "}"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status is 204', () => pm.response.to.have.status(204));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token_student}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/me/tutorial-seen",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "me",
+                "tutorial-seen"
+              ],
+              "query": []
+            },
+            "description": "Sets tutorial_seen on the student's account; doing it twice is fine."
+          },
+          "response": []
+        },
+        {
+          "name": "Student is remembered as having seen them",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "// Leaves rows behind (an account, a student's copy, a hand-in): runs only where allow_writes is true,",
+                  "// which is the seeded local and CI databases, never the deployed one by default.",
+                  "if (pm.environment.get('allow_writes') !== 'true') {",
+                  "    console.log(`skipped (allow_writes is not true): ${pm.info.requestName}`);",
+                  "    pm.execution.skipRequest();",
+                  "}"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status is 200', () => pm.response.to.have.status(200));",
+                  "pm.test('matches the documented shape', () => pm.response.to.have.jsonSchema({\"type\": \"object\", \"required\": [\"id\", \"organisation_id\", \"display_name\", \"role\", \"class_ids\", \"tutorial_seen\"], \"properties\": {\"id\": {\"type\": \"string\", \"pattern\": \"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$\"}, \"organisation_id\": {\"type\": \"string\", \"pattern\": \"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$\"}, \"display_name\": {\"type\": \"string\"}, \"role\": {\"enum\": [\"admin\", \"teacher\", \"student\"]}, \"class_ids\": {\"type\": \"array\", \"items\": {\"type\": \"string\", \"pattern\": \"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$\"}}, \"tutorial_seen\": {\"type\": \"boolean\"}}}));",
+                  "pm.test('tutorial_seen is now true', () => pm.expect(pm.response.json().tutorial_seen).to.eql(true));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token_student}}"
               }
             ],
             "url": {

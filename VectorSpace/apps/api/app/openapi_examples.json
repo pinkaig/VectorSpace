@@ -323,7 +323,8 @@
       "role": "student",
       "class_ids": [
         "db5997cb-29cd-4715-90a6-efc4182d4cba"
-      ]
+      ],
+      "tutorial_seen": false
     }
   },
   "GET /api/v1/me/notifications": {

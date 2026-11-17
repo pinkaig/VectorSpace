@@ -1,4 +1,5 @@
-"""Who am I — the first call the app makes after login — and my notifications.
+"""Who am I — the first call the app makes after login — the one thing a person sets on
+themselves (tutorial seen), and my notifications.
 
 The notification feed only ever returns the caller's own rows inside their own school: a row
 can carry a grade, which only the student, their teacher and staff may see. Only students get
@@ -29,6 +30,8 @@ class MeResponse(BaseModel):
     display_name: str
     role: str
     class_ids: list[uuid.UUID]
+    # the editor's "Getting started" tips were already shown to this account
+    tutorial_seen: bool
 
 
 @router.get("/me", response_model=MeResponse)
@@ -39,6 +42,7 @@ def me(actor: Actor = Depends(get_current_actor), db: Session = Depends(get_db))
         display_name=actor.display_name,
         role=actor.role,
         class_ids=class_ids(db, actor),
+        tutorial_seen=actor.tutorial_seen,
     )
     # the only place that knows a real person just arrived, so this is where "last active" comes from
     actor.last_seen_at = datetime.now(UTC)
@@ -114,3 +118,12 @@ def mark_notification_read(
     row.seen_at = row.seen_at or now
     db.commit()
     return _item(row)
+
+
+@router.post("/me/tutorial-seen", status_code=204, response_model=None)
+def mark_tutorial_seen(actor: Actor = Depends(get_current_actor), db: Session = Depends(get_db)) -> Response:
+    """The editor's "Getting started" tips were closed: never open them by themselves again for
+    this account. Setting it again is harmless, so a retry after a dropped reply is safe."""
+    actor.tutorial_seen = True
+    db.commit()
+    return Response(status_code=204)
