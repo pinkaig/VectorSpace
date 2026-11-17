@@ -117,6 +117,21 @@ def install(app: FastAPI) -> None:
 
 # ---- the OpenAPI side -------------------------------------------------------------------------
 
+# Python 3.13 renamed some status phrases (413 is now "Content Too Large"). openapi.yaml must come
+# out the same from any Python, or it fails test_openapi.py in CI (3.12), so these are pinned.
+_PINNED_PHRASES = {
+    413: "Request Entity Too Large",
+    414: "Request-URI Too Long",
+    416: "Requested Range Not Satisfiable",
+    422: "Unprocessable Entity",
+}
+
+
+def status_phrase(code: int) -> str:
+    """The reason phrase for a status code, worded the same on every Python version."""
+    return _PINNED_PHRASES.get(code, HTTPStatus(code).phrase)
+
+
 _SAMPLES = {
     "401": (401, "Not signed in: send an Authorization: Bearer <token> header"),
     "403": (403, "You are not allowed to do that"),
@@ -158,7 +173,7 @@ def document_errors(spec: dict) -> dict:
                 example = {**envelope(code, detail, "3f6c1f0e-0000-4000-8000-000000000000"), "timestamp": "2026-11-08T09:30:00+00:00"}
                 if status == "422":
                     example["fields"] = [{"field": "name", "message": "must be at most 200 characters"}]
-                reply = operation["responses"].setdefault(status, {"description": HTTPStatus(code).phrase})
+                reply = operation["responses"].setdefault(status, {"description": status_phrase(code)})
                 if status == "422":
                     reply["description"] = "The request is not valid"
                 content = reply.setdefault("content", {}).setdefault("application/json", {})
