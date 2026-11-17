@@ -123,9 +123,21 @@ export function toBellItems(items: StudentNotification[], now: Date): AppNotific
   return items.map((n) => ({ id: n.id, kind: n.kind, ...notificationText(n, now), unread: n.read_at === null }));
 }
 
-/** The home banner: the newest sent-back or approved result the student has not opened yet. */
+/**
+ * The home banner: the newest sent-back or approved result the student has not opened yet.
+ * Only each project's latest review counts: once a send-back is followed by an approval, the
+ * older send-back is out of date, so opening the approval must not bring it back.
+ * items are newest first, as GET /me/notifications returns them.
+ */
 export function bannerNotification(items: StudentNotification[]): StudentNotification | null {
-  return items.find((n) => (n.kind === "sent_back" || n.kind === "approved") && n.read_at === null) ?? null;
+  const decided = new Set<string | null>(); // projects whose latest review has been passed
+  for (const n of items) {
+    if (n.kind !== "sent_back" && n.kind !== "approved") continue;
+    if (decided.has(n.project_id)) continue; // an older review of a project already decided
+    if (n.read_at === null) return n;
+    decided.add(n.project_id);
+  }
+  return null;
 }
 
 /** The approved museum's share link, built the way the editor's share pop-up builds it (SharePopup.tsx). */

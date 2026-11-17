@@ -83,6 +83,15 @@ describe('bell, banner and pop-up', () => {
     expect(bannerNotification([note('reminder'), opened])).toBeNull()
   })
 
+  it('does not bring back a send-back that a later approval replaced', () => {
+    const approved = note('approved', { id: 'approved', read_at: '2026-11-18T00:00:00Z' })
+    const sentBack = note('sent_back', { id: 'sent-back' })
+    expect(bannerNotification([approved, sentBack])).toBeNull()
+    // another project's unopened result still shows
+    const other = note('sent_back', { id: 'other', project_id: 'copy-2' })
+    expect(bannerNotification([approved, sentBack, other])?.id).toBe('other')
+  })
+
   it('words the banner for each result', () => {
     expect(bannerText(note('sent_back'))).toEqual({
       text: 'Ms Tan sent your Dinosaur museum back with a comment.',
