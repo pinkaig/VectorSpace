@@ -180,17 +180,6 @@ export default function EditorPage({ start, preview = false }: { start?: Project
     setPickedIds((ids) => (selectedId === null ? [] : ids.includes(selectedId) ? ids : [selectedId]))
     if (selectedId !== null) setSelectedZoneId(null)
   }, [selectedId])
-  // Esc lets go of everything picked, things and a zone, as the footer under the room says
-  useEffect(() => {
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key !== 'Escape' || isTypingTarget(event.target)) return // Esc in a text box only leaves the box
-      setPickedIds([])
-      setSelectedZoneId(null)
-      setSelectedId(null)
-    }
-    window.addEventListener('keydown', onKeyDown)
-    return () => window.removeEventListener('keydown', onKeyDown)
-  }, [])
 
   const showToast = (text: string) => setToast({ text, key: Date.now() })
 
@@ -380,6 +369,19 @@ export default function EditorPage({ start, preview = false }: { start?: Project
 
   // Play keeps the top bar (Play turns into Stop) and swaps the building stage for the visitor's view.
   const playing = viewMode === 'runtime'
+
+  // Esc lets go of everything picked, things and a zone, as the footer under the room says
+  useEffect(() => {
+    if (playing) return // in Play, Esc belongs to RuntimeView (it leaves Play); setting state here would swap its listener mid-press
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape' || isTypingTarget(event.target)) return // Esc in a text box only leaves the box
+      setPickedIds([])
+      setSelectedZoneId(null)
+      setSelectedId(null)
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [playing]) // listen only while editing
 
   // Publish opens "Share your project" (SharePopup). A student's send goes to their teacher
   // (POST /projects/:id/submit, with who can visit) and goes live once the teacher approves it on
