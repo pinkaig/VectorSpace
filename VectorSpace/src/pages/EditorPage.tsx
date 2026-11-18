@@ -16,11 +16,11 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type DragEvent as ReactDragEvent } from 'react'
 import { Link } from 'react-router'
-import { AlertTriangle, Box, Check, ChevronDown, ChevronLeft, ChevronRight, Circle, CircleDashed, Clock, Cylinder, Lock, MoreHorizontal, Pencil, Music, Palette, Plus, Play, Redo2, Search, Settings, Undo2, X, type LucideIcon } from 'lucide-react'
-import { ProjectData, SceneObject, environmentLibrary, type AssetKind, type EnvironmentDefinition, type RoomCell , type RoomSurfaces } from '../project/model'
+import { AlertTriangle, Box, Check, ChevronDown, ChevronLeft, ChevronRight, Circle, Clock, Cylinder, Lock, MoreHorizontal, Pencil, Music, Palette, Plus, Play, Redo2, Search, Settings, Undo2, X, type LucideIcon } from 'lucide-react'
+import { ProjectData, SceneObject, environmentLibrary, type AssetKind, type EnvironmentDefinition, type RoomCell , type RoomSurfaces, zoneSizeInfo, zoneSizeSteps, type ZoneDefinition, type ZoneSize } from '../project/model'
 import { downloadProject, loadProjectWithSource, type ProjectLoadResult, type ProjectSharing } from '../project/serializer'
 import { isTypingTarget } from '../viewport/viewportTypes' // Esc in a text box should not drop the selection
-import { findZoneWrapping, wrapZone } from '@vectorspace/authoring-engine' // wrap the picked things in a zone
+import { findZoneWrapping, removeZone, renameZone, resizeZone, wrapZone } from '@vectorspace/authoring-engine' // zones: wrap, rename, resize, delete
 import { footprintOf, keepZonesOverThings } from '../editor/zoneFootprint' // where a zone goes, and keeping it there
 import { nextStepThing } from '../editor/stepTargets'
 import { assetCatalog, assetsInCategory, catalogueCategories, countAssetUses, filterAssets, type CatalogueCategoryId } from '../content/assets'
@@ -49,6 +49,7 @@ import { ReactionsTip } from '../sections/tutorial/ReactionsTip'
 import { SpotlightTour, tourStops } from '../sections/tutorial/SpotlightTour'
 import { ZonesTip, markZonesTipSeen, zonesTipSeen } from '../sections/tutorial/ZonesTip'
 import { ZoneDomeIcon } from '../sections/zonePanel/ZoneDomeIcon' // the dome on the Zone button
+import { ZonePanel } from '../sections/zonePanel/ZonePanel' // the selected zone's panel
 import { useUserAssets } from '../editor/hooks/useUserAssets'
 import { usePackAssets } from '../editor/hooks/usePackAssets'
 import { AssetGate } from '../content/AssetGate'
@@ -305,6 +306,15 @@ export default function EditorPage({ start, preview = false }: { start?: Project
   // the teacher's suggested spots, and a lock over each locked thing, for anyone editing
   // the selected thing is locked for this person: no arrows on it and no move/remove buttons
   const selectedLocked = studentView && !!selected?.locked
+  const selectedZone = (scene.zones ?? []).find((zone) => zone.id === selectedZoneId) ?? null
+  // the panel slides shut still showing what it last showed, so remember whether that was a thing or a zone
+  const lastZoneRef = useRef<ZoneDefinition | null>(null)
+  const lastPanelRef = useRef<'object' | 'zone'>('object')
+  if (selectedZone) { lastZoneRef.current = selectedZone; lastPanelRef.current = 'zone' }
+  if (selected) lastPanelRef.current = 'object'
+  const panelZone = lastPanelRef.current === 'zone' ? selectedZone ?? lastZoneRef.current : null
+  // a teacher's zone, seen by a student: nothing in it can be changed
+  const zoneLocked = studentView && !!panelZone?.locked
   // a teacher's suggested spot the student clicked: the next thing from the catalogue goes there
   const [pickedSpotId, setPickedSpotId] = useState<string | null>(null)
   const spots = scene.spots ?? []
@@ -421,7 +431,7 @@ export default function EditorPage({ start, preview = false }: { start?: Project
   // the "Show me around" spotlight tour: from the last kick-off tip only (SpotlightTour.tsx)
   const [tourOpen, setTourOpen] = useState(false)
   const closeTour = useCallback(() => setTourOpen(false), [])
-  // the Zones tip: the first time the Zones chip is picked, and from "?" -> Zones (ZonesTip.tsx)
+  // the Zones tip: the first time Zone is pressed with nothing picked, and from "?" -> Zones (ZonesTip.tsx)
   const [zonesTipOpen, setZonesTipOpen] = useState(false)
   const closeZonesTip = useCallback(() => setZonesTipOpen(false), [])
   // a press anywhere outside the Zones tip closes it, like the "?" menu
@@ -635,28 +645,33 @@ export default function EditorPage({ start, preview = false }: { start?: Project
   const placeFromCatalogue = (asset: Parameters<typeof addObject>[0]) => {
     addObject(asset, pickedSpot?.position, onPickedSpot?.id)
   }
-  // wraps these things in a new zone, or selects the zone they already have; one undo step
+  // where these things stand and how much room a round dome over them needs, measured from the room's floor
+  const measureFromFloor = (ids: readonly string[]) => {
+    const footprint = footprintOf(project, scene.id, ids, (id) => viewportRef.current?.localBoundsOf(id) ?? null)
+    if (!footprint) return null
+    const roomFloor = viewportRef.current?.floorHeight() ?? 0
+    return { ...footprint, height: footprint.centre[1] + footprint.height - roomFloor } // the dome stands on the room's floor, so a raised thing counts from there
+  }
+  // wraps these things in a new zone, or selects the zone they already have, without a message; one undo step
   const wrapThings = (ids: string[]) => {
     const existing = findZoneWrapping(project, scene.id, ids)
     if (existing) {
-      selectZone(existing.id)
-      showToast(`That already has a zone: ${existing.name}. It is selected for you.`)
+      selectZone(existing.id) // already wrapped: just show its zone, no new one
       return
     }
-    const footprint = footprintOf(project, scene.id, ids, (id) => viewportRef.current?.localBoundsOf(id) ?? null)
+    const footprint = measureFromFloor(ids)
     if (!footprint) {
       setStepNotice('Wait a moment for everything to finish loading, then press Zone again.')
       return
     }
-    const roomFloor = viewportRef.current?.floorHeight() ?? 0
-    const fromFloor = { ...footprint, height: footprint.centre[1] + footprint.height - roomFloor } // the dome stands on the room's floor, so a raised thing counts from there
-    const result = wrapZone(project, { sceneId: scene.id, zoneId: `zone-${Date.now()}`, objectIds: ids, footprint: fromFloor }) // ids made the same way as makeObject's
+    const result = wrapZone(project, { sceneId: scene.id, zoneId: `zone-${Date.now()}`, objectIds: ids, footprint }) // ids made the same way as makeObject's
     commit('Wrap in a zone', result.project)
     selectZone(result.zone.id)
   }
   // the Zone button: wraps the picked things, or explains how to pick them
   const wrapInZone = (button: HTMLElement) => {
     const ids = pickedIds.filter((id) => scene.objects.some((object) => object.id === id)) // only things still in this room
+    if (ids.length === 0 && selectedZoneId) return // a zone is already showing, so there is nothing new to wrap or explain
     if (ids.length === 0) {
       // the very first press shows the Zones tip; every press after that shows the bubble
       if (!preview && !zonesTipSeen()) { markZonesTipSeen(); setZonesTipOpen(true); return }
@@ -677,9 +692,28 @@ export default function EditorPage({ start, preview = false }: { start?: Project
   const tryZoneOnThing = () => {
     setZonesTipOpen(false)
     if (!zoneTryTarget) return
-    setThingsOpen(true) // shows the new zone in the list until the zone panel exists
     wrapThings([zoneTryTarget.id])
   }
+  // the zone panel's actions, each one undo step
+  const renameSelectedZone = (name: string) => {
+    const trimmed = name.trim()
+    if (!selectedZone || zoneLocked || !trimmed || trimmed === selectedZone.name) return
+    commit('Rename zone', renameZone(project, scene.id, selectedZone.id, trimmed).project)
+  }
+  const resizeSelectedZone = (size: ZoneSize) => {
+    if (!selectedZone || zoneLocked) return
+    commit('Resize zone', resizeZone(project, scene.id, selectedZone.id, size).project)
+  }
+  const removeSelectedZone = () => {
+    if (!selectedZone || zoneLocked) return
+    commit('Delete zone', removeZone(project, scene.id, selectedZone.id))
+    setSelectedZoneId(null)
+  }
+  // which sizes − and + may step to: never smaller than the things' floor footprint, never wider than the room
+  const zoneFit = panelZone?.objectIds ? measureFromFloor(panelZone.objectIds) : null
+  const zoneSteps = panelZone?.size
+    ? zoneSizeSteps(panelZone.size, zoneFit ? zoneFit.across : 0, viewportRef.current?.floorAcross() ?? Infinity) // − may go down to the floor footprint; the dome stretches up if needed
+    : { bigger: null, smaller: null }
   // the doors in this room, and going to a room (from its door or the rooms pop-up)
   const roomDoors = useMemo(() => doorsFor(project, scene), [project, scene])
   const openRoom = (id: string) => {
@@ -1034,8 +1068,26 @@ export default function EditorPage({ start, preview = false }: { start?: Project
         )}
         {/* clicking a thing opens the panel on the tab of the step being worked on; it slides open
             and shut (styles.css) and stays mounted while shut so it can slide */}
-        {panelObject && <aside className={selected ? 'inspector-popup open' : 'inspector-popup'} inert={!selected}>
-          {/* The panel only shows things and calls back; every action below decides what happens. */}
+        {(panelObject || panelZone) && <aside className={selected || selectedZone ? 'inspector-popup open' : 'inspector-popup'} inert={!selected && !selectedZone}>
+          {panelZone ? (
+            <ZonePanel
+              key={`${panelZone.id}:${panelZone.name}`} // a fresh name box after a save or an undo
+              name={panelZone.name}
+              around={(panelZone.objectIds ?? []).flatMap((id) => scene.objects.filter((object) => object.id === id).map((object) => ({ id: object.id, name: object.name })))}
+              size={panelZone.size ? zoneSizeInfo(panelZone.size) : null}
+              canBigger={zoneSteps.bigger !== null}
+              canSmaller={zoneSteps.smaller !== null}
+              locked={zoneLocked}
+              onRename={renameSelectedZone}
+              onBigger={() => { if (zoneSteps.bigger) resizeSelectedZone(zoneSteps.bigger) }}
+              onSmaller={() => { if (zoneSteps.smaller) resizeSelectedZone(zoneSteps.smaller) }}
+              onRemove={removeSelectedZone}
+              onClose={() => setSelectedZoneId(null)}
+              onPickThing={selectOnly}
+              onMakeSomethingHappen={() => showToast('Zone reactions are coming soon.')} // wired up in PROJ5-209
+            />
+          ) : panelObject && (
+          // the panel only shows things and calls back; every action below decides what happens
           <ObjectPanel
             // a fresh panel for each thing, as when it used to unmount between selections
             key={panelObject.id}
@@ -1109,6 +1161,7 @@ export default function EditorPage({ start, preview = false }: { start?: Project
             }}
             onRemoveCard={() => { commit('Remove info card', removeObjectCard(project, scene.id, panelObject.id)); showToast('Fact card removed') }}
           />
+          )}
         </aside>}
       </div>
       {/* the catalogue slides down out of the way on steps 2-3 so the room grows into its space,

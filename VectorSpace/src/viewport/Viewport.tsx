@@ -262,6 +262,8 @@ export interface ViewportHandle {
   localBoundsOf: (objectId: string) => THREE.Box3 | null
   /** The room floor's height, where zone domes stand. */
   floorHeight: () => number
+  /** The room floor's shorter side, so a zone is never made wider than the room. */
+  floorAcross: () => number
 }
 
 // 'TOP', 'FRONT', … when `direction` (target -> camera) is flat against a face,
@@ -390,6 +392,8 @@ const Viewport = forwardRef<ViewportHandle, ViewportProps>(function Viewport(
   const localBoundsRef = useRef<(objectId: string) => THREE.Box3 | null>(() => null)
   // Set by the setup effect; the room floor's height, for sizing a zone's dome from the floor up.
   const floorHeightRef = useRef<() => number>(() => 0)
+  // Set by the setup effect; the room floor's shorter side, for the zone panel's + button.
+  const floorAcrossRef = useRef<() => number>(() => Infinity)
   // The on-screen joystick, read every frame by the walk camera.
   const joystickRef = useRef({ x: 0, z: 0 })
   const wallsRef = useRef(walls)
@@ -442,6 +446,7 @@ const Viewport = forwardRef<ViewportHandle, ViewportProps>(function Viewport(
     spotScreenPoint: (objectId) => playActionsRef.current.spotScreenPoint(objectId),
     localBoundsOf: (objectId) => localBoundsRef.current(objectId),
     floorHeight: () => floorHeightRef.current(),
+    floorAcross: () => floorAcrossRef.current(),
   }), [])
 
   // Scene/renderer/camera setup — created once. All per-render values are read from refs so
@@ -526,6 +531,10 @@ const Viewport = forwardRef<ViewportHandle, ViewportProps>(function Viewport(
     }
     fitFloorRef.current()
     floorHeightRef.current = () => grid.position.y // the room's floor, which the domes stand on
+    floorAcrossRef.current = () => {
+      const size = floorLayoutBox(floor.layout).getSize(new THREE.Vector3())
+      return Math.min(size.x, size.z) // the floor's shorter side
+    }
 
     // Orbit/pan/zoom for arranging content — disabled while walking or dragging/gizmo-manipulating an object.
     const controls = new OrbitControls(camera, renderer.domElement)
@@ -1135,6 +1144,7 @@ const Viewport = forwardRef<ViewportHandle, ViewportProps>(function Viewport(
       playActionsRef.current = { goToSpot: () => {}, spotScreenPoint: () => null }
       localBoundsRef.current = () => null
       floorHeightRef.current = () => 0
+      floorAcrossRef.current = () => Infinity
       playMovement.dispose()
       observer.disconnect()
       inputEvents.forEach((type) => renderer.domElement.removeEventListener(type, requestRender))
