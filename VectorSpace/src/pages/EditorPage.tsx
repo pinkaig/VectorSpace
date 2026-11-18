@@ -39,6 +39,7 @@ import { useEditorHistory } from '../editor/hooks/useEditorHistory'
 import { useViewportSettings } from '../editor/hooks/useViewportSettings'
 import { useAutosave } from '../editor/hooks/useAutosave'
 import { MissionBriefPanel } from '../sections/missionBrief/MissionBriefPanel'
+import { exhibitsFrom } from '../mission/checkTodo'
 import { KickoffTutorial, markTutorialSeen, tutorialSeen } from '../sections/tutorial/KickoffTutorial'
 import { apiUrl } from '../api/client'
 import { fetchTutorialSeen, saveTutorialSeen } from '../api/tutorial'
@@ -466,6 +467,8 @@ export default function EditorPage({ start, preview = false }: { start?: Project
   // Make it react is about the exhibits; a room with none (the built-in models are tagged Misc
   // and Signs) uses all its things, so the step still goes somewhere
   const exhibitAssetIds = new Set(assetsInCategory('exhibits', visibleAssets).map((asset) => asset.assetId))
+  // the mission brief and Share popup count only these as exhibits ("Place 3 exhibits")
+  const isExhibit = exhibitsFrom(exhibitAssetIds)
   const exhibits = scene.objects.filter((object) => exhibitAssetIds.has(object.assetId))
   const reactable = exhibits.length > 0 ? exhibits : scene.objects
   const needReaction = reactable.filter((object) => !hasReaction(object))
@@ -685,6 +688,7 @@ export default function EditorPage({ start, preview = false }: { start?: Project
       {shareOpen && (
         <SharePopup
           project={project}
+          isExhibit={isExhibit}
           status={shareStatus}
           sharing={sharing}
           needsReview={sendsToTeacher}
@@ -774,7 +778,7 @@ export default function EditorPage({ start, preview = false }: { start?: Project
           </div>
 
           {/* Top-left, under the tools: the students' mission brief, when the teacher set one */}
-          {project.missionBrief && briefReady && <MissionBriefPanel brief={project.missionBrief} project={project} teacherName={assignedByName} onOpenCard={openCardTask} />}
+          {project.missionBrief && briefReady && <MissionBriefPanel brief={project.missionBrief} project={project} isExhibit={isExhibit} teacherName={assignedByName} onOpenCard={openCardTask} />}
 
           {/* steps 2 and 3 hide the catalogue; this takes the student back to step 1 to add more */}
           {step !== 1 && (

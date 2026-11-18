@@ -27,10 +27,15 @@
 import type { ProjectData, SceneObject } from '../project/model'
 import type { Compare, GoalKind, MissionGoal } from './missionBrief'
 
-// Decides whether a placed object is an exhibit. A placed object does not record which
-// catalogue category it came from, so every object counts as an exhibit.
+// Decides whether a placed object is an exhibit. A placed object only records its assetId,
+// so the caller passes in the assetIds listed under the catalogue's Exhibits tab
+// (see exhibitsFrom). Left out, every object counts, e.g. in tests.
 export type IsExhibit = (object: SceneObject) => boolean
 export const everyObjectIsAnExhibit: IsExhibit = () => true
+
+// An IsExhibit for the given exhibit assetIds: a bench or a sign is not an exhibit.
+export const exhibitsFrom = (exhibitAssetIds: ReadonlySet<string>): IsExhibit =>
+  (object) => exhibitAssetIds.has(object.assetId)
 
 export interface GoalProgress {
   done: number
