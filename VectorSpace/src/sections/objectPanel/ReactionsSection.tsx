@@ -406,6 +406,7 @@ export function ReactionsSection({ rules, cardId, videoId, roomName, roomCards =
   // opening another reaction drops a half-made draft, since its state lives only in the open card
   const startNew = (presetThen?: ThenAction) => {
     setPreset(presetThen ?? null)
+    setWhenRequest(0) // a draft started by hand opens with its pickers closed
     setOpenId(DRAFT)
     onDismissSuggest?.()
   }
