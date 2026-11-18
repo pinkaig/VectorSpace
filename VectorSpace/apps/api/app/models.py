@@ -267,6 +267,48 @@ class Submission(Base):
         Index("ix_submissions_project_submitted_at", "project_id", "submitted_at"),
     )
 
+
+class Notification(Base):
+    """One thing a student is told about: a new project, a send-back, an approval or a reminder.
+
+    Written by app/notifications.py in the same commit as the change that causes it. payload holds
+    the text as it was at that moment (title, teacher, due date, grade, comment), so a later rename
+    does not rewrite it. dedupe_key is unique, so a repeat (a double-click on Approve) writes nothing.
+    seen_at clears the bell's dot; read_at clears the home banner.
+    """
+
+    __tablename__ = "notifications"
+
+    id: Mapped[uuid.UUID] = _uuid_pk()
+    recipient_actor_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("actors.id", ondelete="CASCADE"), nullable=False
+    )
+    # the school fence: every read filters on it as well as on the recipient
+    organisation_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("organisations.id", ondelete="CASCADE"), nullable=False
+    )
+    kind: Mapped[str] = mapped_column(String(20), nullable=False)
+    # the student's copy: where a click on the notification goes
+    project_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("projects.id", ondelete="CASCADE"), nullable=True
+    )
+    submission_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("submissions.id", ondelete="SET NULL"), nullable=True
+    )
+    payload: Mapped[dict] = mapped_column(JSON, nullable=False)
+    dedupe_key: Mapped[str] = mapped_column(String(200), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+    seen_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    read_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+    __table_args__ = (
+        UniqueConstraint("dedupe_key", name="uq_notifications_dedupe_key"),
+        CheckConstraint(
+            "kind in ('assigned', 'sent_back', 'approved', 'reminder')", name="ck_notifications_kind"
+        ),
+        Index("ix_notifications_recipient_created_at", "recipient_actor_id", "created_at"),
+    )
+
 class MediaAsset(Base):
     __tablename__ = "media_assets"
 
