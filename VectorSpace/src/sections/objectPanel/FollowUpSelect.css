@@ -12,7 +12,7 @@
 /******************************************************************************/
 
 .followup-select {
-  flex: 1 1 100%; /* fills the follow-up chip, like the select it replaces */
+  flex: 1 1 0; /* shares the line with "Which X?" instead of wrapping under it, as in the prototype */
   min-width: 0;
 }
 
@@ -22,15 +22,14 @@
   justify-content: space-between;
   gap: 8px;
   width: 100%;
-  min-height: 32px;
-  padding: 4px 8px 4px 10px;
-  border: 1px solid var(--amber-200);
-  border-radius: var(--radius-sm);
-  background: var(--surface);
+  min-height: 28px;
+  padding: 0; /* the follow-up chip around it already has the padding */
+  border: none; /* the chip is the box; the dropdown has no box of its own */
+  background: transparent;
   color: var(--amber-900);
   font: inherit;
-  font-size: 13px;
-  font-weight: 700;
+  font-size: 14px;
+  font-weight: 800; /* the answer is bold, the question is lighter, as in the prototype */
   text-align: left;
   cursor: pointer;
 }
