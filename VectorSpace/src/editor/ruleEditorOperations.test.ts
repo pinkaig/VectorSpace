@@ -131,3 +131,45 @@ describe('reading a rule back for Edit', () => {
       .toEqual({ trigger: 'panelClosed', triggerParams: { cardId: 'c1' } })
   })
 })
+
+describe('reaction options', () => {
+  it('saves How often and Wait first on the rule', () => {
+    const { project, sceneId, objectId } = setup()
+    const { project: next } = addEditorRule(project, sceneId, objectId, { trigger: 'click', firstTimeOnly: true, delaySeconds: 3 }, { action: 'showCard', attachmentId: 'c1' })
+    expect(next.rules?.[0]).toMatchObject({ firstTimeOnly: true, delaySeconds: 3 })
+  })
+
+  // Every time and 0s are the old behaviour, so those rules must look exactly like older saves
+  it('leaves the defaults out', () => {
+    const { project, sceneId, objectId } = setup()
+    const { project: next } = addEditorRule(project, sceneId, objectId, { trigger: 'click', firstTimeOnly: false, delaySeconds: 0 }, { action: 'showCard', attachmentId: 'c1' })
+    expect(next.rules?.[0]).not.toHaveProperty('firstTimeOnly')
+    expect(next.rules?.[0]).not.toHaveProperty('delaySeconds')
+  })
+
+  it('saves Card closes, Play it and Volume as the params the executors already read', () => {
+    const { project, sceneId, objectId } = setup()
+    const card = addEditorRule(project, sceneId, objectId, { trigger: 'click' }, { action: 'showCard', attachmentId: 'c1', autoCloseMs: 5000 }).project
+    expect(card.rules?.[0].actions).toEqual([{ kind: 'showPanel', params: { attachmentId: 'c1', autoCloseMs: 5000 } }])
+    const sound = addEditorRule(project, sceneId, objectId, { trigger: 'click' }, { action: 'playAudio', assetId: 'roar', loop: true, volume: 0.35 }).project
+    expect(sound.rules?.[0].actions[0].params).toMatchObject({ assetId: 'roar', loop: true, volume: 0.35 })
+  })
+
+  it('keeps the options when a reaction is changed', () => {
+    const { project, sceneId, objectId } = setup()
+    const added = addEditorRule(project, sceneId, objectId, { trigger: 'click' }, { action: 'showCard', attachmentId: 'c1' })
+    const next = updateEditorRule(added.project, added.ruleId, { trigger: 'click', firstTimeOnly: true, delaySeconds: 5 }, { action: 'playAudio', assetId: 'roar', loop: true }).project
+    expect(next.rules?.[0]).toMatchObject({ id: added.ruleId, firstTimeOnly: true, delaySeconds: 5 })
+    expect(next.rules?.[0].actions[0].params).toMatchObject({ loop: true })
+  })
+
+  it('reads every option back for Edit', () => {
+    const { project } = setup()
+    expect(whenFromRule({ id: 'r', objectId: 'o', triggers: ['click'], firstTimeOnly: true, delaySeconds: 3, actions: [] }))
+      .toEqual({ trigger: 'click', firstTimeOnly: true, delaySeconds: 3 })
+    expect(choiceFromAction({ kind: 'showPanel', params: { attachmentId: 'c1', autoCloseMs: 5000 } }, project))
+      .toEqual({ action: 'showCard', attachmentId: 'c1', autoCloseMs: 5000 })
+    expect(choiceFromAction({ kind: 'playAudio', params: { assetId: 'roar', loop: true, volume: 0.35 } }, project))
+      .toEqual({ action: 'playAudio', assetId: 'roar', loop: true, volume: 0.35 })
+  })
+})
