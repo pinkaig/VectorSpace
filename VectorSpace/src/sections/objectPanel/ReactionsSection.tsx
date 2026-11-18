@@ -120,7 +120,8 @@ const picksFrom = (rule: InteractionRule, textAssets: readonly TextAssetMeta[]) 
     firstTime: rule.firstTimeOnly === true, // older reactions have no field, so they show Every time (what they do)
     wait: rule.delaySeconds ?? 0,
     autoClose: choice?.action === 'showCard' && choice.autoCloseMs !== undefined,
-    loop: choice?.action === 'playAudio' && choice.loop === true,
+    loop: (choice?.action === 'playAudio' || choice?.action === 'playVideo') && choice.loop === true, // "Play it" means the same for sounds and videos
+    muted: choice?.action === 'playVideo' && choice.muted === true,
     volume: choice?.action === 'playAudio' ? volumeLevel(choice.volume) : 'normal' as VolumeLevel, // switching to a sound later starts on Normal
   }
 }
@@ -172,7 +173,7 @@ interface OpenReactionProps {
 }
 
 // settings a single pick can change; anything left out keeps its current value
-type SaveOverrides = { sound?: string; colour?: string; words?: string; card?: string | null; thenCard?: string | null; thenVideo?: string | null; firstTime?: boolean; wait?: number; autoClose?: boolean; loop?: boolean; volume?: VolumeLevel }
+type SaveOverrides = { sound?: string; colour?: string; words?: string; card?: string | null; thenCard?: string | null; thenVideo?: string | null; firstTime?: boolean; wait?: number; autoClose?: boolean; loop?: boolean; muted?: boolean; volume?: VolumeLevel }
 
 // the one reaction being edited: WHEN and THEN buttons, their follow-ups, and Delete / Try it / Done
 function OpenReaction({ num, rule, presetThen, cardId, videoId, roomName, roomVideos, roomCards, suggestCard, textAssets, onAdd, onUpdate, onRemove, onSaved, onClose, openWhen }: OpenReactionProps) {
@@ -189,6 +190,7 @@ function OpenReaction({ num, rule, presetThen, cardId, videoId, roomName, roomVi
   const [wait, setWait] = useState(initial?.wait ?? 0)
   const [autoClose, setAutoClose] = useState(initial?.autoClose ?? false) // Tap X
   const [loop, setLoop] = useState(initial?.loop ?? false) // Once
+  const [muted, setMuted] = useState(initial?.muted ?? false) // Sound: On
   const [volume, setVolume] = useState<VolumeLevel>(initial?.volume ?? 'normal')
   const [picker, setPicker] = useState<'when' | 'then' | null>(null)
   const [pickerTop, setPickerTop] = useState(0)
@@ -201,7 +203,7 @@ function OpenReaction({ num, rule, presetThen, cardId, videoId, roomName, roomVi
     setSeenKey(ruleKey)
     if (initial) {
       setWhen(initial.when); setWhenCard(initial.whenCard); setThen(initial.then); setHex(initial.hex); setSoundId(initial.soundId); setMessage(initial.message); setProblem(null)
-      setFirstTime(initial.firstTime); setWait(initial.wait); setAutoClose(initial.autoClose); setLoop(initial.loop); setVolume(initial.volume); setThenCard(initial.thenCard) ; setThenVideo(initial.thenVideo) // the option rows and THEN card follow undo too
+      setFirstTime(initial.firstTime); setWait(initial.wait); setAutoClose(initial.autoClose); setLoop(initial.loop); setVolume(initial.volume); setThenCard(initial.thenCard) ; setThenVideo(initial.thenVideo) ; setMuted(initial.muted) // the option rows and THEN card follow undo too
     }
   }
 
@@ -246,7 +248,8 @@ function OpenReaction({ num, rule, presetThen, cardId, videoId, roomName, roomVi
     const fullChoice: ReactionChoice = // the THEN's own options ride on its choice
       choice.action === 'showCard' ? { ...choice, ...((over.autoClose ?? autoClose) ? { autoCloseMs: CARD_AUTO_CLOSE_MS } : {}) }
         : choice.action === 'playAudio' ? { ...choice, ...((over.loop ?? loop) ? { loop: true } : {}), volume: VOLUME[over.volume ?? volume] }
-          : choice
+          : choice.action === 'playVideo' ? { ...choice, ...((over.loop ?? loop) ? { loop: true } : {}), ...((over.muted ?? muted) ? { muted: true } : {}) } // video's Play it + Sound
+            : choice
     if (rule) onUpdate?.(rule.id, fullWhen, fullChoice)
     else {
       const id = onAdd(fullWhen, fullChoice)
@@ -411,7 +414,7 @@ function OpenReaction({ num, rule, presetThen, cardId, videoId, roomName, roomVi
 
       {!when && !then && <div className="react-sub">Pick what starts it and what happens. Then you can fine-tune it here.</div>}
       {problem && <div className="info-problem" role="alert">{problem}</div>}
-      {/* fine-tune rows, only once WHEN and THEN are both picked; video rows come with the video task */}
+      {/* fine-tune rows, only once WHEN and THEN are both picked */}
       {when && then && (
         <div className="react-opts">
           <OptionRow label="How often" value={firstTime ? 'first' : 'every'}
@@ -434,6 +437,16 @@ function OpenReaction({ num, rule, presetThen, cardId, videoId, roomName, roomVi
               <OptionRow label="Who hears" value="everyone"
                 choices={[{ value: 'everyone', label: 'Everyone' }, { value: 'nearby', label: 'Only nearby', disabledReason: 'Coming soon' }]}
                 onPick={() => {}} />
+            </>
+          )}
+          {then === 'playVideo' && (
+            <>
+              <OptionRow label="Play it" value={loop ? 'repeat' : 'once'}
+                choices={[{ value: 'once', label: 'Once' }, { value: 'repeat', label: 'On repeat' }]}
+                onPick={(value) => { const next = value === 'repeat'; setLoop(next); save(when, then, { loop: next }) }} />
+              <OptionRow label="Sound" value={muted ? 'muted' : 'on'}
+                choices={[{ value: 'on', label: 'On' }, { value: 'muted', label: 'Muted' }]}
+                onPick={(value) => { const next = value === 'muted'; setMuted(next); save(when, then, { muted: next }) }} />
             </>
           )}
           <StepperRow label="Wait first" value={wait} min={0} max={MAX_WAIT_SECONDS} unit="s"

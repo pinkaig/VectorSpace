@@ -380,6 +380,7 @@ export interface CardMedia {
   assetId: string
   caption?: string
   alt?: string
+  play?: { loop: boolean; muted: boolean } // set only when a "play a video" reaction opens it: start playing straight away, with these options
 }
 
 /** What MediaView reports as it loads and plays; 'unavailable' is the visible fallback, not an error. */

@@ -172,4 +172,11 @@ describe('reaction options', () => {
     expect(choiceFromAction({ kind: 'playAudio', params: { assetId: 'roar', loop: true, volume: 0.35 } }, project))
       .toEqual({ action: 'playAudio', assetId: 'roar', loop: true, volume: 0.35 })
   })
+
+  it('saves and reads back the video Play it and Sound', () => {
+    const { project, sceneId, objectId } = setup()
+    const next = addEditorRule(project, sceneId, objectId, { trigger: 'click' }, { action: 'playVideo', attachmentId: 'v1', loop: true, muted: true }).project
+    expect(next.rules?.[0].actions).toEqual([{ kind: 'playMedia', params: { attachmentId: 'v1', loop: true, muted: true } }])
+    expect(choiceFromAction(next.rules?.[0].actions[0], project)).toEqual({ action: 'playVideo', attachmentId: 'v1', loop: true, muted: true })
+  })
 })

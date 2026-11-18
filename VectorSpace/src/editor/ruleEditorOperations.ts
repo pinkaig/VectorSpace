@@ -25,7 +25,7 @@ export type ReactionChoice =
   // an info card or a video is an attachment on the object; the rule points at it by id,
   // so editing the card later changes what the rule shows (Weian Ching)
   | { action: 'showCard'; attachmentId: string; autoCloseMs?: number } // autoCloseMs = "Card closes: After 5s"; absent = Tap X
-  | { action: 'playVideo'; attachmentId: string }
+  | { action: 'playVideo'; attachmentId: string; loop?: boolean; muted?: boolean } // loop = "Play it: On repeat"; muted = "Sound: Muted"
 
 // old name kept so existing callers keep compiling; new code uses ReactionChoice
 export type ClickRuleChoice = ReactionChoice
@@ -50,7 +50,7 @@ const buildAction = (objectId: string, choice: ReactionChoice, textAssetId: stri
   // showPanel opens a panel straight from a text asset's id, so the rule needs no attachment
   if (choice.action === 'showText') return { kind: 'showPanel', params: { assetId: textAssetId } }
   if (choice.action === 'showCard') return { kind: 'showPanel', params: { attachmentId: choice.attachmentId, ...(choice.autoCloseMs ? { autoCloseMs: choice.autoCloseMs } : {}) } } // the text executor already reads autoCloseMs
-  if (choice.action === 'playVideo') return { kind: 'playMedia', params: { attachmentId: choice.attachmentId } }
+  if (choice.action === 'playVideo') return { kind: 'playMedia', params: { attachmentId: choice.attachmentId, ...(choice.loop ? { loop: true } : {}), ...(choice.muted ? { muted: true } : {}) } } // playMedia reads both now; defaults left out
   // play the sound on the channel its catalog entry suggests, the same way the audio demo's rules do
   const asset = audioAssetCatalog.find((item) => item.assetId === choice.assetId)
   return playAudioAction(choice.assetId, {
@@ -160,7 +160,9 @@ export const choiceFromAction = (action: ActionSpec | undefined, project: Pick<P
     const message = (project.textAssets ?? []).find((asset) => asset.assetId === params.assetId)?.content // the words live in the text asset
     return { action: 'showText', message: message ?? '' }
   }
-  if (action?.kind === 'playMedia' && typeof params.attachmentId === 'string') return { action: 'playVideo', attachmentId: params.attachmentId }
+  if (action?.kind === 'playMedia' && typeof params.attachmentId === 'string') {
+    return { action: 'playVideo', attachmentId: params.attachmentId, ...(params.loop === true ? { loop: true } : {}), ...(params.muted === true ? { muted: true } : {}) } // so Edit shows the saved Play it / Sound
+  }
   if (action?.kind === 'playAudio' && typeof params.assetId === 'string') {
     return {
       action: 'playAudio',
