@@ -74,6 +74,7 @@ export type ObjectPanelProps = {
   onMakeFirstHandled?: () => void // the Reactions tab used the request
   roomName?: string // the object's room, for "Which room?"
   roomCards?: readonly RoomCard[] // every fact card in the room, for "Which Card?" dropdown
+  roomVideos?: readonly RoomCard[] // every video in the room, for "Which video?"
   textAssets?: readonly TextAssetMeta[] // so Edit can show an older reaction's message
   // Info tab. All optional, so a caller that has not connected them yet still works.
   // onSaveCard and onSaveVideo return an error to show, or null when saved.
@@ -201,6 +202,7 @@ export function ObjectPanel(props: ObjectPanelProps) {
           onMakeFirstHandled={props.onMakeFirstHandled}
           roomName={props.roomName}
           roomCards={props.roomCards}
+          roomVideos={props.roomVideos}
           textAssets={props.textAssets}
         />
       )}
