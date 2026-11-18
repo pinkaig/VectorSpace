@@ -35,7 +35,6 @@
 }
 
 .followup-select.when .followup-select-button {
-  border-color: var(--purple-300);
   color: var(--purple-700);
 }
 
@@ -108,4 +107,9 @@
     scrollbar-width: thin;
     scrollbar-color: var(--purple-300) transparent;
   }
+}
+
+/* a card follow-up with only one card has nothing to cycle to */
+.followup-select-button:disabled {
+  cursor: default;
 }
