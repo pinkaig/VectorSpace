@@ -38,6 +38,7 @@ import { uiSound } from '../audio'
 import { useEditorHistory } from '../editor/hooks/useEditorHistory'
 import { useViewportSettings } from '../editor/hooks/useViewportSettings'
 import { useAutosave } from '../editor/hooks/useAutosave'
+import { useWheelScrollsSideways } from '../editor/hooks/useWheelScrollsSideways'
 import { MissionBriefPanel } from '../sections/missionBrief/MissionBriefPanel'
 import { exhibitsFrom } from '../mission/checkTodo'
 import { KickoffTutorial, markTutorialSeen, tutorialSeen } from '../sections/tutorial/KickoffTutorial'
@@ -303,6 +304,8 @@ export default function EditorPage({ start, preview = false }: { start?: Project
   })
 
   const [category,setCategory]=useState<CatalogueCategoryId>('exhibits')
+  // the catalogue strip scrolls sideways; let an ordinary mouse wheel move it
+  const catalogueListRef = useWheelScrollsSideways<HTMLDivElement>()
   // the cards under the picked tab, then narrowed by the search box
   const shownAssets = filterAssets(assetQuery, assetsInCategory(category, visibleAssets))
 
@@ -1016,7 +1019,7 @@ export default function EditorPage({ start, preview = false }: { start?: Project
                   <Search size={18} aria-hidden="true" />
                   <input aria-label="Search assets" placeholder="dinosaur, lamp, sign…" value={assetQuery} onChange={(event) => setAssetQuery(event.target.value)} />
                 </label>
-                <div className="catalogue-list">
+                <div className="catalogue-list" ref={catalogueListRef}>
                   {shownAssets.map((asset, index) => {
                     const Icon = catalogueIcons[asset.kind] ?? Box
                     return (
