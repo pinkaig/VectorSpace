@@ -197,6 +197,8 @@ export interface InteractionRule {
   triggerParams?: Record<string, unknown>
   actions: ActionSpec[]
   priority?: number
+  firstTimeOnly?: boolean // "How often: First time": fires once per Play run; absent = every time, like older saves
+  delaySeconds?: number // "Wait first": seconds between the WHEN and the THEN (0-30); absent = straight away
 }
 
 export interface SceneData {
