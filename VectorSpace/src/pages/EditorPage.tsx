@@ -352,6 +352,9 @@ export default function EditorPage({ start, preview = false }: { start?: Project
   // the Step 3 tip ("Make things happen"): only opened from "?" → Make it react, never on its own
   const [reactionsTipOpen, setReactionsTipOpen] = useState(false)
   const closeReactionsTip = useCallback(() => setReactionsTipOpen(false), [])
+  const [makeFirstCount, setMakeFirstCount] = useState(0) // counts clicks, so each request gets a new key
+  // "Make my first one": the thing to give a new reaction, and a fresh key per click
+  const [makeFirst, setMakeFirst] = useState<{ objectId: string; key: number } | null>(null)
   // Which tips may recommend a feature. Worked out once when the teacher saved the brief
   // (tidyBrief in mission/missionBrief.ts); no brief, or an older one, recommends everything.
   const reactionsOk = project.missionBrief?.tips?.reactions ?? true
@@ -537,6 +540,24 @@ export default function EditorPage({ start, preview = false }: { start?: Project
     setStepNotice(needReaction.length > 0
       ? `Make ${next.name} react: pick what happens when visitors click it.`
       : `Everything here has a reaction. Showing ${next.name}.`)
+  }
+
+  // the Step 3 tip's "Make my first one": a new reaction with its WHEN picker open
+  const makeFirstReaction = () => {
+    if (reactable.length === 0) { // an empty room, nothing to react yet
+      goToStep(1) // catalogue is on step 1
+      setStepNotice('Place an exhibit first, then give it a reaction.')
+      return
+    }
+
+    if (!selected) { // the tip stays open, so they can pick one and press it again
+      setStepNotice('Click an exhibit in the room first, then press Make my first one.')
+      return
+    }
+
+    openTab(3) // also closes the tip
+    setMakeFirstCount(makeFirstCount + 1)
+    setMakeFirst({ objectId: selected.id, key: makeFirstCount + 1 }) // a new key on every click
   }
 
   // a card the teacher assigned, clicked in the mission brief: go to its thing, on Info
@@ -934,6 +955,8 @@ export default function EditorPage({ start, preview = false }: { start?: Project
             onAddRule={addRule}
             onUpdateRule={updateRuleById}
             onRemoveRule={removeRuleById}
+            makeFirst={makeFirst?.objectId === selectedId ? makeFirst.key : undefined} // selectedId is state, so no ref read
+            onMakeFirstHandled={() => setMakeFirst(null)}
             roomName={scene.name}
 
             roomCards={scene.objects.flatMap((object) => {
@@ -1064,7 +1087,7 @@ export default function EditorPage({ start, preview = false }: { start?: Project
       )}
       {/* never over the kick-off tutorial or while playing */}
       {reactionsTipOpen && !tutorialOpen && !playing && (
-        <ReactionsTip onClose={closeReactionsTip} onMakeFirst={closeReactionsTip} recommended={reactionsOk} />
+        <ReactionsTip onClose={closeReactionsTip} onMakeFirst={makeFirstReaction} recommended={reactionsOk} />
       )}
     </main>
   )
