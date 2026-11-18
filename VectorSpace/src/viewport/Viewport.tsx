@@ -45,7 +45,7 @@ import { audioResolver } from '../content/audioResolution'
 // Import only for its module-load side effect: registers the bundled public/audio/ catalog
 // into audioResolver's map. See audioAssets.ts — empty until real clips ship.
 import '../content/audioAssets'
-import { disposeObjectResources, syncArtefacts } from '../viewport/syncArtefacts'
+import { artefactLocalBounds, disposeObjectResources, syncArtefacts } from '../viewport/syncArtefacts'
 import { createZoneVisuals } from '../viewport/zoneVisuals'
 import { ViewportCrosshair, ViewportHint, ViewportOverlay } from '../viewport/ViewportOverlay'
 import { syncGizmo } from '../viewport/editing/syncGizmo'
@@ -254,6 +254,8 @@ export interface ViewportHandle {
   goToSpot: (objectId: string | null) => void
   /** Play mode: a tour spot's floor marker in viewport pixels, or null when behind the visitor. */
   spotScreenPoint: (objectId: string | null) => { x: number; y: number } | null
+  /** A thing's shape as a box in its own space (before its move, turn and size), or null while it is still loading. */
+  localBoundsOf: (objectId: string) => THREE.Box3 | null
 }
 
 // 'TOP', 'FRONT', … when `direction` (target -> camera) is flat against a face,
@@ -377,6 +379,8 @@ const Viewport = forwardRef<ViewportHandle, ViewportProps>(function Viewport(
   const playActionsRef = useRef<Pick<ViewportHandle, 'goToSpot' | 'spotScreenPoint'>>({
     goToSpot: () => {}, spotScreenPoint: () => null,
   })
+  // Set by the setup effect; measures a thing's shape for wrapping it in a zone (editor/zoneFootprint.ts).
+  const localBoundsRef = useRef<(objectId: string) => THREE.Box3 | null>(() => null)
   // The on-screen joystick, read every frame by the walk camera.
   const joystickRef = useRef({ x: 0, z: 0 })
   const wallsRef = useRef(walls)
@@ -427,6 +431,7 @@ const Viewport = forwardRef<ViewportHandle, ViewportProps>(function Viewport(
     setJoystick: (x, z) => { joystickRef.current = { x, z } },
     goToSpot: (objectId) => playActionsRef.current.goToSpot(objectId),
     spotScreenPoint: (objectId) => playActionsRef.current.spotScreenPoint(objectId),
+    localBoundsOf: (objectId) => localBoundsRef.current(objectId),
   }), [])
 
   // Scene/renderer/camera setup — created once. All per-render values are read from refs so
@@ -589,6 +594,15 @@ const Viewport = forwardRef<ViewportHandle, ViewportProps>(function Viewport(
       inRoom.sync(objects)
       requestRender()
     }
+
+      // a thing's own shape, for zone footprints; null until its model has loaded
+    localBoundsRef.current = (objectId) => {
+      const node = objectsGroup.getObjectByName(objectId)
+      if (!node) return null
+      const box = artefactLocalBounds(node)
+      return box.isEmpty() ? null : box
+    }
+
     // A cloud pack model has no address until the asset manager has asked the server, so an object
     // can be skipped on the first pass. When an address arrives, rebuild once from the data.
     const stopCatalogWatch = subscribeCatalogChanges(() => { synced = null; requestRender() })
@@ -1081,6 +1095,7 @@ const Viewport = forwardRef<ViewportHandle, ViewportProps>(function Viewport(
       inRoom.dispose()
       wallFade.dispose()
       playActionsRef.current = { goToSpot: () => {}, spotScreenPoint: () => null }
+      localBoundsRef.current = () => null
       playMovement.dispose()
       observer.disconnect()
       inputEvents.forEach((type) => renderer.domElement.removeEventListener(type, requestRender))

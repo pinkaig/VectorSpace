@@ -20,6 +20,8 @@ import { AlertTriangle, Box, Check, ChevronDown, ChevronLeft, ChevronRight, Circ
 import { ProjectData, SceneObject, environmentLibrary, type AssetKind, type EnvironmentDefinition, type RoomCell , type RoomSurfaces } from '../project/model'
 import { downloadProject, loadProjectWithSource, type ProjectLoadResult, type ProjectSharing } from '../project/serializer'
 import { isTypingTarget } from '../viewport/viewportTypes' // Esc in a text box should not drop the selection
+import { findZoneWrapping, wrapZone } from '@vectorspace/authoring-engine' // wrap the picked things in a zone
+import { footprintOf, keepZonesOverThings } from '../editor/zoneFootprint' // where a zone goes, and keeping it there
 import { nextStepThing } from '../editor/stepTargets'
 import { assetCatalog, assetsInCategory, catalogueCategories, countAssetUses, filterAssets, type CatalogueCategoryId } from '../content/assets'
 import { DEFAULT_ROOM_SURFACES, ROOM_STYLE_OPTIONS, type RoomStyle } from '../content/roomSurfaces'
@@ -132,7 +134,9 @@ export default function EditorPage({ start, preview = false }: { start?: Project
   // to ProjectData. See runCommand.
   const [syncToken, setSyncToken] = useState(0)
   const bumpSync = useCallback(() => setSyncToken((value) => value + 1), [])
-  const { project, timelineRef, commit, runCommand, resetTimeline, undo, redo } = useEditorHistory(initialProject, bumpSync)
+  const viewportRef = useRef<ViewportHandle>(null) // moved up: the zone fix-up below measures things through it
+  // every edit keeps wrapping zones over their things, in the same undo step
+  const { project, timelineRef, commit, runCommand, resetTimeline, undo, redo } = useEditorHistory(initialProject, bumpSync, (next) => keepZonesOverThings(next, (id) => viewportRef.current?.localBoundsOf(id) ?? null))
   const { getToken, role } = useSession()
   const [selectedId, setSelectedId] = useState<string | null>(null)
   // every thing picked for wrapping in a zone (Shift-click or tick boxes); selectedId is the one the panel shows
@@ -187,6 +191,15 @@ export default function EditorPage({ start, preview = false }: { start?: Project
   }, [])
 
   const showToast = (text: string) => setToast({ text, key: Date.now() })
+
+  // where the "pick something first" bubble floats (just above the Zone button), or null when hidden
+  const [zoneHintAt, setZoneHintAt] = useState<{ x: number; y: number } | null>(null)
+  useEffect(() => {
+    if (!zoneHintAt) return
+    const timer = window.setTimeout(() => setZoneHintAt(null), 3500) // fades on its own, like the toast
+    return () => window.clearTimeout(timer)
+  }, [zoneHintAt])
+
   // the object panel's Snap switch: the viewport's drags land on the floor grid, in 15° turns
   // and 0.25 size steps while it is on (viewport/editing/snapping.ts)
   const [snapOn, setSnapOn] = useState(false)
@@ -224,7 +237,6 @@ export default function EditorPage({ start, preview = false }: { start?: Project
   const fileInputRef = useRef<HTMLInputElement>(null)
   const modelFileInputRef = useRef<HTMLInputElement>(null)
   const audioFileInputRef = useRef<HTMLInputElement>(null)
-  const viewportRef = useRef<ViewportHandle>(null)
   const [walls, setWalls] = useState<WallCut>('full')
   // the bottom-left "Things in this room" list starts folded so it does not cover the room
   const [thingsOpen, setThingsOpen] = useState(false)
@@ -613,6 +625,32 @@ export default function EditorPage({ start, preview = false }: { start?: Project
   const placeFromCatalogue = (asset: Parameters<typeof addObject>[0]) => {
     addObject(asset, pickedSpot?.position, onPickedSpot?.id)
   }
+  // the Zone button: wraps the picked things in a new zone, or selects the zone they already have
+  const wrapInZone = (button: HTMLElement) => {
+    const ids = pickedIds.filter((id) => scene.objects.some((object) => object.id === id)) // only things still in this room
+    if (ids.length === 0) {
+      // the very first press shows the Zones tip; every press after that shows the bubble
+      if (!preview && !zonesTipSeen()) { markZonesTipSeen(); setZonesTipOpen(true); return }
+      const box = button.getBoundingClientRect()
+      setZoneHintAt({ x: box.left + box.width / 2, y: box.top }) // the bubble floats just above the Zone button
+      return
+    }
+    setZoneHintAt(null)
+    const existing = findZoneWrapping(project, scene.id, ids)
+    if (existing) {
+      selectZone(existing.id)
+      showToast(`That already has a zone: ${existing.name}. It is selected for you.`)
+      return
+    }
+    const footprint = footprintOf(project, scene.id, ids, (id) => viewportRef.current?.localBoundsOf(id) ?? null)
+    if (!footprint) {
+      setStepNotice('Wait a moment for everything to finish loading, then press Zone again.')
+      return
+    }
+    const result = wrapZone(project, { sceneId: scene.id, zoneId: `zone-${Date.now()}`, objectIds: ids, footprint }) // ids made the same way as makeObject's
+    commit('Wrap in a zone', result.project)
+    selectZone(result.zone.id)
+  }
   // the doors in this room, and going to a room (from its door or the rooms pop-up)
   const roomDoors = useMemo(() => doorsFor(project, scene), [project, scene])
   const openRoom = (id: string) => {
@@ -788,6 +826,7 @@ export default function EditorPage({ start, preview = false }: { start?: Project
               showOctaOrb={showOctaOrb}
               showAxisIndicator={showAxisIndicator}
               showStats={showStats}
+              zones={scene.zones ?? []} // drawn in the room while editing; the dome replaces the wireframe later
               textAssets={project.textAssets ?? []}
               compactOverlays={layoutMode === 'quad'}
               // in the quad layout the View bar sits over another pane, so the main pane's corner is free
@@ -931,6 +970,12 @@ export default function EditorPage({ start, preview = false }: { start?: Project
             <Check size={16} strokeWidth={3} /> {toast.text}
           </div>
         )}
+        {/* nothing picked when Zone was pressed: a bubble just above the button */}
+        {zoneHintAt && (
+          <div className="zone-hint" role="status" style={{ left: zoneHintAt.x, top: zoneHintAt.y }}>
+            Select one or more things first (Shift-click to add more), then press Zone.
+          </div>
+        )}
         {/* the teacher sent the museum back: what they said, until it is sent again (Weian Ching) */}
         {sharing.reviewStatus === 'sent_back' && !playing && (
           sentBackOpen ? (
@@ -1057,15 +1102,14 @@ export default function EditorPage({ start, preview = false }: { start?: Project
                     key ={item.label}
                     role="tab"
                     title={`${item.label}`}
-                    data-tour={item.id === 'zones' ? 'zones-chip' : undefined}
-                    onClick={()=>{
-                      setCategory(item.id)
-                      // the first time a student opens Zones, explain what a zone is
-                      if (item.id === 'zones' && !preview && !zonesTipSeen()) { markZonesTipSeen(); setZonesTipOpen(true) }
-                    }}
-                    >{item.tone === 'zone' && <CircleDashed size={16} aria-hidden="true" />}{item.label}</button>
+                    onClick={()=>setCategory(item.id)}
+                    >{item.label}</button>
                   )
               })}
+              {/* one Zone button, not a tab: wraps the picked things in a zone */}
+              <button type="button" className="chip tone-zone" data-tour="zones-chip" onClick={(event) => wrapInZone(event.currentTarget)} title="Wrap the things you picked in a zone">
+                <CircleDashed size={16} aria-hidden="true" />Zone
+              </button>
             </div>
             <div role="tabpanel">
               {/**add no items found part here */}
@@ -1119,7 +1163,7 @@ export default function EditorPage({ start, preview = false }: { start?: Project
       {zonesTipOpen && step === 1 && !tutorialOpen && !tourOpen && !playing && (
         <ZonesTip
           onClose={closeZonesTip}
-          onTry={() => { setZonesTipOpen(false); setCategory('zones') }}
+          onTry={closeZonesTip} // "Try it on the dino" comes with the tip's new text
           recommended={zonesOk}
         />
       )}
