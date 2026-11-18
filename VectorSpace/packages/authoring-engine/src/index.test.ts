@@ -243,7 +243,7 @@ describe('attachment operations', () => {
   const build = () => {
     const ids = makeIds()
     const project = createObject(defaultProject(), { sceneId: SCENE, assetKind: 'cube' }, ids).project
-    // zones have no authoring operation yet, so the test seeds one directly
+    // seeds a free zone directly (one that wraps nothing), like older saves
     project.scenes[0].zones = [{ id: 'zone-0', name: 'Zone', shape: { kind: 'box', size: [1, 1, 1] }, position: [0, 0, 0] }]
     return { project, ids }
   }
