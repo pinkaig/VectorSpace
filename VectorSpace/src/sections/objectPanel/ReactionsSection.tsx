@@ -29,6 +29,7 @@ import { CHANGE_COLOR_KIND } from '../../viewport/actions/changeColorActionBuild
 import { MAX_MESSAGE_LENGTH, choiceFromAction, whenFromRule, type ReactionChoice, type ReactionWhen } from '../../editor/ruleEditorOperations'
 import { ReactionPicker, type PickerOption } from './ReactionPicker'
 import { FollowUpSelect } from './FollowUpSelect'
+import { OptionRow, StepperRow } from './ReactionOptionRow'
 import './ReactionsSection.css'
 
 // one fact card in the room, for "Which card?"
@@ -80,6 +81,17 @@ const THEN_NOT_BUILT = new Set(['moveCamera', 'showHide', 'goToRoom'])
 // only the THEN choices that need a question underneath
 const thenQuestion: Partial<Record<ThenAction, string>> = { changeColor: 'Which colour?', playAudio: 'Which sound?', showText: 'What message?' }
 
+// "Volume" buttons as playAudio volumes (0-1, the audio system caps a sound at 1)
+type VolumeLevel = 'quiet' | 'normal' | 'loud'
+const VOLUME: Record<VolumeLevel, number> = { quiet: 0.35, normal: 0.7, loud: 1 }
+// a saved volume back to its button; no volume means the sound plays at full, so Loud
+const volumeLevel = (volume: number | undefined): VolumeLevel => {
+  const level = volume ?? 1
+  return level < 0.5 ? 'quiet' : level < 0.85 ? 'normal' : 'loud'
+}
+const CARD_AUTO_CLOSE_MS = 5000 // "After 5s"
+const MAX_WAIT_SECONDS = 30 // "Wait first" goes 0-30s
+
 // the first sound effect in the catalog, a sensible default, falling back to any sound
 const defaultSoundId = audioAssetCatalog.find((asset) => asset.defaultChannel === 'sfx')?.assetId ?? audioAssetCatalog[0]?.assetId ?? ''
 
@@ -94,6 +106,11 @@ const picksFrom = (rule: InteractionRule, textAssets: readonly TextAssetMeta[]) 
     hex: choice?.action === 'changeColor' ? `#${choice.color.toString(16).padStart(6, '0')}` : '#ff0000',
     soundId: choice?.action === 'playAudio' ? choice.assetId : defaultSoundId,
     message: choice?.action === 'showText' ? choice.message : '',
+    firstTime: rule.firstTimeOnly === true, // older reactions have no field, so they show Every time (what they do)
+    wait: rule.delaySeconds ?? 0,
+    autoClose: choice?.action === 'showCard' && choice.autoCloseMs !== undefined,
+    loop: choice?.action === 'playAudio' && choice.loop === true,
+    volume: choice?.action === 'playAudio' ? volumeLevel(choice.volume) : 'normal' as VolumeLevel, // switching to a sound later starts on Normal
   }
 }
 
@@ -143,7 +160,7 @@ interface OpenReactionProps {
 }
 
 // settings a single pick can change; anything left out keeps its current value
-type SaveOverrides = { sound?: string; colour?: string; words?: string; card?: string | null }
+type SaveOverrides = { sound?: string; colour?: string; words?: string; card?: string | null; firstTime?: boolean; wait?: number; autoClose?: boolean; loop?: boolean; volume?: VolumeLevel }
 
 // the one reaction being edited: WHEN and THEN buttons, their follow-ups, and Delete / Try it / Done
 function OpenReaction({ num, rule, presetThen, cardId, videoId, roomName, roomCards, suggestCard, textAssets, onAdd, onUpdate, onRemove, onSaved, onClose, openWhen }: OpenReactionProps) {
@@ -154,6 +171,11 @@ function OpenReaction({ num, rule, presetThen, cardId, videoId, roomName, roomCa
   const [hex, setHex] = useState(initial?.hex ?? '#ff0000')
   const [soundId, setSoundId] = useState(initial?.soundId ?? defaultSoundId)
   const [message, setMessage] = useState(initial?.message ?? '')
+  const [firstTime, setFirstTime] = useState(initial?.firstTime ?? true) // a new reaction starts on First time, as in the prototype
+  const [wait, setWait] = useState(initial?.wait ?? 0)
+  const [autoClose, setAutoClose] = useState(initial?.autoClose ?? false) // Tap X
+  const [loop, setLoop] = useState(initial?.loop ?? false) // Once
+  const [volume, setVolume] = useState<VolumeLevel>(initial?.volume ?? 'normal')
   const [picker, setPicker] = useState<'when' | 'then' | null>(null)
   const [pickerTop, setPickerTop] = useState(0)
   const [problem, setProblem] = useState<string | null>(null)
@@ -163,7 +185,10 @@ function OpenReaction({ num, rule, presetThen, cardId, videoId, roomName, roomCa
   const [seenKey, setSeenKey] = useState(ruleKey)
   if (ruleKey !== seenKey) {
     setSeenKey(ruleKey)
-    if (initial) { setWhen(initial.when); setWhenCard(initial.whenCard); setThen(initial.then); setHex(initial.hex); setSoundId(initial.soundId); setMessage(initial.message); setProblem(null) }
+    if (initial) {
+      setWhen(initial.when); setWhenCard(initial.whenCard); setThen(initial.then); setHex(initial.hex); setSoundId(initial.soundId); setMessage(initial.message); setProblem(null)
+      setFirstTime(initial.firstTime); setWait(initial.wait); setAutoClose(initial.autoClose); setLoop(initial.loop); setVolume(initial.volume) // the option rows follow undo too
+    }
   }
 
   const cardRef = useRef<HTMLDivElement>(null)
@@ -194,9 +219,16 @@ function OpenReaction({ num, rule, presetThen, cardId, videoId, roomName, roomCa
     setProblem(null)
     // only "closes a card" has a follow-up answer to save today
     const whenValue: ReactionWhen = nextWhen === 'panelClosed' ? { trigger: nextWhen, triggerParams: { cardId: card } } : { trigger: nextWhen }
-    if (rule) onUpdate?.(rule.id, whenValue, choice)
+    const firstTimeOnly = over.firstTime ?? firstTime // the new pick if a button called this, else what's showing
+    const delaySeconds = over.wait ?? wait
+    const fullWhen: ReactionWhen = { ...whenValue, ...(firstTimeOnly ? { firstTimeOnly } : {}), ...(delaySeconds > 0 ? { delaySeconds } : {}) } // How often + Wait first
+    const fullChoice: ReactionChoice = // the THEN's own options ride on its choice
+      choice.action === 'showCard' ? { ...choice, ...((over.autoClose ?? autoClose) ? { autoCloseMs: CARD_AUTO_CLOSE_MS } : {}) }
+        : choice.action === 'playAudio' ? { ...choice, ...((over.loop ?? loop) ? { loop: true } : {}), volume: VOLUME[over.volume ?? volume] }
+          : choice
+    if (rule) onUpdate?.(rule.id, fullWhen, fullChoice)
     else {
-      const id = onAdd(whenValue, choice)
+      const id = onAdd(fullWhen, fullChoice)
       if (id) onSaved(id) // the draft is now a real reaction
     }
   }
@@ -342,6 +374,35 @@ function OpenReaction({ num, rule, presetThen, cardId, videoId, roomName, roomCa
 
       {!when && !then && <div className="react-sub">Pick what starts it and what happens. Then you can fine-tune it here.</div>}
       {problem && <div className="info-problem" role="alert">{problem}</div>}
+      {/* fine-tune rows, only once WHEN and THEN are both picked; video rows come with the video task */}
+      {when && then && (
+        <div className="react-opts">
+          <OptionRow label="How often" value={firstTime ? 'first' : 'every'}
+            choices={[{ value: 'first', label: 'First time' }, { value: 'every', label: 'Every time' }]}
+            onPick={(value) => { const next = value === 'first'; setFirstTime(next); save(when, then, { firstTime: next }) }} />
+          {then === 'showCard' && (
+            <OptionRow label="Card closes" value={autoClose ? 'auto' : 'tap'}
+              choices={[{ value: 'tap', label: 'Tap X' }, { value: 'auto', label: 'After 5s' }]}
+              onPick={(value) => { const next = value === 'auto'; setAutoClose(next); save(when, then, { autoClose: next }) }} />
+          )}
+          {then === 'playAudio' && (
+            <>
+              <OptionRow label="Play it" value={loop ? 'repeat' : 'once'}
+                choices={[{ value: 'once', label: 'Once' }, { value: 'repeat', label: 'On repeat' }]}
+                onPick={(value) => { const next = value === 'repeat'; setLoop(next); save(when, then, { loop: next }) }} />
+              <OptionRow label="Volume" value={volume}
+                choices={[{ value: 'quiet', label: 'Quiet' }, { value: 'normal', label: 'Normal' }, { value: 'loud', label: 'Loud' }]}
+                onPick={(value) => { setVolume(value); save(when, then, { volume: value }) }} />
+              {/* nothing to save yet: Will be implemented once spatial sound exists */}
+              <OptionRow label="Who hears" value="everyone"
+                choices={[{ value: 'everyone', label: 'Everyone' }, { value: 'nearby', label: 'Only nearby', disabledReason: 'Coming soon' }]}
+                onPick={() => {}} />
+            </>
+          )}
+          <StepperRow label="Wait first" value={wait} min={0} max={MAX_WAIT_SECONDS} unit="s"
+            onChange={(value) => { setWait(value); save(when, then, { wait: value }) }} />
+        </div>
+      )}
 
       <div className="react-editor-actions">
         <button className="react-delete" onClick={() => { if (rule) onRemove(rule.id); onClose() }}>

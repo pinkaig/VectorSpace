@@ -57,3 +57,87 @@
 }
 
 .react-suggest-tick { color: var(--green-500); }
+
+/* the option rows between the two dividers; the bottom divider is .react-editor-actions' border */
+.react-opts {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-top: 10px;
+  border-top: 1px solid var(--border); /* the top divider */
+}
+
+/* label on the left, buttons or stepper on the right, as in the prototype */
+.react-opt-row {
+  display: grid;
+  grid-template-columns: 88px minmax(0, 1fr);
+  align-items: center;
+  column-gap: 8px;
+}
+
+.react-opt-label {
+  color: var(--text-2);
+  font-size: 13px;
+  font-weight: 800;
+}
+
+.react-opt-buttons {
+  display: flex;
+  gap: 6px;
+}
+
+/* every button in a row gets the same width */
+.react-opt-btn {
+  flex: 1 1 0;
+  min-width: 0;
+  min-height: 36px;
+  padding: 0 8px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-btn-sm);
+  background: var(--surface);
+  color: var(--text-2);
+  font-size: 13px;
+  font-weight: 800;
+}
+
+/* the picked one is filled purple */
+.react-opt-btn.selected {
+  border-color: var(--purple-500);
+  background: var(--purple-500);
+  color: var(--White);
+}
+
+/* e.g. "Only nearby" until spatial sound exists */
+.react-opt-btn:disabled,
+.react-opt-step:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+/* Wait first: - 0s + pushed to the right */
+.react-opt-stepper {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.react-opt-step {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  height: 36px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-btn-sm);
+  background: var(--surface);
+  color: var(--text-main);
+}
+
+.react-opt-value {
+  min-width: 32px;
+  text-align: center;
+  color: var(--text-main);
+  font-size: 14px;
+  font-weight: 800;
+}
