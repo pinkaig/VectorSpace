@@ -187,6 +187,25 @@ export class CueBank implements AudioResolver {
     return [...this.sounds.entries()].map(([id, entry]) => ({ id, def: entry.def }))
   }
 
+  /**
+   * Decodes every sound a cue uses, so no cue's first play waits for its file (a tour's first Next
+   * was silent on a slow network). Sounds no cue uses are left alone. Resolves to the sound ids
+   * that failed; empty before bind.
+   */
+  async preload(): Promise<string[]> {
+    const system = this.system
+    if (!system) return []
+    const used = new Set([...this.cues.values()].flatMap((cue) => cue.sounds))
+    const failed: string[] = []
+    await Promise.all(
+      [...used].map(async (soundId) => {
+        const entry = this.sounds.get(soundId)
+        if (entry && !(await system.preload(entry.assetId))) failed.push(soundId)
+      }),
+    )
+    return failed
+  }
+
   play(cueId: string, options: CuePlayOptions = {}): AudioVoice | null {
     const cue = this.cues.get(cueId)
     if (!cue || !this.system) return null
