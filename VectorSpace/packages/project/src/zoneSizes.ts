@@ -47,11 +47,13 @@ export interface FloorRect {
   minZ: number;
   maxZ: number;
   floorY: number; // bottom of the thing
+  topY: number // the top of the thing
 }
 
 export interface WrapFootprint {
   centre: [number, number, number]; // middle of the combmined rectangle, at the lowest bottom
   across: number; // width of the smallest circle holding the whole rectangle (its diagonal)
+  height: number // from the lowest bottom to the highest top, for a round dome
 }
 
 // middle of everything's combined floor rectangle, and how wide a ring must be to hold it all
@@ -64,9 +66,11 @@ export const wrapFootprint = (
   const minZ = Math.min(...rects.map((rect) => rect.minZ));
   const maxZ = Math.max(...rects.map((rect) => rect.maxZ));
   const floorY = Math.min(...rects.map((rect) => rect.floorY));
+  const topY = Math.max(...rects.map((rect) => rect.topY)) // the highest top of all things
   return {
     centre: [(minX + maxX) / 2, floorY, (minZ + maxZ) / 2],
     across: Math.hypot(maxX - minX, maxZ - minZ), // diagonal: a ring this wide reaches all four corners
+    height: topY - floorY, // how tall the things stand
   };
 };
 
@@ -76,6 +80,10 @@ export const smallestFittingSize = (across: number): ZoneSize =>
     ZONE_SIZES.find((size) => size.across >= across) ??
     ZONE_SIZES[ZONE_SIZES.length - 1]
   ).id;
+
+// how wide a round dome must be to cover everything: wide enough for the floor rectangle, tall enough for the tallest thing
+export const domeFitAcross = (footprint: WrapFootprint): number =>
+  Math.max(footprint.across, (footprint.height + 0.15) * 2) // a half-dome is half as tall as it is wide; 15 cm headroom, as the dome drawing uses
 
 // waht + and - would change to: null = button greyed out
 export const zoneSizeSteps = (

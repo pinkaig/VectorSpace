@@ -32,7 +32,7 @@ export const floorRectOf = (project: ProjectData, sceneId: string, objectId: str
     new THREE.Vector3(world.scale.x, world.scale.y, world.scale.z),
   )
   const box = shape.clone().applyMatrix4(matrix) // a turned box still gives a level rectangle around it
-  return { minX: box.min.x, maxX: box.max.x, minZ: box.min.z, maxZ: box.max.z, floorY: box.min.y }
+  return { minX: box.min.x, maxX: box.max.x, minZ: box.min.z, maxZ: box.max.z, floorY: box.min.y, topY: box.max.y }
 }
 
 // the combined footprint of these things, or null if any of them can't be measured yet

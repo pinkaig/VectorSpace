@@ -30,7 +30,7 @@ describe('floorRectOf', () => {
   it('places the shape with the saved move and size', () => {
     const project = room(2)
     project.scenes[0].objects[0].transform.scale = [2, 1, 2]
-    expect(floorRectOf(project, 'scene-gallery', 'a', unitBox)).toEqual({ minX: 1, maxX: 3, minZ: -1, maxZ: 1, floorY: 0 })
+    expect(floorRectOf(project, 'scene-gallery', 'a', unitBox)).toEqual({ minX: 1, maxX: 3, minZ: -1, maxZ: 1, floorY: 0, topY: 1 })
   })
 
   it('returns null while the shape is still loading', () => {
@@ -40,7 +40,7 @@ describe('floorRectOf', () => {
 
 describe('keepZonesOverThings', () => {
   it('moves a zone over its thing after the thing moves', () => {
-    const wrapped = wrapZone(room(0), { sceneId: 'scene-gallery', zoneId: 'z1', objectIds: ['a'], footprint: { centre: [0, 0, 0], across: 1.4 } }).project
+    const wrapped = wrapZone(room(0), { sceneId: 'scene-gallery', zoneId: 'z1', objectIds: ['a'], footprint: { centre: [0, 0, 0], across: 1.4, height: 1 } }).project
     wrapped.scenes[0].objects[0].transform.position = [3, 0, 0]
     expect(keepZonesOverThings(wrapped, unitBox).scenes[0].zones?.[0].position).toEqual([3, 0, 0])
   })

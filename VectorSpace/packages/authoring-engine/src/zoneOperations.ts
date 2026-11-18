@@ -18,13 +18,14 @@ import {
     WrapFootprint,
     ZoneDefinition,
     ZoneSize,
+    domeFitAcross,
     cloneProject,
     smallestFittingSize,
     zoneRadius,
 } from '@vectorspace/project'
 import { ObjectOperationError, requireScene } from './objectAccess'
 
-//what wrap/rename/resize hand back: the new project plus zone that changed
+// what wrap/rename/resize hand back: the new project plus zone that changed
 export interface ZoneOperationResult {
     project: ProjectData
     zone: ZoneDefinition
@@ -72,7 +73,7 @@ export const wrapZone = (project: ProjectData, input: WrapZoneInput): ZoneOperat
   const known = new Set(scene.objects.map((object) => object.id)) // ids of things in this room
   const missing = objectIds.find((id) => !known.has(id)) // any id that isn't in this room
   if (missing) throw new ObjectOperationError(`Object "${missing}" was not found`)
-  const size = smallestFittingSize(input.footprint.across) // auto-pick the smallest size that fits
+  const size = smallestFittingSize(domeFitAcross(input.footprint)) // the smallest round dome that covers them all, sides and top
   const zone: ZoneDefinition = {
     id: input.zoneId,
     name: nextZoneName(scene.zones ?? []),

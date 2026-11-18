@@ -31,6 +31,7 @@ export {
   defaultCameraPose,
   defaultEnvironmentId,
   defaultProject,
+  domeFitAcross,
   emptyMissionBrief,
   environmentLibrary,
   findAttachment,

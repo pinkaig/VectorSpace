@@ -25,7 +25,7 @@ const projectWith = (...ids: string[]): ProjectData => {
 }
 
 // a measured footprint, as the viewport would pass in
-const footprint = (across: number, centre: [number, number, number] = [0, 0, 0]): WrapFootprint => ({ centre, across })
+const footprint = (across: number, centre: [number, number, number] = [0, 0, 0], height = 0): WrapFootprint => ({ centre, across, height })
 
 // wraps and returns just the new project, to keep the tests short
 const wrap = (project: ProjectData, zoneId: string, objectIds: string[], across = 1): ProjectData =>
@@ -73,6 +73,11 @@ describe('wrapZone', () => {
     const before = projectWith('a')
     wrap(before, 'z1', ['a'])
     expect(before.scenes[0].zones).toBeUndefined()
+  })
+
+  it('picks a bigger size for a tall thing so its dome covers it', () => {
+    const { zone } = wrapZone(projectWith('a'), { sceneId: SCENE, zoneId: 'z1', objectIds: ['a'], footprint: footprint(1, [0, 0, 0], 1.6) })
+    expect(zone.size).toBe('big') // 3.5 m needed, Big is 4 m
   })
 })
 

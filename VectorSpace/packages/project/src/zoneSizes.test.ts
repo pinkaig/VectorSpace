@@ -10,7 +10,7 @@
  *              prior written consent of DigiPen Institute of Technology is prohibited.
  */
 import { describe, expect, it } from 'vitest'
-import { smallestFittingSize, wrapFootprint, zoneSizeSteps } from './zoneSizes'
+import { domeFitAcross, smallestFittingSize, wrapFootprint, zoneSizeSteps } from './zoneSizes'
 
 describe('wrapFootprint', () => {
   it('returns null when nothing is wrapped', () => {
@@ -19,11 +19,12 @@ describe('wrapFootprint', () => {
 
   it('centres on the combined floor rectangle and measures its diagonal', () => {
     const footprint = wrapFootprint([
-      { minX: 0, maxX: 1, minZ: 0, maxZ: 1, floorY: 0.2 },
-      { minX: 2, maxX: 3, minZ: 3, maxZ: 4, floorY: 0 },
+      { minX: 0, maxX: 1, minZ: 0, maxZ: 1, floorY: 0.2, topY: 1 },
+      { minX: 2, maxX: 3, minZ: 3, maxZ: 4, floorY: 0, topY: 0.5 },
     ])
     expect(footprint?.centre).toEqual([1.5, 0, 2]) // middle of 0..3 and 0..4, on the lowest bottom
     expect(footprint?.across).toBeCloseTo(5) // a 3 by 4 rectangle has a 5 m diagonal
+    expect(footprint?.height).toBeCloseTo(1) // from the lowest bottom (0) to the highest top (1)
   })
 })
 
@@ -59,5 +60,15 @@ describe('zoneSizeSteps', () => {
 
   it('greys out − at Small', () => {
     expect(zoneSizeSteps('small', 0.5, 20).smaller).toBeNull()
+  })
+})
+
+describe('domeFitAcross', () => {
+  it('uses the width when the things are short', () => {
+    expect(domeFitAcross({ centre: [0, 0, 0], across: 3, height: 0.5 })).toBe(3)
+  })
+
+  it('grows for tall things so the dome stays round', () => {
+    expect(domeFitAcross({ centre: [0, 0, 0], across: 1, height: 1.6 })).toBeCloseTo(3.5) // (1.6 + 0.15) × 2
   })
 })

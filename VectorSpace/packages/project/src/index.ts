@@ -45,7 +45,7 @@ export { TRIGGERS, WHEN_PICKER, isTriggerName, triggerLabel } from './triggers'
 export type { TriggerFollowUp, TriggerInfo, TriggerName, TriggerStatus } from './triggers'
 
 // zone sizes and wrap maths for the Zone panel, wrap action and serializer
-export { ZONE_SIZES, isZoneSize, smallestFittingSize, wrapFootprint, zoneRadius, zoneSizeInfo, zoneSizeSteps } from './zoneSizes'
+export { ZONE_SIZES, domeFitAcross, isZoneSize, smallestFittingSize, wrapFootprint, zoneRadius, zoneSizeInfo, zoneSizeSteps } from './zoneSizes'
 export type { FloorRect, WrapFootprint, ZoneSize, ZoneSizeInfo } from './zoneSizes'
 
 export type AssetKind = 'cube' | 'sphere' | 'cylinder' | 'model'

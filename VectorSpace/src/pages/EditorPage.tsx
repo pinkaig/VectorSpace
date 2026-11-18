@@ -648,7 +648,9 @@ export default function EditorPage({ start, preview = false }: { start?: Project
       setStepNotice('Wait a moment for everything to finish loading, then press Zone again.')
       return
     }
-    const result = wrapZone(project, { sceneId: scene.id, zoneId: `zone-${Date.now()}`, objectIds: ids, footprint }) // ids made the same way as makeObject's
+    const roomFloor = viewportRef.current?.floorHeight() ?? 0
+    const fromFloor = { ...footprint, height: footprint.centre[1] + footprint.height - roomFloor } // the dome stands on the room's floor, so a raised thing counts from there
+    const result = wrapZone(project, { sceneId: scene.id, zoneId: `zone-${Date.now()}`, objectIds: ids, footprint: fromFloor }) // ids made the same way as makeObject's
     commit('Wrap in a zone', result.project)
     selectZone(result.zone.id)
   }

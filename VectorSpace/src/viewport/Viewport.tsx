@@ -260,6 +260,8 @@ export interface ViewportHandle {
   spotScreenPoint: (objectId: string | null) => { x: number; y: number } | null
   /** A thing's shape as a box in its own space (before its move, turn and size), or null while it is still loading. */
   localBoundsOf: (objectId: string) => THREE.Box3 | null
+  /** The room floor's height, where zone domes stand. */
+  floorHeight: () => number
 }
 
 // 'TOP', 'FRONT', … when `direction` (target -> camera) is flat against a face,
@@ -386,6 +388,8 @@ const Viewport = forwardRef<ViewportHandle, ViewportProps>(function Viewport(
   })
   // Set by the setup effect; measures a thing's shape for wrapping it in a zone (editor/zoneFootprint.ts).
   const localBoundsRef = useRef<(objectId: string) => THREE.Box3 | null>(() => null)
+  // Set by the setup effect; the room floor's height, for sizing a zone's dome from the floor up.
+  const floorHeightRef = useRef<() => number>(() => 0)
   // The on-screen joystick, read every frame by the walk camera.
   const joystickRef = useRef({ x: 0, z: 0 })
   const wallsRef = useRef(walls)
@@ -437,6 +441,7 @@ const Viewport = forwardRef<ViewportHandle, ViewportProps>(function Viewport(
     goToSpot: (objectId) => playActionsRef.current.goToSpot(objectId),
     spotScreenPoint: (objectId) => playActionsRef.current.spotScreenPoint(objectId),
     localBoundsOf: (objectId) => localBoundsRef.current(objectId),
+    floorHeight: () => floorHeightRef.current(),
   }), [])
 
   // Scene/renderer/camera setup — created once. All per-render values are read from refs so
@@ -488,7 +493,7 @@ const Viewport = forwardRef<ViewportHandle, ViewportProps>(function Viewport(
         if (shape.isEmpty()) return null
         node.updateWorldMatrix(true, false)
         const box = shape.clone().applyMatrix4(node.matrixWorld)
-        rects.push({ minX: box.min.x, maxX: box.max.x, minZ: box.min.z, maxZ: box.max.z, floorY: box.min.y })
+        rects.push({ minX: box.min.x, maxX: box.max.x, minZ: box.min.z, maxZ: box.max.z, floorY: box.min.y, topY: box.max.y })
         top = Math.max(top, box.max.y) // the highest point of any wrapped thing
       }
       const footprint = wrapFootprint(rects)
@@ -520,6 +525,7 @@ const Viewport = forwardRef<ViewportHandle, ViewportProps>(function Viewport(
       floorPlane.constant = -grid.position.y
     }
     fitFloorRef.current()
+    floorHeightRef.current = () => grid.position.y // the room's floor, which the domes stand on
 
     // Orbit/pan/zoom for arranging content — disabled while walking or dragging/gizmo-manipulating an object.
     const controls = new OrbitControls(camera, renderer.domElement)
@@ -1128,6 +1134,7 @@ const Viewport = forwardRef<ViewportHandle, ViewportProps>(function Viewport(
       wallFade.dispose()
       playActionsRef.current = { goToSpot: () => {}, spotScreenPoint: () => null }
       localBoundsRef.current = () => null
+      floorHeightRef.current = () => 0
       playMovement.dispose()
       observer.disconnect()
       inputEvents.forEach((type) => renderer.domElement.removeEventListener(type, requestRender))
