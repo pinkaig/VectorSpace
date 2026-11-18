@@ -21,7 +21,7 @@
  *              prior written consent of DigiPen Institute of Technology is prohibited.
  */
 /******************************************************************************/
-import { useRef, useState } from 'react'
+import { useRef, useState, useLayoutEffect, useEffect } from 'react'
 import { Check, ChevronDown, Pencil, Play, Trash2 } from 'lucide-react'
 import { TRIGGERS, WHEN_PICKER, isTriggerName, triggerLabel, type ActionSpec, type InteractionRule, type TextAssetMeta } from '@vectorspace/project'
 import { audioAssetCatalog } from '../../content/audioAssets'
@@ -139,13 +139,14 @@ interface OpenReactionProps {
   onRemove: (ruleId: string) => void
   onSaved: (ruleId: string) => void // a draft just became a saved reaction
   onClose: () => void
+  openWhen?: number // a new number opens the WHEN picker ("Make my first one")
 }
 
 // settings a single pick can change; anything left out keeps its current value
 type SaveOverrides = { sound?: string; colour?: string; words?: string; card?: string | null }
 
 // the one reaction being edited: WHEN and THEN buttons, their follow-ups, and Delete / Try it / Done
-function OpenReaction({ num, rule, presetThen, cardId, videoId, roomName, roomCards, suggestCard, textAssets, onAdd, onUpdate, onRemove, onSaved, onClose }: OpenReactionProps) {
+function OpenReaction({ num, rule, presetThen, cardId, videoId, roomName, roomCards, suggestCard, textAssets, onAdd, onUpdate, onRemove, onSaved, onClose, openWhen }: OpenReactionProps) {
   const initial = rule ? picksFrom(rule, textAssets) : null // fills the pickers for Edit
   const [when, setWhen] = useState<string | null>(initial?.when ?? null)
   const [whenCard, setWhenCard] = useState<string | null>(initial?.whenCard ?? null) // the card whose closing starts it
@@ -205,6 +206,13 @@ function OpenReaction({ num, rule, presetThen, cardId, videoId, roomName, roomCa
     setPickerTop(cardRef.current?.getBoundingClientRect().top ?? 120)
     setPicker((current) => (current === which ? null : which))
   }
+
+  // "Make my first one": open WHEN after layout, so the picker lines up with this card
+  useLayoutEffect(() => {
+    if (!openWhen) return // 0 or absent: nobody asked
+    setPickerTop(cardRef.current?.getBoundingClientRect().top ?? 120) // same spot openPicker uses
+    setPicker('when') // set, not toggled, so asking twice never closes it
+  }, [openWhen])
 
   const pickWhen = (id: string) => {
     if (id === SUGGESTED_ID && suggestCard) { // the suggestion: "closes a card" with this object's card already chosen
@@ -361,7 +369,7 @@ function OpenReaction({ num, rule, presetThen, cardId, videoId, roomName, roomCa
   )
 }
 
-export function ReactionsSection({ rules, cardId, videoId, roomName, roomCards = [], textAssets = [], suggest, onDismissSuggest, onAdd, onUpdate, onRemove }: {
+export function ReactionsSection({ rules, cardId, videoId, roomName, roomCards = [], textAssets = [], suggest, onDismissSuggest, onAdd, onUpdate, onRemove, makeFirst, onMakeFirstHandled }: {
   rules: InteractionRule[]
   cardId?: string     // the object's info card attachment, if it has one
   videoId?: string    // the object's video attachment, if it has one
@@ -373,15 +381,32 @@ export function ReactionsSection({ rules, cardId, videoId, roomName, roomCards =
   onAdd: (when: ReactionWhen, choice: ReactionChoice) => string | null
   onUpdate?: (ruleId: string, when: ReactionWhen, choice: ReactionChoice) => void
   onRemove: (ruleId: string) => void
+  makeFirst? : number // "Make my first one": a new number opens a draft with WHEN showing
+  onMakeFirstHandled?: () => void // called once the request is used, so a remound does not repeat it
 }) {
   const [openId, setOpenId] = useState<string | null>(null) // a rule id, DRAFT, or nothing open
   const [preset, setPreset] = useState<ThenAction | null>(null)
   // an undo can remove the open reaction; then nothing is open, so "+ Add reaction" comes back
   const activeId = openId === DRAFT || rules.some((rule) => rule.id === openId) ? openId : null
 
+  const [whenRequest, setWhenRequest] = useState(0) // bumped to open the draft's WHEN picker
+  const [seenMakeFirst, setSeenMakeFirst] = useState<number | undefined>(undefined) //the last request acted on
+  if (makeFirst !== undefined && makeFirst !== seenMakeFirst) {
+    setSeenMakeFirst(makeFirst);
+    if (activeId !== DRAFT) { setPreset(null); setOpenId(DRAFT) } //reuse an open draft, else start one
+    setWhenRequest((count) => count + 1) // open its WHEN picker either way
+  }
+  // parent updates wait until after rendered; Reat warns if they happen during it
+  useEffect(() => {
+    if (makeFirst === undefined) return
+    onDismissSuggest?.() // like what startNew does
+    onMakeFirstHandled?.()
+  }, [makeFirst, onDismissSuggest, onMakeFirstHandled])
+
   // opening another reaction drops a half-made draft, since its state lives only in the open card
   const startNew = (presetThen?: ThenAction) => {
     setPreset(presetThen ?? null)
+    setWhenRequest(0) // a draft started by hand opens with its pickers closed
     setOpenId(DRAFT)
     onDismissSuggest?.()
   }
@@ -424,7 +449,7 @@ export function ReactionsSection({ rules, cardId, videoId, roomName, roomCards =
         ? <OpenReaction key={`open-${rule.id}`} num={index + 1} rule={rule} suggestCard={suggestFor(rule.id)} onSaved={setOpenId} {...shared} />
         : <RuleCard key={rule.id} rule={rule} num={index + 1} roomCards={roomCards} onEdit={() => setOpenId(rule.id)} />)}
 
-      {activeId === DRAFT && <OpenReaction key="draft" num={rules.length + 1} presetThen={preset} suggestCard={suggestFor()} onSaved={setOpenId} {...shared} />}
+      {activeId === DRAFT && <OpenReaction key="draft" num={rules.length + 1} presetThen={preset} suggestCard={suggestFor()} onSaved={setOpenId} openWhen={whenRequest} {...shared} />}
 
       {/* only offered when nothing is open, as in the prototype */}
       {activeId === null && <button className="react-add" onClick={() => startNew()}>+ Add reaction</button>}
