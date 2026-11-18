@@ -22,7 +22,7 @@
 
 import { useEffect, type CSSProperties, type ReactNode } from "react";
 import { useUiSoundIn } from "../../audio";
-import { ZoneDomeIcon } from "../zonePanel/zoneDomeIcon";
+import { ZoneDomeIcon } from "../zonePanel/ZoneDomeIcon";
 import { useTargetRect } from "./useTargetRect";
 import "./zonesTip.css";
 

@@ -27,6 +27,8 @@ import {
   ZoneDefinition,
   defaultCameraPose,
   defaultEnvironmentId,
+  wrapFootprint,
+  type FloorRect,
 } from '../project/model'
 import {
   createActionRegistry,
@@ -120,6 +122,8 @@ interface ViewportProps {
   rules?: readonly InteractionRule[]
   /** Zones for the active scene; only read in play mode. */
   zones?: readonly ZoneDefinition[]
+  /** The zone picked in Things in this room; its dome is drawn stronger. */
+  selectedZoneId?: string | null
   /** Authored audio presettings; only read in play mode. */
   audioAssets?: readonly AudioAssetMeta[]
   /** Authored master/channel mix defaults; only read in play mode. */
@@ -290,6 +294,7 @@ const Viewport = forwardRef<ViewportHandle, ViewportProps>(function Viewport(
     runtimeMode = 'edit',
     rules = [],
     zones = [],
+    selectedZoneId = null,
     audioAssets = [],
     audioSettings,
     audioMasterVolume,
@@ -320,8 +325,8 @@ const Viewport = forwardRef<ViewportHandle, ViewportProps>(function Viewport(
   // runtimeMode/rules/zones travel through this same ref rather than a second
   // mechanism, so flipping into play mode never re-runs the setup effect and
   // never tears down the WebGL context.
-  const dataRef = useRef({ objects, selectedId, onSelect, onMove, onScale, onRotate, gizmoMode, scaleSpace, rotateSpace, snap, startCamera, cameraMode, orthographic, onOrthographicChange, showOctaOrb, showAxisIndicator, compactOverlays, overlayInsetTop, showStats, syncToken, runtimeMode, rules, zones, audioAssets, audioSettings, sceneId, playMove, onPick, doors, onDoor, arriveFrom })
-  dataRef.current = { objects, selectedId, onSelect, onMove, onScale, onRotate, gizmoMode, scaleSpace, rotateSpace, snap, startCamera, cameraMode, orthographic, onOrthographicChange, showOctaOrb, showAxisIndicator, compactOverlays, overlayInsetTop, showStats, syncToken, runtimeMode, rules, zones, audioAssets, audioSettings, sceneId, playMove, onPick, doors, onDoor, arriveFrom }
+  const dataRef = useRef({ objects, selectedId, onSelect, onMove, onScale, onRotate, gizmoMode, scaleSpace, rotateSpace, snap, startCamera, cameraMode, orthographic, onOrthographicChange, showOctaOrb, showAxisIndicator, compactOverlays, overlayInsetTop, showStats, syncToken, runtimeMode, rules, zones, selectedZoneId, audioAssets, audioSettings, sceneId, playMove, onPick, doors, onDoor, arriveFrom })
+  dataRef.current = { objects, selectedId, onSelect, onMove, onScale, onRotate, gizmoMode, scaleSpace, rotateSpace, snap, startCamera, cameraMode, orthographic, onOrthographicChange, showOctaOrb, showAxisIndicator, compactOverlays, overlayInsetTop, showStats, syncToken, runtimeMode, rules, zones, selectedZoneId, audioAssets, audioSettings, sceneId, playMove, onPick, doors, onDoor, arriveFrom }
 
   // One TextSystem for the mounted viewport lifetime, created lazily so React
   // strict/dev re-renders don't build spare instances. TextPanelHost renders
@@ -460,12 +465,35 @@ const Viewport = forwardRef<ViewportHandle, ViewportProps>(function Viewport(
     scene.add(environmentGroup)
     scene.add(objectsGroup)
 
-    // Zone indicator meshes — a pure rendering aid over ZoneDefinition, never
-    // consulted by the zone tracker or dispatcher. Visible in both edit and play
-    // mode so zone placement is inspectable while authoring.
+    // Zone domes - a pure rendering aid over ZoneDefinition, never consulted by the
+    // zone tracker or dispatcher. Shown while editing only; hidden in Play.
     const zoneVisualsGroup = new THREE.Group()
     scene.add(zoneVisualsGroup)
     const zoneVisuals = createZoneVisuals(zoneVisualsGroup)
+
+    // a thing's own shape never changes while its node lives, so it is measured once
+    const shapeCache = new WeakMap<THREE.Object3D, THREE.Box3>()
+    // the middle of these things' floor footprint from their meshes right now, and how high the tallest reaches, so a dome slides along mid-drag
+    const liveCentre = (objectIds: readonly string[]): { centre: [number, number, number]; top: number } | null => {
+      const rects: FloorRect[] = []
+      let top = -Infinity
+      for (const id of objectIds) {
+        const node = objectsGroup.getObjectByName(id)
+        if (!node) return null // still loading: the dome uses its saved position
+        let shape = shapeCache.get(node)
+        if (!shape) {
+          shape = artefactLocalBounds(node)
+          shapeCache.set(node, shape)
+        }
+        if (shape.isEmpty()) return null
+        node.updateWorldMatrix(true, false)
+        const box = shape.clone().applyMatrix4(node.matrixWorld)
+        rects.push({ minX: box.min.x, maxX: box.max.x, minZ: box.min.z, maxZ: box.max.z, floorY: box.min.y })
+        top = Math.max(top, box.max.y) // the highest point of any wrapped thing
+      }
+      const footprint = wrapFootprint(rects)
+      return footprint ? { centre: footprint.centre, top } : null
+    }
 
     // Keep editor-only gizmos outside the authored artefact group. Artefact
     // synchronisation may rebuild objects, but must never dispose the gizmos.
@@ -1000,6 +1028,10 @@ const Viewport = forwardRef<ViewportHandle, ViewportProps>(function Viewport(
         zoneVisuals.rebuild(dataRef.current.zones)
         occupiedZoneIds.clear()
       }
+
+      // the domes: only while editing, over their things (live while dragging), the selected one stronger
+      zoneVisualsGroup.visible = !playing
+      if (zoneVisuals.update(now, liveCentre, dataRef.current.selectedZoneId, grid.position.y)) requestRender() // keeps drawing while a new dome pops in
 
       if (playing && playRun.isRunning()) {
         // Tier 1 spatial: the visitor's camera is the occupant, diffed against
