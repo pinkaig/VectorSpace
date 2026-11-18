@@ -77,7 +77,7 @@ export interface ViewportInteractionData {
 
 export interface ViewportInteractionCallbacks {
   getData: () => ViewportInteractionData
-  select: (id: string | null) => void
+  select: (id: string | null, additive?: boolean) => void // additive: Shift was held, so add or take away instead of replacing
   commitMove: (id: string, position: [number, number, number]) => void
   commitScale: (id: string, scale: [number, number, number]) => void
   commitRotate: (id: string, rotation: [number, number, number], position?: [number, number, number]) => void
@@ -466,7 +466,7 @@ export const createViewportInteractionController = (input: ViewportInteractionIn
       pressedEmpty = true
       return
     }
-    callbacks.select(hit.name)
+    callbacks.select(hit.name, event.shiftKey) // Shift-click adds to the picksf
     element.setPointerCapture(event.pointerId)
   }
   const onPointerMove = (event: PointerEvent) => {
@@ -533,7 +533,7 @@ export const createViewportInteractionController = (input: ViewportInteractionIn
     if (pressedEmpty && event.button === 0) {
       pressedEmpty = false
       const travelled = pointerDownAt ? Math.hypot(event.clientX - pointerDownAt.x, event.clientY - pointerDownAt.y) : Infinity
-      if (travelled < 4) callbacks.select(null)
+      if (travelled < 4 && !event.shiftKey) callbacks.select(null) // a Shift-click that misses keeps the picks
     }
     if (event.button === 0) pointerDownAt = null
     if (looking) {
@@ -547,7 +547,7 @@ export const createViewportInteractionController = (input: ViewportInteractionIn
         callbacks.tapFloor?.(raycaster.ray.clone())
         return
       }
-      callbacks.select(hit?.name ?? null)
+      callbacks.select(hit?.name ?? null, event.shiftKey)
       return
     }
 

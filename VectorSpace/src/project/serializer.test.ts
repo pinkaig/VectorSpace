@@ -160,6 +160,36 @@ describe('deserializeProject rules and zones', () => {
     ).toThrow(/unknown shape/)
   })
 
+  // a zone that wraps things, as PROJ5-208 saves it
+  const wrapping = (extra: Record<string, unknown> = {}) => ({
+    id: 'zone-w',
+    name: 'Zone 1',
+    shape: { kind: 'sphere', radius: 1.25 },
+    position: [0, 0, 0],
+    objectIds: ['cube-1'],
+    size: 'medium',
+    ...extra,
+  })
+
+  it('round-trips a wrapping zone with its size and lock', () => {
+    const original = deserializeProject(projectJson({}, { zones: [wrapping({ locked: true })] }))
+    const restored = deserializeProject(serializeProject(original))
+    expect(restored.scenes[0].zones?.[0]).toMatchObject({ objectIds: ['cube-1'], size: 'medium', locked: true })
+  })
+
+  it('rejects a zone wrapping a thing that is not in its room', () => {
+    expect(() => deserializeProject(projectJson({}, { zones: [wrapping({ objectIds: ['ghost'] })] }))).toThrow(/not in its room/)
+  })
+
+  it('rejects a zone with an unknown size', () => {
+    expect(() => deserializeProject(projectJson({}, { zones: [wrapping({ size: 'huge' })] }))).toThrow(/unknown size/)
+  })
+
+  it('allows an empty wrap only on a locked zone', () => {
+    expect(() => deserializeProject(projectJson({}, { zones: [wrapping({ objectIds: [] })] }))).toThrow(/not in its room/)
+    expect(() => deserializeProject(projectJson({}, { zones: [wrapping({ objectIds: [], locked: true })] }))).not.toThrow()
+  })
+
   it('round-trips rules and zones through serialize and deserialize', () => {
     const original = deserializeProject(
       projectJson(
