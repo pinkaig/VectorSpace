@@ -48,6 +48,7 @@ import { fetchTutorialSeen, saveTutorialSeen } from '../api/tutorial'
 import { ReactionsTip } from '../sections/tutorial/ReactionsTip'
 import { SpotlightTour, tourStops } from '../sections/tutorial/SpotlightTour'
 import { ZonesTip, markZonesTipSeen, zonesTipSeen } from '../sections/tutorial/ZonesTip'
+import { ZoneDomeIcon } from '../sections/zonePanel/zoneDomeIcon' // the dome on the Zone button
 import { useUserAssets } from '../editor/hooks/useUserAssets'
 import { usePackAssets } from '../editor/hooks/usePackAssets'
 import { AssetGate } from '../content/AssetGate'
@@ -423,6 +424,15 @@ export default function EditorPage({ start, preview = false }: { start?: Project
   // the Zones tip: the first time the Zones chip is picked, and from "?" -> Zones (ZonesTip.tsx)
   const [zonesTipOpen, setZonesTipOpen] = useState(false)
   const closeZonesTip = useCallback(() => setZonesTipOpen(false), [])
+  // a press anywhere outside the Zones tip closes it, like the "?" menu
+  useEffect(() => {
+    if (!zonesTipOpen) return
+    const onPointerDown = (event: PointerEvent) => {
+      if (!(event.target as Element).closest('.zones-tip-card')) setZonesTipOpen(false)
+    }
+    document.addEventListener('pointerdown', onPointerDown, true) // true: hears the press first, before the room's camera controls can swallow it
+    return () => document.removeEventListener('pointerdown', onPointerDown, true)
+  }, [zonesTipOpen])
   const [published, setPublished] = useState(initialLoad.status === 'published')
   const [sharing, setSharing] = useState<ProjectSharing>(
     initialLoad.sharing ?? { reviewStatus: null, shareWith: null, reviewComment: null, reviewGrade: null, teacherName: null, slug: null },
@@ -625,17 +635,8 @@ export default function EditorPage({ start, preview = false }: { start?: Project
   const placeFromCatalogue = (asset: Parameters<typeof addObject>[0]) => {
     addObject(asset, pickedSpot?.position, onPickedSpot?.id)
   }
-  // the Zone button: wraps the picked things in a new zone, or selects the zone they already have
-  const wrapInZone = (button: HTMLElement) => {
-    const ids = pickedIds.filter((id) => scene.objects.some((object) => object.id === id)) // only things still in this room
-    if (ids.length === 0) {
-      // the very first press shows the Zones tip; every press after that shows the bubble
-      if (!preview && !zonesTipSeen()) { markZonesTipSeen(); setZonesTipOpen(true); return }
-      const box = button.getBoundingClientRect()
-      setZoneHintAt({ x: box.left + box.width / 2, y: box.top }) // the bubble floats just above the Zone button
-      return
-    }
-    setZoneHintAt(null)
+  // wraps these things in a new zone, or selects the zone they already have; one undo step
+  const wrapThings = (ids: string[]) => {
     const existing = findZoneWrapping(project, scene.id, ids)
     if (existing) {
       selectZone(existing.id)
@@ -650,6 +651,32 @@ export default function EditorPage({ start, preview = false }: { start?: Project
     const result = wrapZone(project, { sceneId: scene.id, zoneId: `zone-${Date.now()}`, objectIds: ids, footprint }) // ids made the same way as makeObject's
     commit('Wrap in a zone', result.project)
     selectZone(result.zone.id)
+  }
+  // the Zone button: wraps the picked things, or explains how to pick them
+  const wrapInZone = (button: HTMLElement) => {
+    const ids = pickedIds.filter((id) => scene.objects.some((object) => object.id === id)) // only things still in this room
+    if (ids.length === 0) {
+      // the very first press shows the Zones tip; every press after that shows the bubble
+      if (!preview && !zonesTipSeen()) { markZonesTipSeen(); setZonesTipOpen(true); return }
+      const box = button.getBoundingClientRect()
+      setZoneHintAt({ x: box.left + box.width / 2, y: box.top }) // the bubble floats just above the Zone button
+      return
+    }
+    setZoneHintAt(null)
+    wrapThings(ids)
+  }
+  // things in this room that no zone wraps yet
+  const unzoned = scene.objects.filter((object) => !(scene.zones ?? []).some((zone) => zone.objectIds?.includes(object.id)))
+  // what the Zones tip's Try button wraps, only from things without a zone: the selected thing, else the first exhibit, else the first thing; null = no Try button
+  const zoneTryTarget = (selected && unzoned.includes(selected) ? selected : null)
+    ?? unzoned.find((object) => exhibitAssetIds.has(object.assetId))
+    ?? unzoned[0] ?? null
+  // "Try it on the …" in the Zones tip
+  const tryZoneOnThing = () => {
+    setZonesTipOpen(false)
+    if (!zoneTryTarget) return
+    setThingsOpen(true) // shows the new zone in the list until the zone panel exists
+    wrapThings([zoneTryTarget.id])
   }
   // the doors in this room, and going to a room (from its door or the rooms pop-up)
   const roomDoors = useMemo(() => doorsFor(project, scene), [project, scene])
@@ -903,12 +930,11 @@ export default function EditorPage({ start, preview = false }: { start?: Project
                   </button>
                 </div>
               ))}
-                {/* the room's zones, under its things */}
-                {(scene.zones ?? []).length > 0 && <span className="tree-section-label">Zones</span>}
+                {/* the room's zones, under its things, as in the prototype */}
                 {(scene.zones ?? []).map((zone) => (
                   <div key={zone.id} className={zone.id === selectedZoneId ? 'tree-item selected' : 'tree-item'}>
                     <button className="tree-item-select" onClick={() => selectZone(zone.id)}>
-                      <CircleDashed size={12} className="tree-zone-icon" aria-hidden="true" />{zone.name}
+                      <span className="object-dot zone" />{zone.name}
                       {zone.locked && <Lock size={11} aria-label="Locked by your teacher" />}
                       <span className="tree-chevron">›</span>
                     </button>
@@ -1108,7 +1134,7 @@ export default function EditorPage({ start, preview = false }: { start?: Project
               })}
               {/* one Zone button, not a tab: wraps the picked things in a zone */}
               <button type="button" className="chip tone-zone" data-tour="zones-chip" onClick={(event) => wrapInZone(event.currentTarget)} title="Wrap the things you picked in a zone">
-                <CircleDashed size={16} aria-hidden="true" />Zone
+                <ZoneDomeIcon size={22} />Zone
               </button>
             </div>
             <div role="tabpanel">
@@ -1163,7 +1189,8 @@ export default function EditorPage({ start, preview = false }: { start?: Project
       {zonesTipOpen && step === 1 && !tutorialOpen && !tourOpen && !playing && (
         <ZonesTip
           onClose={closeZonesTip}
-          onTry={closeZonesTip} // "Try it on the dino" comes with the tip's new text
+          onTry={tryZoneOnThing}
+          tryOn={zoneTryTarget ? zoneTryTarget.name.toLowerCase() : null} // the button reads "Try it on the display case"
           recommended={zonesOk}
         />
       )}

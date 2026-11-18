@@ -1177,10 +1177,6 @@ button:disabled {
 /* a thing picked with Shift-click or its tick box, besides the selected one */
 .tree-item.picked { background: var(--purple-100); color: var(--ink); }
 .tree-pick { flex: 0 0 auto; width: 14px; height: 14px; margin: 0 2px; accent-color: var(--accent); cursor: pointer; }
-/* "Zones", over the room's zones in Things in this room */
-.tree-section-label { display: block; padding: 10px 8px 4px; color: var(--text-muted); font-size: 11px; font-weight: 800; }
-.tree-zone-icon { flex: 0 0 auto; color: var(--amber-500); }
-.tree-item.selected .tree-zone-icon { color: var(--White); }
 /* "2 picked" on the Things in this room button */
 .things-picked-count { margin-left: 6px; color: var(--purple-600); font-style: normal; font-weight: 800; }
 .tree-indent-controls {
@@ -1239,6 +1235,10 @@ button:disabled {
 }
 .object-dot.model {
   background: #8294fd;
+}
+/* a zone's amber dot in Things in this room */
+.object-dot.zone {
+  background: var(--amber-500);
 }
 .tree-chevron {
   border: 0;
