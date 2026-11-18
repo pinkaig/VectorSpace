@@ -20,11 +20,11 @@ import { changeColorAction } from '../viewport/actions/changeColorActionBuilder'
 // what the author picked in the "then" picker, together with the setting that action needs
 export type ReactionChoice =
   | { action: 'changeColor'; color: number }
-  | { action: 'playAudio'; assetId: string }
+  | { action: 'playAudio'; assetId: string; loop?: boolean; volume?: number } // loop = "Play it: On repeat"; volume = Quiet/Normal/Loud
   | { action: 'showText'; message: string }
   // an info card or a video is an attachment on the object; the rule points at it by id,
   // so editing the card later changes what the rule shows (Weian Ching)
-  | { action: 'showCard'; attachmentId: string }
+  | { action: 'showCard'; attachmentId: string; autoCloseMs?: number } // autoCloseMs = "Card closes: After 5s"; absent = Tap X
   | { action: 'playVideo'; attachmentId: string }
 
 // old name kept so existing callers keep compiling; new code uses ReactionChoice
