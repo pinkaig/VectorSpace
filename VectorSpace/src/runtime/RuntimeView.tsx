@@ -6,10 +6,10 @@
  * @brief       Visitor-facing runtime presentation for the active scene.
  *
  * @responsibility
- * Keeps the play session (packages/play-session: which room the visitor is in, never written
- * to the project) and mounts a read-only Viewport in play mode for that room, with the
+ * Mounts a read-only Viewport in play mode for the visitor's room, with the
  * visitor's controls over it: Back to building, the room name, and the three ways to
- * move (Tap to go, Walk with a joystick or WASD, Tour spots).
+ * move (Tap to go, Walk with a joystick or WASD, Tour spots). Which room that is comes from
+ * usePlayRoom.ts (Play's scene manager, never written to the project).
  *
  * @inputs
  * RuntimeViewProps: ProjectData and an exit callback.
@@ -24,15 +24,14 @@
  * Larger system guide: https://github.com/gsherman01/Project5_Team17_DoReMi-yaki/wiki/Viewport
  * Links point at the project wiki; migration is still in progress.
  */
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
+import { useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import AudioControls from "./AudioControls";
 import Viewport, { type PlayMove, type ViewportHandle } from "../viewport/Viewport";
 import { ProjectData } from "../project/model";
 import { AssetGate } from "../content/AssetGate";
 import { isTypingTarget } from "../viewport/viewportTypes";
-import { doorsFor, OPPOSITE_SIDE, type RoomSide } from "../editor/roomLayout";
-import { goTo, IDLE_SESSION, partFailed, partReady, shownSceneId, start, type PlayCommand, type PlaySession, type PlayStep } from "@vectorspace/play-session";
+import { usePlayRoom } from "./usePlayRoom";
 
 interface RuntimeViewProps {
   project: ProjectData;
@@ -48,10 +47,6 @@ interface RuntimeViewProps {
 
 const VOLUME_KEY = "vectorspace-visitor-volume";
 const MUTED_KEY = "vectorspace-visitor-muted";
-
-// What a room waits for before it starts (its "arrives in a room" rules fire). Models and
-// audio still load in after; a rule that moves or hides a late model is a known limit.
-const ROOM_PARTS = ["environment"] as const;
 
 // Storage can throw or be empty (private windows, blocked site data), so the controls fall back to full volume.
 const readStored = (key: string): string | null => {
@@ -123,74 +118,8 @@ function Joystick({ onChange }: { onChange: (x: number, z: number) => void }) {
 
 export default function RuntimeView({ project, onExit, title, exitLabel = "Back to building", escapeExits = true }: RuntimeViewProps) {
   const viewportRef = useRef<ViewportHandle>(null);
-  // Play's scene manager (packages/play-session): the room the visitor is in, kept apart from
-  // the project so playing never writes activeSceneId. It starts in the project's open room;
-  // doors go to the next. The ref is the live value for command handlers; the state re-renders.
-  const sessionRef = useRef<PlaySession>(IDLE_SESSION);
-  const [session, setSession] = useState<PlaySession>(IDLE_SESSION);
-  // the side of the shown room the visitor came in through (null: they started here)
-  const [arrivedFrom, setArrivedFrom] = useState<RoomSide | null>(null);
-  // the room whose environment is on screen and loaded, so a load of the same room (Restart
-  // in the starting room) is ready at once instead of waiting for a load that won't happen
-  const loadedSceneRef = useRef<string | null>(null);
-
-  const apply = (step: PlayStep) => {
-    sessionRef.current = step.session;
-    setSession(step.session);
-    step.commands.forEach(carryOut);
-  };
-  const carryOut = (command: PlayCommand) => {
-    if (command.kind === "leaveRoom") viewportRef.current?.exitRoom(); // playRun.leave: zone exits, then interaction's exitRoom (PROJ5-218)
-    else if (command.kind === "loadRoom") {
-      // showing the room (the render after this) is the load; the viewport reports back
-      if (loadedSceneRef.current === command.sceneId) apply(partReady(sessionRef.current, command.sceneId, "environment"));
-      // another room replaces what's on screen, so nothing counts as loaded until it reports
-      else loadedSceneRef.current = null;
-    }
-    // roomStarted reaches the viewport as startedRoom (below); playRun then arrives (enterRoom + sceneStart).
-    // showLoadError: the viewport's overlay already shows the failed environment with Retry.
-  };
-  const onRoomReady = (sceneId: string) => {
-    loadedSceneRef.current = sceneId;
-    apply(partReady(sessionRef.current, sceneId, "environment"));
-  };
-  const onRoomFailed = (sceneId: string, reason: string) => {
-    if (loadedSceneRef.current === sceneId) loadedSceneRef.current = null;
-    apply(partFailed(sessionRef.current, sceneId, "environment", reason));
-  };
-  // Play (and a new open room) starts from the top; Restart does the same (Q2: back to the start)
-  const startFromTop = () => {
-    setArrivedFrom(null);
-    apply(start(sessionRef.current, project, project.activeSceneId, ROOM_PARTS));
-  };
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  useEffect(startFromTop, [project.activeSceneId]);
-  // Restart (R): runs after the render that cleared arrivedFrom, so the viewport puts the visitor
-  // at the start view, not the door they last came through. A layout effect, so no frame can
-  // start the old run's room in between.
-  const [restarts, setRestarts] = useState(0);
-  useLayoutEffect(() => {
-    if (restarts === 0) return;
-    viewportRef.current?.restartRuntime();
-    apply(start(sessionRef.current, project, project.activeSceneId, ROOM_PARTS));
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [restarts]);
-
-  const scene =
-    project.scenes.find((item) => item.id === (shownSceneId(session) ?? project.activeSceneId)) ??
-    project.scenes[0];
-  const doors = useMemo(() => doorsFor(project, scene), [project, scene]);
-  // through a door: into the room beside, arriving at its door back to this one
-  const goThrough = (sceneId: string) => {
-    const door = doors.find((item) => item.sceneId === sceneId);
-    if (!door) return;
-    setArrivedFrom(OPPOSITE_SIDE[door.side]);
-    apply(goTo(sessionRef.current, project, sceneId, ROOM_PARTS));
-  };
-  const startedRoom = useMemo(
-    () => (session.phase === "running" && session.currentSceneId ? { sceneId: session.currentSceneId, arrival: session.arrival } : null),
-    [session],
-  );
+  // which room the visitor is in, and the doors out of it (usePlayRoom.ts)
+  const { scene, doors, arrivedFrom, startedRoom, goThrough, restart, onRoomReady, onRoomFailed } = usePlayRoom(project, viewportRef);
   const roomNumber = project.scenes.indexOf(scene) + 1;
   const [volume, setVolume] = useState(() => {
     const stored = Number(readStored(VOLUME_KEY));
@@ -251,8 +180,7 @@ export default function RuntimeView({ project, onExit, title, exitLabel = "Back 
       }
       else if (event.code === "KeyM") setMuted((current) => !current);
       else if (event.code === "KeyR") {
-        setArrivedFrom(null);
-        setRestarts((count) => count + 1);
+        restart();
         setSpotIndex(0);
       }
     };
@@ -262,7 +190,7 @@ export default function RuntimeView({ project, onExit, title, exitLabel = "Back 
       window.removeEventListener("keydown", onKeyDown);
       document.removeEventListener("pointerlockchange", onLockChange);
     };
-  }, [onExit, escapeExits]);
+  }, [onExit, escapeExits, restart]);
 
   // Tour markers sit on the floor, so they're re-placed every frame as the visitor moves
   // and looks; hidden while behind the visitor.
