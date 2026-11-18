@@ -177,6 +177,20 @@ export class AudioSystem {
       })
   }
 
+  /**
+   * Fetches and decodes an asset now, so its first play starts at once instead of waiting for the
+   * download. Works before unlock (decoding needs no gesture). Resolves false when it fails; the
+   * failure is not cached, so a later play tries again.
+   */
+  async preload(assetId: string): Promise<boolean> {
+    try {
+      await this.loadBuffer(assetId)
+      return true
+    } catch {
+      return false
+    }
+  }
+
   private async loadBuffer(assetId: string): Promise<BackendBuffer> {
     const cached = this.bufferCache.get(assetId)
     if (cached) {
