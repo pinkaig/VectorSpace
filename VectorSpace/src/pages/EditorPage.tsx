@@ -16,9 +16,10 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type DragEvent as ReactDragEvent } from 'react'
 import { Link } from 'react-router'
-import { AlertTriangle, Box, Check, ChevronDown, ChevronLeft, ChevronRight, Circle, CircleDashed, Clock, Cylinder, MoreHorizontal, Pencil, Music, Palette, Plus, Play, Redo2, Search, Settings, Undo2, X, type LucideIcon } from 'lucide-react'
+import { AlertTriangle, Box, Check, ChevronDown, ChevronLeft, ChevronRight, Circle, CircleDashed, Clock, Cylinder, Lock, MoreHorizontal, Pencil, Music, Palette, Plus, Play, Redo2, Search, Settings, Undo2, X, type LucideIcon } from 'lucide-react'
 import { ProjectData, SceneObject, environmentLibrary, type AssetKind, type EnvironmentDefinition, type RoomCell , type RoomSurfaces } from '../project/model'
 import { downloadProject, loadProjectWithSource, type ProjectLoadResult, type ProjectSharing } from '../project/serializer'
+import { isTypingTarget } from '../viewport/viewportTypes' // Esc in a text box should not drop the selection
 import { nextStepThing } from '../editor/stepTargets'
 import { assetCatalog, assetsInCategory, catalogueCategories, countAssetUses, filterAssets, type CatalogueCategoryId } from '../content/assets'
 import { DEFAULT_ROOM_SURFACES, ROOM_STYLE_OPTIONS, type RoomStyle } from '../content/roomSurfaces'
@@ -134,12 +135,57 @@ export default function EditorPage({ start, preview = false }: { start?: Project
   const { project, timelineRef, commit, runCommand, resetTimeline, undo, redo } = useEditorHistory(initialProject, bumpSync)
   const { getToken, role } = useSession()
   const [selectedId, setSelectedId] = useState<string | null>(null)
+  // every thing picked for wrapping in a zone (Shift-click or tick boxes); selectedId is the one the panel shows
+  const [pickedIds, setPickedIds] = useState<string[]>([])
+  // the zone picked in Things in this room; never at the same time as a thing
+  const [selectedZoneId, setSelectedZoneId] = useState<string | null>(null)
   // the step being worked on, shared by the top bar and the object panel's tabs (see EditStep)
   const [step, setStep] = useState<EditStep>(1)
   // a short line telling the student where a step took them ("Add info to Pedestal")
   const [stepNotice, setStepNotice] = useState<string | null>(null)
   // a short "saved" pop-up in the corner after the student saves a fact card, a video or a link
   const [toast, setToast] = useState<{ text: string; key: number } | null>(null)
+
+  // a plain click: just this thing, or nothing
+  const selectOnly = (id: string | null) => {
+    setPickedIds(id ? [id] : [])
+    setSelectedZoneId(null)
+    setSelectedId(id)
+  }
+  // Shift-click or a tick box: add a thing to the picks, or take it out again; the panel shows the last one added
+  const togglePick = (id: string) => {
+    if (pickedIds.includes(id)) {
+      const rest = pickedIds.filter((item) => item !== id)
+      setPickedIds(rest)
+      if (selectedId === id) setSelectedId(rest[rest.length - 1] ?? null) // the panel moves to another pick
+      return
+    }
+    setPickedIds([...pickedIds, id])
+    setSelectedZoneId(null)
+    setSelectedId(id)
+  }
+  // a zone row: the zone is selected instead of any things
+  const selectZone = (id: string) => {
+    selectOnly(null)
+    setSelectedZoneId(id)
+  }
+  // a thing selected some other way (a step, a card task, a new thing) starts a fresh pick and drops a selected zone
+  useEffect(() => {
+    setPickedIds((ids) => (selectedId === null ? [] : ids.includes(selectedId) ? ids : [selectedId]))
+    if (selectedId !== null) setSelectedZoneId(null)
+  }, [selectedId])
+  // Esc lets go of everything picked, things and a zone, as the footer under the room says
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape' || isTypingTarget(event.target)) return // Esc in a text box only leaves the box
+      setPickedIds([])
+      setSelectedZoneId(null)
+      setSelectedId(null)
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [])
+
   const showToast = (text: string) => setToast({ text, key: Date.now() })
   // the object panel's Snap switch: the viewport's drags land on the floor grid, in 15° turns
   // and 0.25 size steps while it is on (viewport/editing/snapping.ts)
@@ -574,7 +620,7 @@ export default function EditorPage({ start, preview = false }: { start?: Project
     setSelectedId(null)
   }
   // a picked spot belongs to its room: changing rooms lets it go
-  useEffect(() => { setPickedSpotId(null) }, [scene.id])
+  useEffect(() => { setPickedSpotId(null); setSelectedZoneId(null) }, [scene.id]) // a selected zone belongs to its room too
 
   // the notice fades on its own after a few seconds
   useEffect(() => {
@@ -715,7 +761,7 @@ export default function EditorPage({ start, preview = false }: { start?: Project
               ref={viewportRef}
               objects={scene.objects}
               selectedId={selectedId}
-              onSelect={setSelectedId}
+              onSelect={(id, additive) => { if (!additive) selectOnly(id); else if (id) togglePick(id) }} // Shift-click adds or takes away
               onMove={moveObject}
               onScale={scaleObject}
               onRotate={rotateObject}
@@ -798,15 +844,18 @@ export default function EditorPage({ start, preview = false }: { start?: Project
           <div className="floating-controls bottom-left">
             <div className="float-group things-in-room">
               <button className="float-button things-toggle" aria-expanded={thingsOpen} onClick={() => setThingsOpen((open) => !open)}>
-                Things in this room · {scene.objects.length}{step === 2 && scene.objects.length > 0 && <em className="things-info-count">{withInfo} with info</em>}<span>{thingsOpen ? '▾' : '▴'}</span>
+                Things in this room · {scene.objects.length}{step === 2 && scene.objects.length > 0 && <em className="things-info-count">{withInfo} with info</em>}{pickedIds.length > 1 && <em className="things-picked-count">{pickedIds.length} picked</em>}<span>{thingsOpen ? '▾' : '▴'}</span>
               </button>
-              {thingsOpen && <div className="tree-list">{scene.objects.length === 0 ? <div className="empty-state">Your scene is quiet.<br /><span>Place an asset to begin.</span></div> : buildSceneTree(scene.objects).map((row) => (
-                <div key={row.object.id} className={row.object.id === selectedId ? 'tree-item selected' : 'tree-item'} style={{ paddingLeft: row.depth * 16 }}>
+              {thingsOpen && <div className="tree-list">
+                {scene.objects.length === 0 ? <div className="empty-state">Your scene is quiet.<br /><span>Place an asset to begin.</span></div> : buildSceneTree(scene.objects).map((row) => (
+                <div key={row.object.id} className={row.object.id === selectedId ? 'tree-item selected' : pickedIds.includes(row.object.id) ? 'tree-item picked' : 'tree-item'} style={{ paddingLeft: row.depth * 16 }}>
                   <div className="tree-indent-controls">
                     <button className="tree-indent-btn" title="Outdent" disabled={row.object.parentId === undefined} onClick={() => outdentObject(row.object.id)}>⇤</button>
                     <button className="tree-indent-btn" title="Indent under previous sibling" disabled={previousSibling(scene.objects, row.object.id) === null} onClick={() => indentObject(row.object.id)}>⇥</button>
                   </div>
-                  <button className="tree-item-select" onClick={() => setSelectedId(row.object.id)}>
+                  {/* tick to pick more than one thing, e.g. to wrap them in one zone */}
+                  <input type="checkbox" className="tree-pick" checked={pickedIds.includes(row.object.id)} onChange={() => togglePick(row.object.id)} aria-label={`Pick ${row.object.name}`} title="Pick more than one thing" />
+                  <button className="tree-item-select" onClick={(event) => (event.shiftKey ? togglePick(row.object.id) : selectOnly(row.object.id))}>
                     <span className={`object-dot ${row.object.assetKind}`} />{row.object.name}
                     {findCard(project, row.object)
                       ? <span className="info-status done" title="Has a fact card" aria-label="Has a fact card"><Check size={11} strokeWidth={3.5} /></span>
@@ -814,7 +863,19 @@ export default function EditorPage({ start, preview = false }: { start?: Project
                     <span className="tree-chevron">›</span>
                   </button>
                 </div>
-              ))}</div>}
+              ))}
+                {/* the room's zones, under its things */}
+                {(scene.zones ?? []).length > 0 && <span className="tree-section-label">Zones</span>}
+                {(scene.zones ?? []).map((zone) => (
+                  <div key={zone.id} className={zone.id === selectedZoneId ? 'tree-item selected' : 'tree-item'}>
+                    <button className="tree-item-select" onClick={() => selectZone(zone.id)}>
+                      <CircleDashed size={12} className="tree-zone-icon" aria-hidden="true" />{zone.name}
+                      {zone.locked && <Lock size={11} aria-label="Locked by your teacher" />}
+                      <span className="tree-chevron">›</span>
+                    </button>
+                  </div>
+                ))}
+              </div>}
             </div>
           </div>
 

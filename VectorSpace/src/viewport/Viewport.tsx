@@ -85,7 +85,7 @@ export type PlayMove = 'tap' | 'walk' | 'tour'
 interface ViewportProps {
   objects: SceneObject[]
   selectedId: string | null
-  onSelect: (id: string | null) => void
+  onSelect: (id: string | null, additive?: boolean) => void // additive: a Shift-click
   onMove: (id: string, position: [number, number, number]) => void
   onScale?: (id: string, scale: [number, number, number]) => void
   /** `position` is present when the rotation pivoted about the object's centre, which also moves its origin. */
@@ -809,7 +809,7 @@ const Viewport = forwardRef<ViewportHandle, ViewportProps>(function Viewport(
           panelOpen: text.store.getSnapshot().panels.length > 0,
           playMove: dataRef.current.playMove ?? null,
         }),
-        select: (id) => dataRef.current.onSelect(id),
+        select: (id, additive) => dataRef.current.onSelect(id, additive),
         commitMove: (id, position) => dataRef.current.onMove(id, position),
         commitScale: (id, scale) => dataRef.current.onScale?.(id, scale),
         commitRotate: (id, rotation, position) => dataRef.current.onRotate?.(id, rotation, position),
