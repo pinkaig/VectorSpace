@@ -32,12 +32,13 @@ import type { EditorCommandBuilder } from '../editorOperations'
 
 const logger = createLogger('editor.commands')
 
-export function useEditorHistory(initialProject: ProjectData, bumpSync: () => void) {
+// finalize: a last fix-up every edit passes through before it reaches history (EditorPage keeps zones over their things)
+export function useEditorHistory(initialProject: ProjectData, bumpSync: () => void, finalize: (next: ProjectData) => ProjectData = (next) => next) {
   const [project, setProject] = useState<ProjectData>(initialProject)
   const timelineRef = useRef(createCommandTimeline(initialProject, (state) => JSON.parse(JSON.stringify(state)) as ProjectData))
 
   const commit = (label: string, next: ProjectData) => {
-    timelineRef.current.commit(label, next)
+    timelineRef.current.commit(label, finalize(next)) // e.g. a deleted thing's zone moves over what is left
     setProject(timelineRef.current.current)
   }
   /**
@@ -51,7 +52,16 @@ export function useEditorHistory(initialProject: ProjectData, bumpSync: () => vo
    */
   const runCommand = (build: EditorCommandBuilder) => {
     const result = executeCommand(timelineRef.current, build)
-    if (result.status === 'committed') setProject(timelineRef.current.current)
+    if (result.status === 'committed') {
+      const landed = timelineRef.current.current
+      const fixed = finalize(landed)
+      if (fixed !== landed) {
+        // a wrapped thing moved: swap the step for one with its zones moved too, so one undo takes back both
+        timelineRef.current.undo()
+        timelineRef.current.commit('Transform object', fixed)
+      }
+      setProject(timelineRef.current.current)
+    }
     if (result.status === 'rejected') {
       logger.warn('Transform rejected; no history entry was created', { error: result.error })
       bumpSync()

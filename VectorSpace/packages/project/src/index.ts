@@ -27,6 +27,9 @@
  * @documentation
  * Larger system guide: https://github.com/gsherman01/Project5_Team17_DoReMi-yaki/wiki/Project-Serialization
  */
+
+import type { ZoneSize } from './zoneSizes' // used by ZoneDefinition below
+
 // Single-entry package (package.json "exports" is one string), so the
 // attachment lookup helpers must be re-exported here to be importable.
 export { assetRefForAttachment, collectAttachments, findAttachment } from './attachments'
@@ -36,9 +39,14 @@ export type {
   ActionParamSpec, AttachmentActionDescriptor, AttachmentCapabilities, AttachmentCapabilityKey,
   AttachmentEventDescriptor, CapabilityStatus,
 } from './capabilities'
+
 // shared reaction trigger list (labels, follow-ups, built or not) for the editor pickers and runtime
 export { TRIGGERS, WHEN_PICKER, isTriggerName, triggerLabel } from './triggers'
 export type { TriggerFollowUp, TriggerInfo, TriggerName, TriggerStatus } from './triggers'
+
+// zone sizes and wrap maths for the Zone panel, wrap action and serializer
+export { ZONE_SIZES, domeFitAcross, isZoneSize, smallestFittingSize, wrapFootprint, zoneRadius, zoneSizeInfo, zoneSizeSteps } from './zoneSizes'
+export type { FloorRect, WrapFootprint, ZoneSize, ZoneSizeInfo } from './zoneSizes'
 
 export type AssetKind = 'cube' | 'sphere' | 'cylinder' | 'model'
 
@@ -171,6 +179,9 @@ export interface ZoneDefinition {
   // 'hotspot': a visible marker visitors click to open the zone's info card.
   // Absent = an ordinary invisible trigger zone, as in every save before hotspots.
   marker?: 'hotspot'
+  objectIds?: string[] // things this zone wsraps; absent = a free zone (older saves, audio demo)
+  size?: ZoneSize // Small / Medium / Big / Extra big; shape.radius always matches it
+  locked?: boolean // a teacher's zone: students can't rename, resize or delete it
 }
 
 /**

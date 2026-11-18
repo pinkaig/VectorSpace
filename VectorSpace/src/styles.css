@@ -1174,6 +1174,11 @@ button:disabled {
 }
 .tree-item.selected .tree-indent-btn,
 .tree-item.selected .tree-chevron { color: var(--White); }
+/* a thing picked with Shift-click or its tick box, besides the selected one */
+.tree-item.picked { background: var(--purple-100); color: var(--ink); }
+.tree-pick { flex: 0 0 auto; width: 14px; height: 14px; margin: 0 2px; accent-color: var(--accent); cursor: pointer; }
+/* "2 picked" on the Things in this room button */
+.things-picked-count { margin-left: 6px; color: var(--purple-600); font-style: normal; font-weight: 800; }
 .tree-indent-controls {
   display: flex;
   gap: 1px;
@@ -1230,6 +1235,10 @@ button:disabled {
 }
 .object-dot.model {
   background: #8294fd;
+}
+/* a zone's amber dot in Things in this room */
+.object-dot.zone {
+  background: var(--amber-500);
 }
 .tree-chevron {
   border: 0;
@@ -3010,4 +3019,32 @@ button:disabled {
   .floating-controls.bottom-right .float-button kbd {
     display: none;
   }
+}
+
+/* "Select one or more things first…": floats above the Zone button when nothing is picked */
+.zone-hint {
+  position: fixed;
+  z-index: 40;
+  width: max-content;
+  max-width: 340px;
+  transform: translate(-50%, calc(-100% - 12px));
+  padding: 10px 16px;
+  border-radius: var(--radius-btn);
+  background: var(--ink);
+  color: var(--surface);
+  font-size: 14px;
+  font-weight: 700;
+  line-height: 1.4;
+  box-shadow: 0 8px 24px rgba(31, 27, 58, 0.25);
+  pointer-events: none;
+  animation: zone-hint-in 0.2s ease-out;
+}
+
+@keyframes zone-hint-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .zone-hint { animation: none; }
 }
