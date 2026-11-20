@@ -59,7 +59,7 @@ function YouTubeEmbed({ media, videoId, autoplay, report, onFail }: {
   onFail: () => void
 }) {
   const frameRef = useRef<HTMLIFrameElement>(null)
-  const src = youtubeEmbedUrl(videoId, { autoplay, origin: typeof window === 'undefined' ? undefined : window.location.origin })
+  const src = youtubeEmbedUrl(videoId, { autoplay, muted: media.play?.muted, loop: media.play?.loop, origin: typeof window === 'undefined' ? undefined : window.location.origin })
   useEffect(() => {
     const frame = frameRef.current
     if (!frame) return
@@ -124,6 +124,18 @@ export function MediaViewBody({ media, descriptor, autoplay = false, report }: {
   const fail = useRef(() => setFailed(true)).current
   useEffect(() => setFailed(false), [descriptor])
 
+  const videoRef = useRef<HTMLVideoElement>(null)
+  // a reaction can ask for sound; if the browser blocks autoplay with sound, play muted instead of not at all
+  useEffect(() => {
+    const video = videoRef.current
+    if (!video || !autoplay || media.play?.muted !== false) return
+    video.play().catch((error: unknown) => {
+      if ((error as { name?: string })?.name !== 'NotAllowedError') return // only a real "sound not allowed" mutes it; an interrupted play is harmless
+      video.muted = true
+      void video.play().catch(() => undefined) // still blocked: it waits for the visitor's tap
+    })
+  }, [autoplay, media.play?.muted, descriptor])
+
   if (descriptor === null) {
     return (
       <Frame media={media}>
@@ -161,9 +173,11 @@ export function MediaViewBody({ media, descriptor, autoplay = false, report }: {
         controls
         playsInline
         preload="metadata"
-        // autoplay only ever starts muted; the visitor turns the sound on
+        ref={videoRef}
+        // autoplay starts muted unless a reaction turned Sound on
         autoPlay={autoplay}
-        muted={autoplay}
+        muted={autoplay && media.play?.muted !== false}
+        loop={media.play?.loop ?? false} // "Play it: On repeat"
         aria-label={media.alt ?? media.caption ?? 'Video'}
         onCanPlay={() => report('ready')}
         onPlaying={() => report('playing')}

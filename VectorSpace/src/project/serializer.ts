@@ -40,6 +40,7 @@ const MAX_ZONES = 500
 const MAX_SPOTS = 50
 const MAX_SPOT_TEXT = 60
 const MAX_RULES = 5_000
+const MAX_RULE_DELAY_SECONDS = 30 // "Wait first" goes up to 30s in the editor
 const MAX_AUDIO_ASSETS = 1_000
 const MAX_ATTACHMENTS_PER_HOST = 16
 const MAX_ATTACHMENTS_TOTAL = 5_000
@@ -246,6 +247,8 @@ const validateRules = (project: ProjectData, objectIds: Set<string>, zoneIds: Se
     // cardId is deliberately not checked against the card list, so deleting a card can never stop a project loading.
     if (rule.triggerParams !== undefined && (typeof rule.triggerParams !== 'object' || rule.triggerParams === null || Array.isArray(rule.triggerParams))) throw new Error('Project contains an interaction rule with invalid trigger parameters')
     if (rule.priority !== undefined && (typeof rule.priority !== 'number' || !Number.isFinite(rule.priority))) throw new Error('Project contains an interaction rule with an invalid priority')
+    if (rule.firstTimeOnly !== undefined && typeof rule.firstTimeOnly !== 'boolean') throw new Error('Project contains an interaction rule with an invalid "how often" setting') // must be true/false
+    if (rule.delaySeconds !== undefined && (typeof rule.delaySeconds !== 'number' || !Number.isFinite(rule.delaySeconds) || rule.delaySeconds < 0 || rule.delaySeconds > MAX_RULE_DELAY_SECONDS)) throw new Error('Project contains an interaction rule with an invalid wait') // same 0-30s range the editor allows
     if (rule.objectId !== undefined && !objectIds.has(rule.objectId)) throw new Error('Project contains an interaction rule referencing an object that does not exist')
     if (rule.zoneId !== undefined && !zoneIds.has(rule.zoneId)) throw new Error('Project contains an interaction rule referencing a zone that does not exist')
   }

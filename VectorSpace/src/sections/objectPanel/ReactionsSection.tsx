@@ -28,7 +28,8 @@ import { audioAssetCatalog } from '../../content/audioAssets'
 import { CHANGE_COLOR_KIND } from '../../viewport/actions/changeColorActionBuilder'
 import { MAX_MESSAGE_LENGTH, choiceFromAction, whenFromRule, type ReactionChoice, type ReactionWhen } from '../../editor/ruleEditorOperations'
 import { ReactionPicker, type PickerOption } from './ReactionPicker'
-import { FollowUpSelect } from './FollowUpSelect'
+import { FollowUpCycle, FollowUpSelect } from './FollowUpSelect'
+import { OptionRow, StepperRow } from './ReactionOptionRow'
 import './ReactionsSection.css'
 
 // one fact card in the room, for "Which card?"
@@ -37,10 +38,19 @@ export type RoomCard = { id: string; title: string }
 type ThenAction = ReactionChoice['action']
 
 // the summary words for a saved action; an unknown action shows its raw name, so no rule is hidden
-const thenText = (action: ActionSpec): string => {
+const thenText = (action: ActionSpec, roomCards: readonly RoomCard[] = [], roomVideos: readonly RoomCard[] = []): string => {
   if (action.kind === CHANGE_COLOR_KIND) return 'change its colour'
-  if (action.kind === 'showPanel') return typeof action.params?.attachmentId === 'string' ? 'show its info card' : 'show a message'
+  if (action.kind === 'showPanel') {
+    const shown = action.params?.attachmentId
+    if (typeof shown !== 'string') return 'show a message'
+    const title = roomCards.find((card) => card.id === shown)?.title // name the card, like "closes a card · …" does
+    return title ? `show a card · ${title}` : 'show its info card'
+  }
   if (action.kind === 'playMedia') return 'play its video'
+  if (action.kind === 'playMedia') {
+    const title = roomVideos.find((item) => item.id === action.params?.attachmentId)?.title // name the video, like the card does
+    return title ? `play a video · ${title}` : 'play its video'
+  }
   if (action.kind === 'playAudio' || action.kind === 'stopAudio') {
     const assetId = action.params?.assetId
     const sound = typeof assetId === 'string' ? audioAssetCatalog.find((asset) => asset.assetId === assetId)?.label ?? assetId : null
@@ -78,7 +88,18 @@ const THEN_ROWS: { id: string; label: string; description: string }[] = [
 const THEN_NOT_BUILT = new Set(['moveCamera', 'showHide', 'goToRoom'])
 
 // only the THEN choices that need a question underneath
-const thenQuestion: Partial<Record<ThenAction, string>> = { changeColor: 'Which colour?', playAudio: 'Which sound?', showText: 'What message?' }
+const thenQuestion: Partial<Record<ThenAction, string>> = { showCard: 'Which card?', playVideo: 'Which video?', changeColor: 'Which colour?', playAudio: 'Which sound?', showText: 'What message?' }
+
+// "Volume" buttons as playAudio volumes (0-1, the audio system caps a sound at 1)
+type VolumeLevel = 'quiet' | 'normal' | 'loud'
+const VOLUME: Record<VolumeLevel, number> = { quiet: 0.35, normal: 0.7, loud: 1 }
+// a saved volume back to its button; no volume means the sound plays at full, so Loud
+const volumeLevel = (volume: number | undefined): VolumeLevel => {
+  const level = volume ?? 1
+  return level < 0.5 ? 'quiet' : level < 0.85 ? 'normal' : 'loud'
+}
+const CARD_AUTO_CLOSE_MS = 5000 // "After 5s"
+const MAX_WAIT_SECONDS = 30 // "Wait first" goes 0-30s
 
 // the first sound effect in the catalog, a sensible default, falling back to any sound
 const defaultSoundId = audioAssetCatalog.find((asset) => asset.defaultChannel === 'sfx')?.assetId ?? audioAssetCatalog[0]?.assetId ?? ''
@@ -90,10 +111,18 @@ const picksFrom = (rule: InteractionRule, textAssets: readonly TextAssetMeta[]) 
   return {
     when: whenFromRule(rule).trigger as string,
     whenCard: typeof card === 'string' ? card : null,
+    thenCard: choice?.action === 'showCard' ? choice.attachmentId : null, // the card THEN shows
+    thenVideo: choice?.action === 'playVideo' ? choice.attachmentId : null, // the video THEN plays
     then: choice?.action ?? null,
     hex: choice?.action === 'changeColor' ? `#${choice.color.toString(16).padStart(6, '0')}` : '#ff0000',
     soundId: choice?.action === 'playAudio' ? choice.assetId : defaultSoundId,
     message: choice?.action === 'showText' ? choice.message : '',
+    firstTime: rule.firstTimeOnly === true, // older reactions have no field, so they show Every time (what they do)
+    wait: rule.delaySeconds ?? 0,
+    autoClose: choice?.action === 'showCard' && choice.autoCloseMs !== undefined,
+    loop: (choice?.action === 'playAudio' || choice?.action === 'playVideo') && choice.loop === true, // "Play it" means the same for sounds and videos
+    muted: choice?.action === 'playVideo' && choice.muted === true,
+    volume: choice?.action === 'playAudio' ? volumeLevel(choice.volume) : 'normal' as VolumeLevel, // switching to a sound later starts on Normal
   }
 }
 
@@ -109,9 +138,9 @@ const Elbow = ({ tone }: { tone: 'when' | 'then' }) => (
 )
 
 // a folded reaction: its number, two summary lines and Edit
-function RuleCard({ rule, num, roomCards, onEdit }: { rule: InteractionRule; num: number; roomCards: readonly RoomCard[]; onEdit: () => void }) {
+function RuleCard({ rule, num, roomCards, roomVideos, onEdit }: { rule: InteractionRule; num: number; roomCards: readonly RoomCard[]; roomVideos: readonly RoomCard[]; onEdit: () => void }) {
   const when = whenText(rule, roomCards)
-  const then = rule.actions.map(thenText).join(', then ')
+  const then = rule.actions.map((action) => thenText(action, roomCards, roomVideos)).join(', then ')
   return (
     <button className="react-card" aria-label={`Reaction ${num}: when ${when}, then ${then}. Edit`} onClick={onEdit}>
       <span className="react-num">{num}</span>
@@ -132,6 +161,7 @@ interface OpenReactionProps {
   videoId?: string
   roomName?: string
   roomCards: readonly RoomCard[]
+  roomVideos: readonly RoomCard[] // every video in this room, for "Which video?"
   suggestCard?: RoomCard // this object's card, when another reaction already shows it
   textAssets: readonly TextAssetMeta[]
   onAdd: (when: ReactionWhen, choice: ReactionChoice) => string | null
@@ -143,17 +173,25 @@ interface OpenReactionProps {
 }
 
 // settings a single pick can change; anything left out keeps its current value
-type SaveOverrides = { sound?: string; colour?: string; words?: string; card?: string | null }
+type SaveOverrides = { sound?: string; colour?: string; words?: string; card?: string | null; thenCard?: string | null; thenVideo?: string | null; firstTime?: boolean; wait?: number; autoClose?: boolean; loop?: boolean; muted?: boolean; volume?: VolumeLevel }
 
 // the one reaction being edited: WHEN and THEN buttons, their follow-ups, and Delete / Try it / Done
-function OpenReaction({ num, rule, presetThen, cardId, videoId, roomName, roomCards, suggestCard, textAssets, onAdd, onUpdate, onRemove, onSaved, onClose, openWhen }: OpenReactionProps) {
+function OpenReaction({ num, rule, presetThen, cardId, videoId, roomName, roomVideos, roomCards, suggestCard, textAssets, onAdd, onUpdate, onRemove, onSaved, onClose, openWhen }: OpenReactionProps) {
   const initial = rule ? picksFrom(rule, textAssets) : null // fills the pickers for Edit
   const [when, setWhen] = useState<string | null>(initial?.when ?? null)
   const [whenCard, setWhenCard] = useState<string | null>(initial?.whenCard ?? null) // the card whose closing starts it
+  const [thenCard, setThenCard] = useState<string | null>(initial?.thenCard ?? null) // the card "show a card" shows
+  const [thenVideo, setThenVideo] = useState<string | null>(initial?.thenVideo ?? null) // the video "play a video" plays
   const [then, setThen] = useState<ThenAction | null>(initial?.then ?? presetThen ?? null)
   const [hex, setHex] = useState(initial?.hex ?? '#ff0000')
   const [soundId, setSoundId] = useState(initial?.soundId ?? defaultSoundId)
   const [message, setMessage] = useState(initial?.message ?? '')
+  const [firstTime, setFirstTime] = useState(initial?.firstTime ?? true) // a new reaction starts on First time, as in the prototype
+  const [wait, setWait] = useState(initial?.wait ?? 0)
+  const [autoClose, setAutoClose] = useState(initial?.autoClose ?? false) // Tap X
+  const [loop, setLoop] = useState(initial?.loop ?? false) // Once
+  const [muted, setMuted] = useState(initial?.muted ?? false) // Sound: On
+  const [volume, setVolume] = useState<VolumeLevel>(initial?.volume ?? 'normal')
   const [picker, setPicker] = useState<'when' | 'then' | null>(null)
   const [pickerTop, setPickerTop] = useState(0)
   const [problem, setProblem] = useState<string | null>(null)
@@ -163,22 +201,30 @@ function OpenReaction({ num, rule, presetThen, cardId, videoId, roomName, roomCa
   const [seenKey, setSeenKey] = useState(ruleKey)
   if (ruleKey !== seenKey) {
     setSeenKey(ruleKey)
-    if (initial) { setWhen(initial.when); setWhenCard(initial.whenCard); setThen(initial.then); setHex(initial.hex); setSoundId(initial.soundId); setMessage(initial.message); setProblem(null) }
+    if (initial) {
+      setWhen(initial.when); setWhenCard(initial.whenCard); setThen(initial.then); setHex(initial.hex); setSoundId(initial.soundId); setMessage(initial.message); setProblem(null)
+      setFirstTime(initial.firstTime); setWait(initial.wait); setAutoClose(initial.autoClose); setLoop(initial.loop); setVolume(initial.volume); setThenCard(initial.thenCard) ; setThenVideo(initial.thenVideo) ; setMuted(initial.muted) // the option rows and THEN card follow undo too
+    }
   }
 
   const cardRef = useRef<HTMLDivElement>(null)
   const whenRef = useRef<HTMLButtonElement>(null)
   const thenRef = useRef<HTMLButtonElement>(null)
   // a saved action the THEN picker can't show (e.g. stop a sound): keep its words on the button
-  const oldThenLabel = rule && !initial?.then ? rule.actions.map(thenText).join(', then ') : null
+  const oldThenLabel = rule && !initial?.then ? rule.actions.map((action) => thenText(action, roomCards, roomVideos)).join(', then ') : null
 
-  // the cards "Which card?" may offer: never this object's own card while THEN shows it, or it would loop
-  const cardsFor = (thenAction: ThenAction | null) => roomCards.filter((card) => !(thenAction === 'showCard' && card.id === cardId))
+  // the cards WHEN's "Which card?" may offer: never the card THEN shows, or it would loop
+  const cardsFor = (thenAction: ThenAction | null) => roomCards.filter((card) => !(thenAction === 'showCard' && card.id === (thenCard ?? cardId)))
+  // the cards THEN's "Which card?" may offer: never the card whose closing starts it, for the same reason
+  const showableCards = (whenNow: string | null, closing: string | null) => roomCards.filter((card) => !(whenNow === 'panelClosed' && card.id === closing))
+  // the card show a card starts on: what's picked if still allowed, else this object's own, else the first allowed
+  const startingCard = (allowed: readonly RoomCard[]): string | null =>
+    allowed.some((card) => card.id === thenCard) ? thenCard : allowed.some((card) => card.id === cardId) ? cardId ?? null : allowed[0]?.id ?? null
 
   // turns the THEN pick and its settings into a choice, or the sentence explaining what's missing
-  const choiceFor = (action: ThenAction, sound: string, colour: string, words: string): ReactionChoice | string => {
-    if (action === 'showCard') return cardId ? { action, attachmentId: cardId } : 'Add a fact card on the Info tab first'
-    if (action === 'playVideo') return videoId ? { action, attachmentId: videoId } : 'Add a video on the Info tab first'
+  const choiceFor = (action: ThenAction, sound: string, colour: string, words: string, shown: string | null, video: string | null): ReactionChoice | string => {
+    if (action === 'showCard') return shown ? { action, attachmentId: shown } : 'Add a fact card on the Info tab first'
+    if (action === 'playVideo') return video ? { action, attachmentId: video } : 'Add a video on the Info tab first'
     if (action === 'playAudio') return sound ? { action, assetId: sound } : 'There are no sounds to play yet'
     if (action === 'changeColor') return { action, color: parseInt(colour.slice(1), 16) }
     return words.trim() ? { action: 'showText', message: words.trim() } : 'Write the message visitors will see'
@@ -189,14 +235,24 @@ function OpenReaction({ num, rule, presetThen, cardId, videoId, roomName, roomCa
     if (!nextWhen || !nextThen || !isTriggerName(nextWhen)) return // not complete yet, so it stays a draft
     const card = 'card' in over ? over.card : whenCard
     if (nextWhen === 'panelClosed' && !card) return setProblem('Pick which card closing starts it')
-    const choice = choiceFor(nextThen, over.sound ?? soundId, over.colour ?? hex, over.words ?? message)
+    const shown = 'thenCard' in over ? over.thenCard ?? null : thenCard ?? cardId ?? null // the picked card, or this object's own like before
+    const video = 'thenVideo' in over ? over.thenVideo ?? null : thenVideo ?? videoId ?? null // the picked video, or this object's own like before
+    const choice = choiceFor(nextThen, over.sound ?? soundId, over.colour ?? hex, over.words ?? message, shown, video)
     if (typeof choice === 'string') return setProblem(choice)
     setProblem(null)
     // only "closes a card" has a follow-up answer to save today
     const whenValue: ReactionWhen = nextWhen === 'panelClosed' ? { trigger: nextWhen, triggerParams: { cardId: card } } : { trigger: nextWhen }
-    if (rule) onUpdate?.(rule.id, whenValue, choice)
+    const firstTimeOnly = over.firstTime ?? firstTime // the new pick if a button called this, else what's showing
+    const delaySeconds = over.wait ?? wait
+    const fullWhen: ReactionWhen = { ...whenValue, ...(firstTimeOnly ? { firstTimeOnly } : {}), ...(delaySeconds > 0 ? { delaySeconds } : {}) } // How often + Wait first
+    const fullChoice: ReactionChoice = // the THEN's own options ride on its choice
+      choice.action === 'showCard' ? { ...choice, ...((over.autoClose ?? autoClose) ? { autoCloseMs: CARD_AUTO_CLOSE_MS } : {}) }
+        : choice.action === 'playAudio' ? { ...choice, ...((over.loop ?? loop) ? { loop: true } : {}), volume: VOLUME[over.volume ?? volume] }
+          : choice.action === 'playVideo' ? { ...choice, ...((over.loop ?? loop) ? { loop: true } : {}), ...((over.muted ?? muted) ? { muted: true } : {}) } // video's Play it + Sound
+            : choice
+    if (rule) onUpdate?.(rule.id, fullWhen, fullChoice)
     else {
-      const id = onAdd(whenValue, choice)
+      const id = onAdd(fullWhen, fullChoice)
       if (id) onSaved(id) // the draft is now a real reaction
     }
   }
@@ -233,11 +289,17 @@ function OpenReaction({ num, rule, presetThen, cardId, videoId, roomName, roomCa
   }
   const pickThen = (id: string) => {
     const action = id as ThenAction
+    const shown = action === 'showCard' ? startingCard(showableCards(when, whenCard)) : thenCard // only show a card needs a card
+    // play a video starts on the picked video if it still exists, else this object's own, else the first in the room
+    const video = action === 'playVideo'
+      ? roomVideos.some((item) => item.id === thenVideo) ? thenVideo : roomVideos.some((item) => item.id === videoId) ? videoId ?? null : roomVideos[0]?.id ?? null
+      : thenVideo
     setThen(action)
+    setThenCard(shown)
+    setThenVideo(video) // remembered so the dropdown shows it
     setPicker(null)
-    save(when, action)
+    save(when, action, { thenCard: shown, thenVideo: video })
   }
-
   // WHEN rows from the shared trigger list, greyed where they aren't usable yet
   const whenOptions: PickerOption[] = WHEN_PICKER.map((name) => ({
     id: name,
@@ -258,9 +320,9 @@ function OpenReaction({ num, rule, presetThen, cardId, videoId, roomName, roomCa
   const thenOptions: PickerOption[] = THEN_ROWS.map((row) => ({
     ...row,
     disabledReason: THEN_NOT_BUILT.has(row.id) ? 'Coming soon'
-      : row.id === 'showCard' && !cardId ? 'Add a fact card first'
-        : row.id === 'showCard' && when === 'panelClosed' && whenCard === cardId ? 'This card is the one closing'
-          : row.id === 'playVideo' && !videoId ? 'Add a video first'
+      : row.id === 'showCard' && roomCards.length === 0 ? 'Add a fact card first'
+        : row.id === 'showCard' && showableCards(when, whenCard).length === 0 ? 'This card is the one closing' // the only card here is the one closing
+          : row.id === 'playVideo' && roomVideos.length === 0 ? 'Add a video first' // any video in the room will do now
             : undefined,
   }))
 
@@ -304,7 +366,7 @@ function OpenReaction({ num, rule, presetThen, cardId, videoId, roomName, roomCa
               <Elbow tone="when" />
               <div className="react-chip filled react-extra-chip">
                 <span className="react-extra-q when">Which card?</span>
-                <FollowUpSelect tone="when" label="Card" value={whenCard ?? ''}
+                <FollowUpCycle tone="when" label="Card" value={whenCard ?? ''}
                   options={cardsFor(then).map((card) => ({ value: card.id, label: card.title }))}
                   onChange={(value) => { setWhenCard(value); save(when, then, { card: value }) }} />
               </div>
@@ -329,6 +391,16 @@ function OpenReaction({ num, rule, presetThen, cardId, videoId, roomName, roomCa
                     options={audioAssetCatalog.map((asset) => ({ value: asset.assetId, label: asset.label }))}
                     onChange={(value) => { setSoundId(value); save(when, then, { sound: value }) }} />
                 )}
+                {then === 'showCard' && (
+                  <FollowUpCycle tone="then" label="Card" value={thenCard ?? cardId ?? ''}
+                    options={showableCards(when, whenCard).map((card) => ({ value: card.id, label: card.title }))}
+                    onChange={(value) => { setThenCard(value); save(when, then, { thenCard: value }) }} />
+                )}
+                {then === 'playVideo' && (
+                  <FollowUpSelect tone="then" label="Video" value={thenVideo ?? videoId ?? ''}
+                    options={roomVideos.map((item) => ({ value: item.id, label: item.title }))}
+                    onChange={(value) => { setThenVideo(value); save(when, then, { thenVideo: value }) }} />
+                )}
                 {/* colour and message save when the field is left, so dragging or typing isn't many undo steps */}
                 {then === 'changeColor' && <input aria-label="Colour" type="color" value={hex} onChange={(event) => setHex(event.target.value)} onBlur={() => save(when, then)} />}
                 {then === 'showText' && (
@@ -342,6 +414,45 @@ function OpenReaction({ num, rule, presetThen, cardId, videoId, roomName, roomCa
 
       {!when && !then && <div className="react-sub">Pick what starts it and what happens. Then you can fine-tune it here.</div>}
       {problem && <div className="info-problem" role="alert">{problem}</div>}
+      {/* fine-tune rows, only once WHEN and THEN are both picked */}
+      {when && then && (
+        <div className="react-opts">
+          <OptionRow label="How often" value={firstTime ? 'first' : 'every'}
+            choices={[{ value: 'first', label: 'First time' }, { value: 'every', label: 'Every time' }]}
+            onPick={(value) => { const next = value === 'first'; setFirstTime(next); save(when, then, { firstTime: next }) }} />
+          {then === 'showCard' && (
+            <OptionRow label="Card closes" value={autoClose ? 'auto' : 'tap'}
+              choices={[{ value: 'tap', label: 'Tap X' }, { value: 'auto', label: 'After 5s' }]}
+              onPick={(value) => { const next = value === 'auto'; setAutoClose(next); save(when, then, { autoClose: next }) }} />
+          )}
+          {then === 'playAudio' && (
+            <>
+              <OptionRow label="Play it" value={loop ? 'repeat' : 'once'}
+                choices={[{ value: 'once', label: 'Once' }, { value: 'repeat', label: 'On repeat' }]}
+                onPick={(value) => { const next = value === 'repeat'; setLoop(next); save(when, then, { loop: next }) }} />
+              <OptionRow label="Volume" value={volume}
+                choices={[{ value: 'quiet', label: 'Quiet' }, { value: 'normal', label: 'Normal' }, { value: 'loud', label: 'Loud' }]}
+                onPick={(value) => { setVolume(value); save(when, then, { volume: value }) }} />
+              {/* nothing to save yet: Will be implemented once spatial sound exists */}
+              <OptionRow label="Who hears" value="everyone"
+                choices={[{ value: 'everyone', label: 'Everyone' }, { value: 'nearby', label: 'Only nearby', disabledReason: 'Coming soon' }]}
+                onPick={() => {}} />
+            </>
+          )}
+          {then === 'playVideo' && (
+            <>
+              <OptionRow label="Play it" value={loop ? 'repeat' : 'once'}
+                choices={[{ value: 'once', label: 'Once' }, { value: 'repeat', label: 'On repeat' }]}
+                onPick={(value) => { const next = value === 'repeat'; setLoop(next); save(when, then, { loop: next }) }} />
+              <OptionRow label="Sound" value={muted ? 'muted' : 'on'}
+                choices={[{ value: 'on', label: 'On' }, { value: 'muted', label: 'Muted' }]}
+                onPick={(value) => { const next = value === 'muted'; setMuted(next); save(when, then, { muted: next }) }} />
+            </>
+          )}
+          <StepperRow label="Wait first" value={wait} min={0} max={MAX_WAIT_SECONDS} unit="s"
+            onChange={(value) => { setWait(value); save(when, then, { wait: value }) }} />
+        </div>
+      )}
 
       <div className="react-editor-actions">
         <button className="react-delete" onClick={() => { if (rule) onRemove(rule.id); onClose() }}>
@@ -369,12 +480,13 @@ function OpenReaction({ num, rule, presetThen, cardId, videoId, roomName, roomCa
   )
 }
 
-export function ReactionsSection({ rules, cardId, videoId, roomName, roomCards = [], textAssets = [], suggest, onDismissSuggest, onAdd, onUpdate, onRemove, makeFirst, onMakeFirstHandled }: {
+export function ReactionsSection({ rules, cardId, videoId, roomName, roomCards = [], roomVideos = [], textAssets = [], suggest, onDismissSuggest, onAdd, onUpdate, onRemove, makeFirst, onMakeFirstHandled }: {
   rules: InteractionRule[]
   cardId?: string     // the object's info card attachment, if it has one
   videoId?: string    // the object's video attachment, if it has one
   roomName?: string   // the room this object is in, for "Which room?"
   roomCards?: readonly RoomCard[] // every fact card in this room, for "Which card?"
+  roomVideos?: readonly RoomCard[] // every video in this room, for "Which video?"
   textAssets?: readonly TextAssetMeta[] // so Edit can show an older reaction's message
   suggest?: boolean   // a fact card was just made: suggest what to add next
   onDismissSuggest?: () => void
@@ -411,7 +523,7 @@ export function ReactionsSection({ rules, cardId, videoId, roomName, roomCards =
     onDismissSuggest?.()
   }
 
-  const shared = { cardId, videoId, roomName, roomCards, textAssets, onAdd, onUpdate, onRemove, onClose: () => setOpenId(null) }
+  const shared = { cardId, videoId, roomName, roomCards, roomVideos, textAssets, onAdd, onUpdate, onRemove, onClose: () => setOpenId(null) }
   const ownCard = roomCards.find((card) => card.id === cardId)
   // suggest "closes a card" when some OTHER reaction on this object shows its card
   const suggestFor = (ruleId?: string) =>
@@ -447,7 +559,7 @@ export function ReactionsSection({ rules, cardId, videoId, roomName, roomCards =
 
       {rules.map((rule, index) => activeId === rule.id
         ? <OpenReaction key={`open-${rule.id}`} num={index + 1} rule={rule} suggestCard={suggestFor(rule.id)} onSaved={setOpenId} {...shared} />
-        : <RuleCard key={rule.id} rule={rule} num={index + 1} roomCards={roomCards} onEdit={() => setOpenId(rule.id)} />)}
+        : <RuleCard key={rule.id} rule={rule} num={index + 1} roomCards={roomCards} roomVideos={roomVideos} onEdit={() => setOpenId(rule.id)} />)}
 
       {activeId === DRAFT && <OpenReaction key="draft" num={rules.length + 1} presetThen={preset} suggestCard={suggestFor()} onSaved={setOpenId} openWhen={whenRequest} {...shared} />}
 
