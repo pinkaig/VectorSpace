@@ -46,7 +46,6 @@ const thenText = (action: ActionSpec, roomCards: readonly RoomCard[] = [], roomV
     const title = roomCards.find((card) => card.id === shown)?.title // name the card, like "closes a card · …" does
     return title ? `show a card · ${title}` : 'show its info card'
   }
-  if (action.kind === 'playMedia') return 'play its video'
   if (action.kind === 'playMedia') {
     const title = roomVideos.find((item) => item.id === action.params?.attachmentId)?.title // name the video, like the card does
     return title ? `play a video · ${title}` : 'play its video'
@@ -160,6 +159,7 @@ interface OpenReactionProps {
   num: number
   rule?: InteractionRule // absent while it's a draft
   presetThen?: ThenAction | null // a suggestion chip starts the draft with THEN picked
+  presetZone?: string | null // started from a zone panel: WHEN is "walks into" this zone
   cardId?: string
   videoId?: string
   roomName?: string
@@ -180,11 +180,11 @@ interface OpenReactionProps {
 type SaveOverrides = { sound?: string; colour?: string; words?: string; card?: string | null; zone?: string | null; thenCard?: string | null; thenVideo?: string | null; firstTime?: boolean; wait?: number; autoClose?: boolean; loop?: boolean; muted?: boolean; volume?: VolumeLevel }
 
 // the one reaction being edited: WHEN and THEN buttons, their follow-ups, and Delete / Try it / Done
-function OpenReaction({ num, rule, presetThen, cardId, videoId, roomName, roomZones, roomVideos, roomCards, suggestCard, textAssets, onAdd, onUpdate, onRemove, onSaved, onClose, openWhen }: OpenReactionProps) {
+function OpenReaction({ num, rule, presetThen, presetZone, cardId, videoId, roomName, roomZones, roomVideos, roomCards, suggestCard, textAssets, onAdd, onUpdate, onRemove, onSaved, onClose, openWhen }: OpenReactionProps) {
   const initial = rule ? picksFrom(rule, textAssets) : null // fills the pickers for Edit
-  const [when, setWhen] = useState<string | null>(initial?.when ?? null)
+  const [when, setWhen] = useState<string | null>(initial?.when ?? (presetZone ? 'zoneEnter' : null)) // a zone-panel request starts on walking into that zone
   const [whenCard, setWhenCard] = useState<string | null>(initial?.whenCard ?? null) // the card whose closing starts it
-  const [whenZone, setWhenZone] = useState<string | null>(initial?.whenZone ?? null) // the zone whose walking-in starts it
+  const [whenZone, setWhenZone] = useState<string | null>(initial?.whenZone ?? presetZone ?? null) // the zone whose walking-in starts it
   const [thenCard, setThenCard] = useState<string | null>(initial?.thenCard ?? null) // the card "show a card" shows
   const [thenVideo, setThenVideo] = useState<string | null>(initial?.thenVideo ?? null) // the video "play a video" plays
   const [then, setThen] = useState<ThenAction | null>(initial?.then ?? presetThen ?? null)
@@ -208,7 +208,7 @@ function OpenReaction({ num, rule, presetThen, cardId, videoId, roomName, roomZo
     setSeenKey(ruleKey)
     if (initial) {
       setWhen(initial.when); setWhenCard(initial.whenCard); setWhenZone(initial.whenZone); setThen(initial.then); setHex(initial.hex); setSoundId(initial.soundId); setMessage(initial.message); setProblem(null)
-      setFirstTime(initial.firstTime); setWait(initial.wait); setAutoClose(initial.autoClose); setLoop(initial.loop); setVolume(initial.volume); setThenCard(initial.thenCard) ; setThenVideo(initial.thenVideo) ; setMuted(initial.muted) // the option rows and THEN card follow undo too
+      setFirstTime(initial.firstTime); setWait(initial.wait); setAutoClose(initial.autoClose); setLoop(initial.loop); setVolume(initial.volume); setThenCard(initial.thenCard); setThenVideo(initial.thenVideo); setMuted(initial.muted) // the option rows and THEN card follow undo too
     }
   }
 
@@ -276,8 +276,8 @@ function OpenReaction({ num, rule, presetThen, cardId, videoId, roomName, roomZo
   useLayoutEffect(() => {
     if (!openWhen) return // 0 or absent: nobody asked
     setPickerTop(cardRef.current?.getBoundingClientRect().top ?? 120) // same spot openPicker uses
-    setPicker('when') // set, not toggled, so asking twice never closes it
-  }, [openWhen])
+    setPicker(presetZone ? 'then' : 'when') // a zone reaction already has its WHEN, so THEN opens; set, not toggled
+  }, [openWhen, presetZone])
 
   const pickWhen = (id: string) => {
     if (id === SUGGESTED_ID && suggestCard) { // the suggestion: "closes a card" with this object's card already chosen
@@ -508,7 +508,7 @@ function OpenReaction({ num, rule, presetThen, cardId, videoId, roomName, roomZo
   )
 }
 
-export function ReactionsSection({ rules, cardId, videoId, roomName, roomCards = [], roomVideos = [], roomZones = [], textAssets = [], suggest, onDismissSuggest, onAdd, onUpdate, onRemove, makeFirst, onMakeFirstHandled }: {
+export function ReactionsSection({ rules, cardId, videoId, roomName, roomCards = [], roomVideos = [], roomZones = [], textAssets = [], suggest, onDismissSuggest, onAdd, onUpdate, onRemove, makeFirst, makeFirstZone, onMakeFirstHandled }: {
   rules: InteractionRule[]
   cardId?: string     // the object's info card attachment, if it has one
   videoId?: string    // the object's video attachment, if it has one
@@ -523,10 +523,12 @@ export function ReactionsSection({ rules, cardId, videoId, roomName, roomCards =
   onUpdate?: (ruleId: string, when: ReactionWhen, choice: ReactionChoice) => void
   onRemove: (ruleId: string) => void
   makeFirst? : number // "Make my first one": a new number opens a draft with WHEN showing
+  makeFirstZone?: string // set when the zone panel asked: the new reaction starts on walking into this zone
   onMakeFirstHandled?: () => void // called once the request is used, so a remound does not repeat it
 }) {
   const [openId, setOpenId] = useState<string | null>(null) // a rule id, DRAFT, or nothing open
   const [preset, setPreset] = useState<ThenAction | null>(null)
+  const [presetZone, setPresetZone] = useState<string | null>(null) // the zone a zone-panel request starts on
   // an undo can remove the open reaction; then nothing is open, so "+ Add reaction" comes back
   const activeId = openId === DRAFT || rules.some((rule) => rule.id === openId) ? openId : null
 
@@ -534,8 +536,9 @@ export function ReactionsSection({ rules, cardId, videoId, roomName, roomCards =
   const [seenMakeFirst, setSeenMakeFirst] = useState<number | undefined>(undefined) //the last request acted on
   if (makeFirst !== undefined && makeFirst !== seenMakeFirst) {
     setSeenMakeFirst(makeFirst);
-    if (activeId !== DRAFT) { setPreset(null); setOpenId(DRAFT) } //reuse an open draft, else start one
-    setWhenRequest((count) => count + 1) // open its WHEN picker either way
+    setPresetZone(makeFirstZone ?? null) // from the zone panel: start on walking into that zone
+    if (activeId !== DRAFT || makeFirstZone) { setPreset(null); setOpenId(DRAFT) } // reuse an open draft, else start one; a zone request always starts fresh
+    setWhenRequest((count) => count + 1) // open its WHEN picker (or THEN, for a zone request)
   }
   // parent updates wait until after rendered; Reat warns if they happen during it
   useEffect(() => {
@@ -547,6 +550,7 @@ export function ReactionsSection({ rules, cardId, videoId, roomName, roomCards =
   // opening another reaction drops a half-made draft, since its state lives only in the open card
   const startNew = (presetThen?: ThenAction) => {
     setPreset(presetThen ?? null)
+    setPresetZone(null) // a draft started by hand has no zone
     setWhenRequest(0) // a draft started by hand opens with its pickers closed
     setOpenId(DRAFT)
     onDismissSuggest?.()
@@ -590,7 +594,7 @@ export function ReactionsSection({ rules, cardId, videoId, roomName, roomCards =
         ? <OpenReaction key={`open-${rule.id}`} num={index + 1} rule={rule} suggestCard={suggestFor(rule.id)} onSaved={setOpenId} {...shared} />
         : <RuleCard key={rule.id} rule={rule} num={index + 1} roomCards={roomCards} roomVideos={roomVideos} roomZones={roomZones} onEdit={() => setOpenId(rule.id)} />)}
 
-      {activeId === DRAFT && <OpenReaction key="draft" num={rules.length + 1} presetThen={preset} suggestCard={suggestFor()} onSaved={setOpenId} openWhen={whenRequest} {...shared} />}
+      {activeId === DRAFT && <OpenReaction key={`draft-${presetZone ?? ''}`} num={rules.length + 1} presetThen={preset} presetZone={presetZone} suggestCard={suggestFor()} onSaved={setOpenId} openWhen={whenRequest} {...shared} />}
 
       {/* only offered when nothing is open, as in the prototype */}
       {activeId === null && <button className="react-add" onClick={() => startNew()}>+ Add reaction</button>}
