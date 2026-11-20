@@ -187,4 +187,11 @@ describe('reaction options', () => {
     expect(rule).toMatchObject({ triggers: ['zoneEnter'], zoneId: 'z1' })
     expect(rule && whenFromRule(rule)).toMatchObject({ trigger: 'zoneEnter', zoneId: 'z1' })
   })
+
+  it('saves and reads back a "While there" sound', () => {
+    const { project, sceneId, objectId } = setup()
+    const next = addEditorRule(project, sceneId, objectId, { trigger: 'zoneEnter', zoneId: 'z1' }, { action: 'playAudio', assetId: 'roar', loop: true, whileThere: true }).project
+    expect(next.rules?.[0].actions[0].params).toMatchObject({ loop: true, whileThere: true })
+    expect(choiceFromAction(next.rules?.[0].actions[0], project)).toMatchObject({ action: 'playAudio', loop: true, whileThere: true })
+  })
 })

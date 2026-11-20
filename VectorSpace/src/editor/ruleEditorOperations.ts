@@ -20,7 +20,7 @@ import { changeColorAction } from '../viewport/actions/changeColorActionBuilder'
 // what the author picked in the "then" picker, together with the setting that action needs
 export type ReactionChoice =
   | { action: 'changeColor'; color: number }
-  | { action: 'playAudio'; assetId: string; loop?: boolean; volume?: number } // loop = "Play it: On repeat"; volume = Quiet/Normal/Loud
+  | { action: 'playAudio'; assetId: string; loop?: boolean; volume?: number; whileThere?: boolean } // loop = "Play it: On repeat"; volume = Quiet/Normal/Loud; whileThere = "Play it: While there" (zone reactions)
   | { action: 'showText'; message: string }
   // an info card or a video is an attachment on the object; the rule points at it by id,
   // so editing the card later changes what the rule shows (Weian Ching)
@@ -54,11 +54,13 @@ const buildAction = (objectId: string, choice: ReactionChoice, textAssetId: stri
   if (choice.action === 'playVideo') return { kind: 'playMedia', params: { attachmentId: choice.attachmentId, ...(choice.loop ? { loop: true } : {}), ...(choice.muted ? { muted: true } : {}) } } // playMedia reads both now; defaults left out
   // play the sound on the channel its catalog entry suggests, the same way the audio demo's rules do
   const asset = audioAssetCatalog.find((item) => item.assetId === choice.assetId)
-  return playAudioAction(choice.assetId, {
+  const action = playAudioAction(choice.assetId, {
     ...(asset ? { channel: asset.defaultChannel } : {}),
     ...(choice.loop ? { loop: true } : {}), // only written when On repeat, so Once rules keep their old shape
     ...(choice.volume !== undefined ? { volume: choice.volume } : {}), // the audio executor already reads volume
   })
+
+  return choice.whileThere ? { ...action, params: { ...action.params, whileThere: true } } : action // the audio builder drops options it doesn't know, so whileThere is added after
 }
 
 // builds the rule itself, shared by add and update so both write exactly the same shape
@@ -172,6 +174,7 @@ export const choiceFromAction = (action: ActionSpec | undefined, project: Pick<P
       assetId: params.assetId,
       ...(params.loop === true ? { loop: true } : {}), // so Edit shows On repeat again
       ...(typeof params.volume === 'number' ? { volume: params.volume } : {}), // so Edit shows the saved volume
+      ...(params.whileThere === true ? { whileThere: true } : {}), // so Edit shows While there again
     }
   }
   if (action?.kind === 'changeColor' && typeof params.color === 'number') return { action: 'changeColor', color: params.color }

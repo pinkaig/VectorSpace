@@ -122,7 +122,8 @@ const picksFrom = (rule: InteractionRule, textAssets: readonly TextAssetMeta[]) 
     firstTime: rule.firstTimeOnly === true, // older reactions have no field, so they show Every time (what they do)
     wait: rule.delaySeconds ?? 0,
     autoClose: choice?.action === 'showCard' && choice.autoCloseMs !== undefined,
-    loop: (choice?.action === 'playAudio' || choice?.action === 'playVideo') && choice.loop === true, // "Play it" means the same for sounds and videos
+    loop: (choice?.action === 'playAudio' || choice?.action === 'playVideo') && choice.loop === true && !(choice.action === 'playAudio' && choice.whileThere === true), // "Play it" means the same for sounds and videos; While there loops too, but isn't On repeat
+    whileThere: choice?.action === 'playAudio' && choice.whileThere === true, // "Play it: While there"
     muted: choice?.action === 'playVideo' && choice.muted === true,
     volume: choice?.action === 'playAudio' ? volumeLevel(choice.volume) : 'normal' as VolumeLevel, // switching to a sound later starts on Normal
   }
@@ -177,7 +178,7 @@ interface OpenReactionProps {
 }
 
 // settings a single pick can change; anything left out keeps its current value
-type SaveOverrides = { sound?: string; colour?: string; words?: string; card?: string | null; zone?: string | null; thenCard?: string | null; thenVideo?: string | null; firstTime?: boolean; wait?: number; autoClose?: boolean; loop?: boolean; muted?: boolean; volume?: VolumeLevel }
+type SaveOverrides = { sound?: string; colour?: string; words?: string; card?: string | null; zone?: string | null; thenCard?: string | null; thenVideo?: string | null; firstTime?: boolean; wait?: number; autoClose?: boolean; loop?: boolean; whileThere?: boolean; muted?: boolean; volume?: VolumeLevel }
 
 // the one reaction being edited: WHEN and THEN buttons, their follow-ups, and Delete / Try it / Done
 function OpenReaction({ num, rule, presetThen, presetZone, cardId, videoId, roomName, roomZones, roomVideos, roomCards, suggestCard, textAssets, onAdd, onUpdate, onRemove, onSaved, onClose, openWhen }: OpenReactionProps) {
@@ -195,6 +196,7 @@ function OpenReaction({ num, rule, presetThen, presetZone, cardId, videoId, room
   const [wait, setWait] = useState(initial?.wait ?? 0)
   const [autoClose, setAutoClose] = useState(initial?.autoClose ?? false) // Tap X
   const [loop, setLoop] = useState(initial?.loop ?? false) // Once
+  const [whileThere, setWhileThere] = useState(initial?.whileThere ?? false) // Play it: While there (zone reactions)
   const [muted, setMuted] = useState(initial?.muted ?? false) // Sound: On
   const [volume, setVolume] = useState<VolumeLevel>(initial?.volume ?? 'normal')
   const [picker, setPicker] = useState<'when' | 'then' | null>(null)
@@ -208,7 +210,7 @@ function OpenReaction({ num, rule, presetThen, presetZone, cardId, videoId, room
     setSeenKey(ruleKey)
     if (initial) {
       setWhen(initial.when); setWhenCard(initial.whenCard); setWhenZone(initial.whenZone); setThen(initial.then); setHex(initial.hex); setSoundId(initial.soundId); setMessage(initial.message); setProblem(null)
-      setFirstTime(initial.firstTime); setWait(initial.wait); setAutoClose(initial.autoClose); setLoop(initial.loop); setVolume(initial.volume); setThenCard(initial.thenCard); setThenVideo(initial.thenVideo); setMuted(initial.muted) // the option rows and THEN card follow undo too
+      setFirstTime(initial.firstTime); setWait(initial.wait); setAutoClose(initial.autoClose); setLoop(initial.loop); setWhileThere(initial.whileThere); setVolume(initial.volume); setThenCard(initial.thenCard); setThenVideo(initial.thenVideo); setMuted(initial.muted) // the option rows and THEN card follow undo too
     }
   }
 
@@ -254,9 +256,10 @@ function OpenReaction({ num, rule, presetThen, presetZone, cardId, videoId, room
     const firstTimeOnly = over.firstTime ?? firstTime // the new pick if a button called this, else what's showing
     const delaySeconds = over.wait ?? wait
     const fullWhen: ReactionWhen = { ...whenValue, ...(firstTimeOnly ? { firstTimeOnly } : {}), ...(delaySeconds > 0 ? { delaySeconds } : {}) } // How often + Wait first
+    const there = nextWhen === 'zoneEnter' && (over.whileThere ?? whileThere) // "While there" only means something for zone reactions
     const fullChoice: ReactionChoice = // the THEN's own options ride on its choice
       choice.action === 'showCard' ? { ...choice, ...((over.autoClose ?? autoClose) ? { autoCloseMs: CARD_AUTO_CLOSE_MS } : {}) }
-        : choice.action === 'playAudio' ? { ...choice, ...((over.loop ?? loop) ? { loop: true } : {}), volume: VOLUME[over.volume ?? volume] }
+        : choice.action === 'playAudio' ? { ...choice, ...((over.loop ?? loop) || there ? { loop: true } : {}), ...(there ? { whileThere: true } : {}), volume: VOLUME[over.volume ?? volume] } // While there keeps looping until they walk out
           : choice.action === 'playVideo' ? { ...choice, ...((over.loop ?? loop) ? { loop: true } : {}), ...((over.muted ?? muted) ? { muted: true } : {}) } // video's Play it + Sound
             : choice
     if (rule) onUpdate?.(rule.id, fullWhen, fullChoice)
@@ -455,9 +458,9 @@ function OpenReaction({ num, rule, presetThen, presetZone, cardId, videoId, room
           )}
           {then === 'playAudio' && (
             <>
-              <OptionRow label="Play it" value={loop ? 'repeat' : 'once'}
-                choices={[{ value: 'once', label: 'Once' }, { value: 'repeat', label: 'On repeat' }]}
-                onPick={(value) => { const next = value === 'repeat'; setLoop(next); save(when, then, { loop: next }) }} />
+              <OptionRow label="Play it" value={when === 'zoneEnter' && whileThere ? 'there' : loop ? 'repeat' : 'once'}
+                choices={[{ value: 'once', label: 'Once' }, { value: 'repeat', label: 'On repeat' }, ...(when === 'zoneEnter' ? [{ value: 'there', label: 'While there' }] : [])]} // While there only for zone reactions
+                onPick={(value) => { const nextLoop = value === 'repeat'; const nextThere = value === 'there'; setLoop(nextLoop); setWhileThere(nextThere); save(when, then, { loop: nextLoop, whileThere: nextThere }) }} />
               <OptionRow label="Volume" value={volume}
                 choices={[{ value: 'quiet', label: 'Quiet' }, { value: 'normal', label: 'Normal' }, { value: 'loud', label: 'Loud' }]}
                 onPick={(value) => { setVolume(value); save(when, then, { volume: value }) }} />
