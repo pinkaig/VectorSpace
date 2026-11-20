@@ -24,8 +24,8 @@
  * Larger system guide: https://github.com/gsherman01/Project5_Team17_DoReMi-yaki/wiki/Project-Serialization
  * Links point at the project wiki; migration is still in progress.
  */
-import { Attachment, CardField, CardMedia, CardTask, ProjectData, TextPresentation, TextStyle, cloneProject, defaultAudioSettings, defaultCameraPose, defaultEnvironmentId, defaultProject } from './model'
-  import { createLogger } from '@vectorspace/debugging'
+import { Attachment, CardField, CardMedia, CardTask, ProjectData, TextPresentation, TextStyle, cloneProject, defaultAudioSettings, defaultCameraPose, defaultEnvironmentId, defaultProject, isZoneSize } from './model'
+import { createLogger } from '@vectorspace/debugging'
 
 const STORAGE_KEY = 'vectorspace-project-v1'
 const BACKUP_STORAGE_KEY = 'vectorspace-project-v1-backup'
@@ -168,6 +168,14 @@ const validateSceneHierarchy = (scene: ProjectData['scenes'][number]): void => {
   }
 }
 
+// wrapped things must be real, listed once, and in the zone's own room
+const validZoneObjectIds = (value: unknown, locked: unknown, roomIds: ReadonlySet<string>): boolean => {
+  if (!Array.isArray(value)) return false // must be a list
+  if (value.length === 0) return locked === true // only a teacher's locked zone may wrap nothing
+  if (new Set(value).size !== value.length) return false // no thing listed twice
+  return value.every((id) => typeof id === 'string' && roomIds.has(id)) // every id is a thing in this room
+}
+
 /**
  * Zones are spatial, so they belong to a scene. Validated for id uniqueness
  * within the scene and for a shape the zone tracker can actually test against —
@@ -188,6 +196,9 @@ const validateSceneZones = (scene: ProjectData['scenes'][number], zoneIds: Set<s
     } else {
       throw new Error('Project contains a zone with an unknown shape')
     }
+    if (zone.objectIds !== undefined && !validZoneObjectIds(zone.objectIds, zone.locked, new Set(scene.objects.map((object) => object.id)))) throw new Error('Project contains a zone wrapping things that are not in its room')
+    if (zone.size !== undefined && !isZoneSize(zone.size)) throw new Error('Project contains a zone with an unknown size') // only our four sizes
+    if (zone.locked !== undefined && typeof zone.locked !== 'boolean') throw new Error('Project contains a zone with an invalid lock') // must be true or false
     if (zone.marker !== undefined && zone.marker !== 'hotspot') throw new Error('Project contains a zone with an unknown marker')
     if (zoneIds.has(zone.id)) throw new Error('Project contains duplicate zone IDs')
     zoneIds.add(zone.id)
