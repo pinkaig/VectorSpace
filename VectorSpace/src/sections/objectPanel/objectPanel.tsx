@@ -75,6 +75,7 @@ export type ObjectPanelProps = {
   roomName?: string // the object's room, for "Which room?"
   roomCards?: readonly RoomCard[] // every fact card in the room, for "Which Card?" dropdown
   roomVideos?: readonly RoomCard[] // every video in the room, for "Which video?"
+  roomZones?: readonly RoomCard[] // every zone in the room, for "Which zone?"
   textAssets?: readonly TextAssetMeta[] // so Edit can show an older reaction's message
   // Info tab. All optional, so a caller that has not connected them yet still works.
   // onSaveCard and onSaveVideo return an error to show, or null when saved.
@@ -203,6 +204,7 @@ export function ObjectPanel(props: ObjectPanelProps) {
           roomName={props.roomName}
           roomCards={props.roomCards}
           roomVideos={props.roomVideos}
+          roomZones={props.roomZones}
           textAssets={props.textAssets}
         />
       )}

@@ -1155,6 +1155,8 @@ export default function EditorPage({ start, preview = false }: { start?: Project
 
             roomVideos={scene.objects.flatMap((object) => (object.attachments ?? []).flatMap((item) =>
               item.kind === 'video' ? [{ id: item.id, title: mediaChoices.find((media) => media.assetId === item.assetId)?.label ?? object.name }] : []))} // every video in this room, for "Which video?"
+
+            roomZones={(scene.zones ?? []).map((zone) => ({ id: zone.id, title: zone.name }))} // every zone in this room, for "Which zone?"
             
             textAssets={project.textAssets}
             infoCard={cardInputFor(project, panelObject)}
