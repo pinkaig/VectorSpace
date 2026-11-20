@@ -179,4 +179,12 @@ describe('reaction options', () => {
     expect(next.rules?.[0].actions).toEqual([{ kind: 'playMedia', params: { attachmentId: 'v1', loop: true, muted: true } }])
     expect(choiceFromAction(next.rules?.[0].actions[0], project)).toEqual({ action: 'playVideo', attachmentId: 'v1', loop: true, muted: true })
   })
+
+  it('saves and reads back which zone a "walks into a zone" reaction listens to', () => {
+    const { project, sceneId, objectId } = setup()
+    const next = addEditorRule(project, sceneId, objectId, { trigger: 'zoneEnter', zoneId: 'z1' }, { action: 'showCard', attachmentId: 'c1' }).project
+    const rule = next.rules?.[0]
+    expect(rule).toMatchObject({ triggers: ['zoneEnter'], zoneId: 'z1' })
+    expect(rule && whenFromRule(rule)).toMatchObject({ trigger: 'zoneEnter', zoneId: 'z1' })
+  })
 })

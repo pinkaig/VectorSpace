@@ -36,6 +36,7 @@ export interface ReactionWhen {
   triggerParams?: Record<string, unknown> // e.g. { cardId } for "someone closes a card"
   firstTimeOnly?: boolean // "How often": true = First time, absent/false = Every time
   delaySeconds?: number // "Wait first", in seconds; absent or 0 = straight away
+  zoneId?: string // "Which zone?" for "Someone who walks into a zone"; saved as the rule's own zoneId, which the dispatcher already matches
 }
 
 // every text asset the editor creates starts with this, so clean-up can tell them from hand-authored ones
@@ -68,6 +69,7 @@ const buildRule = (id: string, objectId: string, when: ReactionWhen, choice: Rea
   ...(when.triggerParams ? { triggerParams: when.triggerParams } : {}), // left out when there's no follow-up, so old saves look the same
   ...(when.firstTimeOnly ? { firstTimeOnly: true } : {}), // left out for Every time, the old behaviour
   ...(when.delaySeconds ? { delaySeconds: when.delaySeconds } : {}), // left out for 0s
+  ...(when.zoneId ? { zoneId: when.zoneId } : {}), // only zone reactions have one, so other rules keep their old shape
   actions: [buildAction(objectId, choice, textAssetId)],
 })
 
@@ -143,11 +145,12 @@ export const removeEditorRule = (project: ProjectData, ruleId: string): RuleOper
 }
 
 // reads a saved rule's WHEN, How often and Wait first back into the picker's terms, so Edit opens with them filled in
-export const whenFromRule = (rule: InteractionRule): { trigger: string; triggerParams?: Record<string, unknown>; firstTimeOnly?: boolean; delaySeconds?: number } => ({
+export const whenFromRule = (rule: InteractionRule): { trigger: string; triggerParams?: Record<string, unknown>; firstTimeOnly?: boolean; delaySeconds?: number; zoneId?: string } => ({
   trigger: rule.triggers[0] ?? '', // a string, because old or hand-made saves may hold a name the picker doesn't know
   ...(rule.triggerParams ? { triggerParams: rule.triggerParams } : {}),
   ...(rule.firstTimeOnly ? { firstTimeOnly: true } : {}), // so Edit shows First time again
   ...(rule.delaySeconds ? { delaySeconds: rule.delaySeconds } : {}), // so Edit shows the saved wait
+  ...(rule.zoneId ? { zoneId: rule.zoneId } : {}), // so Edit shows the saved zone
 })
 
 // reads a saved action back into the THEN picker's terms; null for an action the picker can't show
