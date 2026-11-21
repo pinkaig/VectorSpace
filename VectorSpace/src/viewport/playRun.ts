@@ -120,9 +120,15 @@ export const createPlayRun = (deps: PlayRunDeps): PlayRun => {
       if (delay > 0) {
         // the sequencer is stopped on stop, restart and room change, so a pending wait never fires in the wrong place
         sequencer.start(function* () {
-          yield waitSeconds(delay)
-          if (rule.zoneId && rule.actions.some(isWhileThere) && !deps.occupiedZoneIds.has(rule.zoneId)) return // walked out during the wait, so don't start it
-          runActions(rule.actions)
+          let ran = false
+          try {
+            yield waitSeconds(delay)
+            if (rule.zoneId && rule.actions.some(isWhileThere) && !deps.occupiedZoneIds.has(rule.zoneId)) return // walked out during the wait, so don't start it
+            runActions(rule.actions)
+            ran = true
+          } finally {
+            if (!ran && rule.firstTimeOnly) firedRuleIds.delete(rule.id) // cancelled before it ran (left the room), so First time can still happen
+          }
         })
       } else runActions(rule.actions)
     }
