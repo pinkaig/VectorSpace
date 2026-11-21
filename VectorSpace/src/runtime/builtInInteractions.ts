@@ -20,17 +20,17 @@
  */
 import type { ActionRegistry } from '../../packages/interaction/src/index'
 import type { TextSystem } from '../../packages/text/src/index'
-import type { SceneObject, TextAttachment, VideoAttachment } from '../project/model'
+import type { CardMedia, SceneObject, TextAttachment, VideoAttachment } from '../project/model'
 
 const isCard = (item: NonNullable<SceneObject['attachments']>[number]): item is TextAttachment =>
   item.kind === 'text' && item.presentation.mode === 'card'
 
 /** A video shown on its own: a card with the thing's name and only the video in it. */
-export const videoPopup = (object: Pick<SceneObject, 'name'>, video: VideoAttachment): TextAttachment => ({
+export const videoPopup = (object: Pick<SceneObject, 'name'>, video: VideoAttachment, play?: CardMedia['play']): TextAttachment => ({
   id: `video:${video.id}`,
   kind: 'text',
   assetId: '',
-  presentation: { mode: 'card', title: object.name, media: { kind: 'video', assetId: video.assetId } },
+  presentation: { mode: 'card', title: object.name, media: { kind: 'video', assetId: video.assetId, ...(play ? { play } : {}) } }, // a reaction's video starts playing; a plain click still waits for the visitor
 })
 
 /** The panel a click on this thing opens: its info card, else its video, else nothing. */
@@ -61,7 +61,8 @@ export const registerMediaActions = (
       console.warn('[media] playMedia needs attachmentId naming a video attachment', action)
       return ctx.state
     }
-    const handle = text.open(videoPopup(found.object, found.video))
+    text.close({ attachmentId: `video:${found.video.id}` }) // the built-in click may have opened this video already, without the reaction's loop/sound
+    const handle = text.open(videoPopup(found.object, found.video, { loop: action.params?.loop === true, muted: action.params?.muted === true })) // "Play it" and "Sound" from the reaction
     ctx.effects.add(() => handle.close())
     return ctx.state
   })

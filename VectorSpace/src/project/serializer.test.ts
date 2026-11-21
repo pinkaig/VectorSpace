@@ -244,6 +244,21 @@ describe('deserializeProject rules and zones', () => {
       deserializeProject(projectJson({ rules: [{ id: 'r1', objectId: 'cube-1', triggers: ['panelClosed'], triggerParams: { cardId: 'deleted-card' }, actions: [] }] })),
     ).not.toThrow()
   })
+
+  it('keeps How often and Wait first through save and load', () => {
+    const original = deserializeProject(projectJson({ rules: [{ id: 'r1', objectId: 'cube-1', triggers: ['click'], firstTimeOnly: true, delaySeconds: 3, actions: [] }] }))
+    const restored = deserializeProject(serializeProject(original))
+    expect(restored.rules?.[0]).toMatchObject({ firstTimeOnly: true, delaySeconds: 3 })
+  })
+
+  // a broken or hand-edited file must not sneak in a value the editor could never make
+  it('rejects a bad How often or Wait first', () => {
+    for (const bad of [{ firstTimeOnly: 'yes' }, { delaySeconds: -1 }, { delaySeconds: 31 }, { delaySeconds: 'soon' }]) {
+      expect(() =>
+        deserializeProject(projectJson({ rules: [{ id: 'r1', triggers: ['click'], actions: [], ...bad }] })),
+      ).toThrow(/invalid/)
+    }
+  })
 })
 
 describe('deserializeProject attachments and text assets', () => {

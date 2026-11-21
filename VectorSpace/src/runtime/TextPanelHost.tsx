@@ -106,7 +106,7 @@ function PanelDialog({ panel, nodes, modal, onClose }: {
         {panel.title && <h2 id={headingId}>{panel.title}</h2>}
         <button type="button" className="text-panel-close" onClick={onClose} aria-label="Close">×</button>
       </header>
-      {isCard && panel.media && <MediaView media={panel.media} />}
+      {isCard && panel.media && <MediaView media={panel.media} autoplay={!!panel.media.play} />}
       <div className="text-panel-body">
         {panel.state === 'error' ? <p className="text-panel-error">Content unavailable</p> : nodes?.map(renderBlock)}
       </div>
