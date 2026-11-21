@@ -42,7 +42,7 @@ import { registerLocalAsset, resolveLocalAssetUrl } from '../content/assetResolu
 // The catalogue's tabs, left to right. Each asset lists the tabs it shows under
 // (AssetDefinition.categories), so one asset can be in more than one.
 // To add a tab: add its id to CatalogueCategoryId and a row to catalogueCategories.
-export type CatalogueCategoryId = 'exhibits' | 'signs' | 'misc' | 'zones'
+export type CatalogueCategoryId = 'exhibits' | 'signs' | 'misc' // zones have their own Zone button, not a tab
 
 export interface CatalogueCategory {
   id: CatalogueCategoryId
@@ -55,7 +55,6 @@ export const catalogueCategories: CatalogueCategory[] = [
   { id: 'exhibits', label: 'Exhibits', singular: 'Exhibit' },
   { id: 'signs', label: 'Signs', singular: 'Sign' },
   { id: 'misc', label: 'Misc', singular: 'Misc' },
-  { id: 'zones', label: 'Zones and markers', singular: 'Zone or marker', tone: 'zone' },
 ]
 
 export interface AssetDefinition {

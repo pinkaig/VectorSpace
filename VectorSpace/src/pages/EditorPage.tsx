@@ -16,9 +16,12 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type DragEvent as ReactDragEvent } from 'react'
 import { Link } from 'react-router'
-import { AlertTriangle, Box, Check, ChevronDown, ChevronLeft, ChevronRight, Circle, CircleDashed, Clock, Cylinder, MoreHorizontal, Pencil, Music, Palette, Plus, Play, Redo2, Search, Settings, Undo2, X, type LucideIcon } from 'lucide-react'
-import { ProjectData, SceneObject, environmentLibrary, type AssetKind, type EnvironmentDefinition, type RoomCell , type RoomSurfaces } from '../project/model'
+import { AlertTriangle, Box, Check, ChevronDown, ChevronLeft, ChevronRight, Circle, Clock, Cylinder, Lock, MoreHorizontal, Pencil, Music, Palette, Plus, Play, Redo2, Search, Settings, Undo2, X, type LucideIcon } from 'lucide-react'
+import { ProjectData, SceneObject, environmentLibrary, type AssetKind, type EnvironmentDefinition, type RoomCell , type RoomSurfaces, zoneSizeInfo, zoneSizeSteps, type ZoneDefinition, type ZoneSize } from '../project/model'
 import { downloadProject, loadProjectWithSource, type ProjectLoadResult, type ProjectSharing } from '../project/serializer'
+import { isTypingTarget } from '../viewport/viewportTypes' // Esc in a text box should not drop the selection
+import { findZoneWrapping, removeZone, renameZone, resizeZone, wrapZone } from '@vectorspace/authoring-engine' // zones: wrap, rename, resize, delete
+import { footprintOf, keepZonesOverThings } from '../editor/zoneFootprint' // where a zone goes, and keeping it there
 import { nextStepThing } from '../editor/stepTargets'
 import { assetCatalog, assetsInCategory, catalogueCategories, countAssetUses, filterAssets, type CatalogueCategoryId } from '../content/assets'
 import { DEFAULT_ROOM_SURFACES, ROOM_STYLE_OPTIONS, type RoomStyle } from '../content/roomSurfaces'
@@ -45,6 +48,8 @@ import { fetchTutorialSeen, saveTutorialSeen } from '../api/tutorial'
 import { ReactionsTip } from '../sections/tutorial/ReactionsTip'
 import { SpotlightTour, tourStops } from '../sections/tutorial/SpotlightTour'
 import { ZonesTip, markZonesTipSeen, zonesTipSeen } from '../sections/tutorial/ZonesTip'
+import { ZoneDomeIcon } from '../sections/zonePanel/ZoneDomeIcon' // the dome on the Zone button
+import { ZonePanel } from '../sections/zonePanel/ZonePanel' // the selected zone's panel
 import { useUserAssets } from '../editor/hooks/useUserAssets'
 import { usePackAssets } from '../editor/hooks/usePackAssets'
 import { AssetGate } from '../content/AssetGate'
@@ -131,16 +136,61 @@ export default function EditorPage({ start, preview = false }: { start?: Project
   // to ProjectData. See runCommand.
   const [syncToken, setSyncToken] = useState(0)
   const bumpSync = useCallback(() => setSyncToken((value) => value + 1), [])
-  const { project, timelineRef, commit, runCommand, resetTimeline, undo, redo } = useEditorHistory(initialProject, bumpSync)
+  const viewportRef = useRef<ViewportHandle>(null) // moved up: the zone fix-up below measures things through it
+  // every edit keeps wrapping zones over their things, in the same undo step
+  const { project, timelineRef, commit, runCommand, resetTimeline, undo, redo } = useEditorHistory(initialProject, bumpSync, (next) => keepZonesOverThings(next, (id) => viewportRef.current?.localBoundsOf(id) ?? null))
   const { getToken, role } = useSession()
   const [selectedId, setSelectedId] = useState<string | null>(null)
+  // every thing picked for wrapping in a zone (Shift-click or tick boxes); selectedId is the one the panel shows
+  const [pickedIds, setPickedIds] = useState<string[]>([])
+  // the zone picked in Things in this room; never at the same time as a thing
+  const [selectedZoneId, setSelectedZoneId] = useState<string | null>(null)
   // the step being worked on, shared by the top bar and the object panel's tabs (see EditStep)
   const [step, setStep] = useState<EditStep>(1)
   // a short line telling the student where a step took them ("Add info to Pedestal")
   const [stepNotice, setStepNotice] = useState<string | null>(null)
   // a short "saved" pop-up in the corner after the student saves a fact card, a video or a link
   const [toast, setToast] = useState<{ text: string; key: number } | null>(null)
+
+  // a plain click: just this thing, or nothing
+  const selectOnly = (id: string | null) => {
+    setPickedIds(id ? [id] : [])
+    setSelectedZoneId(null)
+    setSelectedId(id)
+  }
+  // Shift-click or a tick box: add a thing to the picks, or take it out again; the panel shows the last one added
+  const togglePick = (id: string) => {
+    if (pickedIds.includes(id)) {
+      const rest = pickedIds.filter((item) => item !== id)
+      setPickedIds(rest)
+      if (selectedId === id) setSelectedId(rest[rest.length - 1] ?? null) // the panel moves to another pick
+      return
+    }
+    setPickedIds([...pickedIds, id])
+    setSelectedZoneId(null)
+    setSelectedId(id)
+  }
+  // a zone row: the zone is selected instead of any things
+  const selectZone = (id: string) => {
+    selectOnly(null)
+    setSelectedZoneId(id)
+  }
+  // a thing selected some other way (a step, a card task, a new thing) starts a fresh pick and drops a selected zone
+  useEffect(() => {
+    setPickedIds((ids) => (selectedId === null ? [] : ids.includes(selectedId) ? ids : [selectedId]))
+    if (selectedId !== null) setSelectedZoneId(null)
+  }, [selectedId])
+
   const showToast = (text: string) => setToast({ text, key: Date.now() })
+
+  // where the "pick something first" bubble floats (just above the Zone button), or null when hidden
+  const [zoneHintAt, setZoneHintAt] = useState<{ x: number; y: number } | null>(null)
+  useEffect(() => {
+    if (!zoneHintAt) return
+    const timer = window.setTimeout(() => setZoneHintAt(null), 3500) // fades on its own, like the toast
+    return () => window.clearTimeout(timer)
+  }, [zoneHintAt])
+
   // the object panel's Snap switch: the viewport's drags land on the floor grid, in 15° turns
   // and 0.25 size steps while it is on (viewport/editing/snapping.ts)
   const [snapOn, setSnapOn] = useState(false)
@@ -178,7 +228,6 @@ export default function EditorPage({ start, preview = false }: { start?: Project
   const fileInputRef = useRef<HTMLInputElement>(null)
   const modelFileInputRef = useRef<HTMLInputElement>(null)
   const audioFileInputRef = useRef<HTMLInputElement>(null)
-  const viewportRef = useRef<ViewportHandle>(null)
   const [walls, setWalls] = useState<WallCut>('full')
   // the bottom-left "Things in this room" list starts folded so it does not cover the room
   const [thingsOpen, setThingsOpen] = useState(false)
@@ -246,6 +295,15 @@ export default function EditorPage({ start, preview = false }: { start?: Project
   // the teacher's suggested spots, and a lock over each locked thing, for anyone editing
   // the selected thing is locked for this person: no arrows on it and no move/remove buttons
   const selectedLocked = studentView && !!selected?.locked
+  const selectedZone = (scene.zones ?? []).find((zone) => zone.id === selectedZoneId) ?? null
+  // the panel slides shut still showing what it last showed, so remember whether that was a thing or a zone
+  const lastZoneRef = useRef<ZoneDefinition | null>(null)
+  const lastPanelRef = useRef<'object' | 'zone'>('object')
+  if (selectedZone) { lastZoneRef.current = selectedZone; lastPanelRef.current = 'zone' }
+  if (selected) lastPanelRef.current = 'object'
+  const panelZone = lastPanelRef.current === 'zone' ? selectedZone ?? lastZoneRef.current : null
+  // a teacher's zone, seen by a student: nothing in it can be changed
+  const zoneLocked = studentView && !!panelZone?.locked
   // a teacher's suggested spot the student clicked: the next thing from the catalogue goes there
   const [pickedSpotId, setPickedSpotId] = useState<string | null>(null)
   const spots = scene.spots ?? []
@@ -312,6 +370,19 @@ export default function EditorPage({ start, preview = false }: { start?: Project
   // Play keeps the top bar (Play turns into Stop) and swaps the building stage for the visitor's view.
   const playing = viewMode === 'runtime'
 
+  // Esc lets go of everything picked, things and a zone, as the footer under the room says
+  useEffect(() => {
+    if (playing) return // in Play, Esc belongs to RuntimeView (it leaves Play); setting state here would swap its listener mid-press
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape' || isTypingTarget(event.target)) return // Esc in a text box only leaves the box
+      setPickedIds([])
+      setSelectedZoneId(null)
+      setSelectedId(null)
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [playing]) // listen only while editing
+
   // Publish opens "Share your project" (SharePopup). A student's send goes to their teacher
   // (POST /projects/:id/submit, with who can visit) and goes live once the teacher approves it on
   // Review; anyone else's project is published straight away (PATCH /projects/:id). Either saves
@@ -365,9 +436,18 @@ export default function EditorPage({ start, preview = false }: { start?: Project
   // the "Show me around" spotlight tour: from the last kick-off tip only (SpotlightTour.tsx)
   const [tourOpen, setTourOpen] = useState(false)
   const closeTour = useCallback(() => setTourOpen(false), [])
-  // the Zones tip: the first time the Zones chip is picked, and from "?" -> Zones (ZonesTip.tsx)
+  // the Zones tip: the first time Zone is pressed with nothing picked, and from "?" -> Zones (ZonesTip.tsx)
   const [zonesTipOpen, setZonesTipOpen] = useState(false)
   const closeZonesTip = useCallback(() => setZonesTipOpen(false), [])
+  // a press anywhere outside the Zones tip closes it, like the "?" menu
+  useEffect(() => {
+    if (!zonesTipOpen) return
+    const onPointerDown = (event: PointerEvent) => {
+      if (!(event.target as Element).closest('.zones-tip-card')) setZonesTipOpen(false)
+    }
+    document.addEventListener('pointerdown', onPointerDown, true) // true: hears the press first, before the room's camera controls can swallow it
+    return () => document.removeEventListener('pointerdown', onPointerDown, true)
+  }, [zonesTipOpen])
   const [published, setPublished] = useState(initialLoad.status === 'published')
   const [sharing, setSharing] = useState<ProjectSharing>(
     initialLoad.sharing ?? { reviewStatus: null, shareWith: null, reviewComment: null, reviewGrade: null, teacherName: null, slug: null },
@@ -588,6 +668,75 @@ export default function EditorPage({ start, preview = false }: { start?: Project
   const placeFromCatalogue = (asset: Parameters<typeof addObject>[0]) => {
     addObject(asset, pickedSpot?.position, onPickedSpot?.id)
   }
+  // where these things stand and how much room a round dome over them needs, measured from the room's floor
+  const measureFromFloor = (ids: readonly string[]) => {
+    const footprint = footprintOf(project, scene.id, ids, (id) => viewportRef.current?.localBoundsOf(id) ?? null)
+    if (!footprint) return null
+    const roomFloor = viewportRef.current?.floorHeight() ?? 0
+    return { ...footprint, height: footprint.centre[1] + footprint.height - roomFloor } // the dome stands on the room's floor, so a raised thing counts from there
+  }
+  // wraps these things in a new zone, or selects the zone they already have, without a message; one undo step
+  const wrapThings = (ids: string[]) => {
+    const existing = findZoneWrapping(project, scene.id, ids)
+    if (existing) {
+      selectZone(existing.id) // already wrapped: just show its zone, no new one
+      return
+    }
+    const footprint = measureFromFloor(ids)
+    if (!footprint) {
+      setStepNotice('Wait a moment for everything to finish loading, then press Zone again.')
+      return
+    }
+    const result = wrapZone(project, { sceneId: scene.id, zoneId: `zone-${Date.now()}`, objectIds: ids, footprint }) // ids made the same way as makeObject's
+    commit('Wrap in a zone', result.project)
+    selectZone(result.zone.id)
+  }
+  // the Zone button: wraps the picked things, or explains how to pick them
+  const wrapInZone = (button: HTMLElement) => {
+    const ids = pickedIds.filter((id) => scene.objects.some((object) => object.id === id)) // only things still in this room
+    if (ids.length === 0 && selectedZoneId) return // a zone is already showing, so there is nothing new to wrap or explain
+    if (ids.length === 0) {
+      // the very first press shows the Zones tip; every press after that shows the bubble
+      if (!preview && !zonesTipSeen()) { markZonesTipSeen(); setZonesTipOpen(true); return }
+      const box = button.getBoundingClientRect()
+      setZoneHintAt({ x: box.left + box.width / 2, y: box.top }) // the bubble floats just above the Zone button
+      return
+    }
+    setZoneHintAt(null)
+    wrapThings(ids)
+  }
+  // things in this room that no zone wraps yet
+  const unzoned = scene.objects.filter((object) => !(scene.zones ?? []).some((zone) => zone.objectIds?.includes(object.id)))
+  // what the Zones tip's Try button wraps, only from things without a zone: the selected thing, else the first exhibit, else the first thing; null = no Try button
+  const zoneTryTarget = (selected && unzoned.includes(selected) ? selected : null)
+    ?? unzoned.find((object) => exhibitAssetIds.has(object.assetId))
+    ?? unzoned[0] ?? null
+  // "Try it on the …" in the Zones tip
+  const tryZoneOnThing = () => {
+    setZonesTipOpen(false)
+    if (!zoneTryTarget) return
+    wrapThings([zoneTryTarget.id])
+  }
+  // the zone panel's actions, each one undo step
+  const renameSelectedZone = (name: string) => {
+    const trimmed = name.trim()
+    if (!selectedZone || zoneLocked || !trimmed || trimmed === selectedZone.name) return
+    commit('Rename zone', renameZone(project, scene.id, selectedZone.id, trimmed).project)
+  }
+  const resizeSelectedZone = (size: ZoneSize) => {
+    if (!selectedZone || zoneLocked) return
+    commit('Resize zone', resizeZone(project, scene.id, selectedZone.id, size).project)
+  }
+  const removeSelectedZone = () => {
+    if (!selectedZone || zoneLocked) return
+    commit('Delete zone', removeZone(project, scene.id, selectedZone.id))
+    setSelectedZoneId(null)
+  }
+  // which sizes − and + may step to: never smaller than the things' floor footprint, never wider than the room
+  const zoneFit = panelZone?.objectIds ? measureFromFloor(panelZone.objectIds) : null
+  const zoneSteps = panelZone?.size
+    ? zoneSizeSteps(panelZone.size, zoneFit ? zoneFit.across : 0, viewportRef.current?.floorAcross() ?? Infinity) // − may go down to the floor footprint; the dome stretches up if needed
+    : { bigger: null, smaller: null }
   // the doors in this room, and going to a room (from its door or the rooms pop-up)
   const roomDoors = useMemo(() => doorsFor(project, scene), [project, scene])
   const openRoom = (id: string) => {
@@ -595,7 +744,7 @@ export default function EditorPage({ start, preview = false }: { start?: Project
     setSelectedId(null)
   }
   // a picked spot belongs to its room: changing rooms lets it go
-  useEffect(() => { setPickedSpotId(null) }, [scene.id])
+  useEffect(() => { setPickedSpotId(null); setSelectedZoneId(null) }, [scene.id]) // a selected zone belongs to its room too
 
   // the notice fades on its own after a few seconds
   useEffect(() => {
@@ -736,7 +885,7 @@ export default function EditorPage({ start, preview = false }: { start?: Project
               ref={viewportRef}
               objects={scene.objects}
               selectedId={selectedId}
-              onSelect={setSelectedId}
+              onSelect={(id, additive) => { if (!additive) selectOnly(id); else if (id) togglePick(id) }} // Shift-click adds or takes away
               onMove={moveObject}
               onScale={scaleObject}
               onRotate={rotateObject}
@@ -763,6 +912,8 @@ export default function EditorPage({ start, preview = false }: { start?: Project
               showOctaOrb={showOctaOrb}
               showAxisIndicator={showAxisIndicator}
               showStats={showStats}
+              zones={scene.zones ?? []} // drawn as domes while editing
+              selectedZoneId={selectedZoneId} // its dome is drawn stronger
               textAssets={project.textAssets ?? []}
               compactOverlays={layoutMode === 'quad'}
               // in the quad layout the View bar sits over another pane, so the main pane's corner is free
@@ -819,15 +970,18 @@ export default function EditorPage({ start, preview = false }: { start?: Project
           <div className="floating-controls bottom-left">
             <div className="float-group things-in-room">
               <button className="float-button things-toggle" aria-expanded={thingsOpen} onClick={() => setThingsOpen((open) => !open)}>
-                Things in this room · {scene.objects.length}{step === 2 && scene.objects.length > 0 && <em className="things-info-count">{withInfo} with info</em>}<span>{thingsOpen ? '▾' : '▴'}</span>
+                Things in this room · {scene.objects.length + (scene.zones ?? []).length}{step === 2 && scene.objects.length > 0 && <em className="things-info-count">{withInfo} with info</em>}{pickedIds.length > 1 && <em className="things-picked-count">{pickedIds.length} picked</em>}<span>{thingsOpen ? '▾' : '▴'}</span>
               </button>
-              {thingsOpen && <div className="tree-list">{scene.objects.length === 0 ? <div className="empty-state">Your scene is quiet.<br /><span>Place an asset to begin.</span></div> : buildSceneTree(scene.objects).map((row) => (
-                <div key={row.object.id} className={row.object.id === selectedId ? 'tree-item selected' : 'tree-item'} style={{ paddingLeft: row.depth * 16 }}>
+              {thingsOpen && <div className="tree-list">
+                {scene.objects.length === 0 ? <div className="empty-state">Your scene is quiet.<br /><span>Place an asset to begin.</span></div> : buildSceneTree(scene.objects).map((row) => (
+                <div key={row.object.id} className={row.object.id === selectedId ? 'tree-item selected' : pickedIds.includes(row.object.id) ? 'tree-item picked' : 'tree-item'} style={{ paddingLeft: row.depth * 16 }}>
                   <div className="tree-indent-controls">
                     <button className="tree-indent-btn" title="Outdent" disabled={row.object.parentId === undefined} onClick={() => outdentObject(row.object.id)}>⇤</button>
                     <button className="tree-indent-btn" title="Indent under previous sibling" disabled={previousSibling(scene.objects, row.object.id) === null} onClick={() => indentObject(row.object.id)}>⇥</button>
                   </div>
-                  <button className="tree-item-select" onClick={() => setSelectedId(row.object.id)}>
+                  {/* tick to pick more than one thing, e.g. to wrap them in one zone */}
+                  <input type="checkbox" className="tree-pick" checked={pickedIds.includes(row.object.id)} onChange={() => togglePick(row.object.id)} aria-label={`Pick ${row.object.name}`} title="Pick more than one thing" />
+                  <button className="tree-item-select" onClick={(event) => (event.shiftKey ? togglePick(row.object.id) : selectOnly(row.object.id))}>
                     <span className={`object-dot ${row.object.assetKind}`} />{row.object.name}
                     {findCard(project, row.object)
                       ? <span className="info-status done" title="Has a fact card" aria-label="Has a fact card"><Check size={11} strokeWidth={3.5} /></span>
@@ -835,7 +989,18 @@ export default function EditorPage({ start, preview = false }: { start?: Project
                     <span className="tree-chevron">›</span>
                   </button>
                 </div>
-              ))}</div>}
+              ))}
+                {/* the room's zones, under its things, as in the prototype */}
+                {(scene.zones ?? []).map((zone) => (
+                  <div key={zone.id} className={zone.id === selectedZoneId ? 'tree-item selected' : 'tree-item'}>
+                    <button className="tree-item-select" onClick={() => selectZone(zone.id)}>
+                      <span className="object-dot zone" />{zone.name}
+                      {zone.locked && <Lock size={11} aria-label="Locked by your teacher" />}
+                      <span className="tree-chevron">›</span>
+                    </button>
+                  </div>
+                ))}
+              </div>}
             </div>
           </div>
 
@@ -891,6 +1056,12 @@ export default function EditorPage({ start, preview = false }: { start?: Project
             <Check size={16} strokeWidth={3} /> {toast.text}
           </div>
         )}
+        {/* nothing picked when Zone was pressed: a bubble just above the button */}
+        {zoneHintAt && (
+          <div className="zone-hint" role="status" style={{ left: zoneHintAt.x, top: zoneHintAt.y }}>
+            Select one or more things first (Shift-click to add more), then press Zone.
+          </div>
+        )}
         {/* the teacher sent the museum back: what they said, until it is sent again (Weian Ching) */}
         {sharing.reviewStatus === 'sent_back' && !playing && (
           sentBackOpen ? (
@@ -920,8 +1091,26 @@ export default function EditorPage({ start, preview = false }: { start?: Project
         )}
         {/* clicking a thing opens the panel on the tab of the step being worked on; it slides open
             and shut (styles.css) and stays mounted while shut so it can slide */}
-        {panelObject && <aside className={selected ? 'inspector-popup open' : 'inspector-popup'} inert={!selected}>
-          {/* The panel only shows things and calls back; every action below decides what happens. */}
+        {(panelObject || panelZone) && <aside className={selected || selectedZone ? 'inspector-popup open' : 'inspector-popup'} inert={!selected && !selectedZone}>
+          {panelZone ? (
+            <ZonePanel
+              key={`${panelZone.id}:${panelZone.name}`} // a fresh name box after a save or an undo
+              name={panelZone.name}
+              around={(panelZone.objectIds ?? []).flatMap((id) => scene.objects.filter((object) => object.id === id).map((object) => ({ id: object.id, name: object.name })))}
+              size={panelZone.size ? zoneSizeInfo(panelZone.size) : null}
+              canBigger={zoneSteps.bigger !== null}
+              canSmaller={zoneSteps.smaller !== null}
+              locked={zoneLocked}
+              onRename={renameSelectedZone}
+              onBigger={() => { if (zoneSteps.bigger) resizeSelectedZone(zoneSteps.bigger) }}
+              onSmaller={() => { if (zoneSteps.smaller) resizeSelectedZone(zoneSteps.smaller) }}
+              onRemove={removeSelectedZone}
+              onClose={() => setSelectedZoneId(null)}
+              onPickThing={selectOnly}
+              onMakeSomethingHappen={() => showToast('Zone reactions are coming soon.')} // wired up in PROJ5-209
+            />
+          ) : panelObject && (
+          // the panel only shows things and calls back; every action below decides what happens
           <ObjectPanel
             // a fresh panel for each thing, as when it used to unmount between selections
             key={panelObject.id}
@@ -1000,6 +1189,7 @@ export default function EditorPage({ start, preview = false }: { start?: Project
             }}
             onRemoveCard={() => { commit('Remove info card', removeObjectCard(project, scene.id, panelObject.id)); showToast('Fact card removed') }}
           />
+          )}
         </aside>}
       </div>
       {/* the catalogue slides down out of the way on steps 2-3 so the room grows into its space,
@@ -1022,15 +1212,14 @@ export default function EditorPage({ start, preview = false }: { start?: Project
                     key ={item.label}
                     role="tab"
                     title={`${item.label}`}
-                    data-tour={item.id === 'zones' ? 'zones-chip' : undefined}
-                    onClick={()=>{
-                      setCategory(item.id)
-                      // the first time a student opens Zones, explain what a zone is
-                      if (item.id === 'zones' && !preview && !zonesTipSeen()) { markZonesTipSeen(); setZonesTipOpen(true) }
-                    }}
-                    >{item.tone === 'zone' && <CircleDashed size={16} aria-hidden="true" />}{item.label}</button>
+                    onClick={()=>setCategory(item.id)}
+                    >{item.label}</button>
                   )
               })}
+              {/* one Zone button, not a tab: wraps the picked things in a zone */}
+              <button type="button" className="chip tone-zone" data-tour="zones-chip" onClick={(event) => wrapInZone(event.currentTarget)} title="Wrap the things you picked in a zone">
+                <ZoneDomeIcon size={22} />Zone
+              </button>
             </div>
             <div role="tabpanel">
               {/**add no items found part here */}
@@ -1084,7 +1273,8 @@ export default function EditorPage({ start, preview = false }: { start?: Project
       {zonesTipOpen && step === 1 && !tutorialOpen && !tourOpen && !playing && (
         <ZonesTip
           onClose={closeZonesTip}
-          onTry={() => { setZonesTipOpen(false); setCategory('zones') }}
+          onTry={tryZoneOnThing}
+          tryOn={zoneTryTarget ? zoneTryTarget.name.toLowerCase() : null} // the button reads "Try it on the display case"
           recommended={zonesOk}
         />
       )}
