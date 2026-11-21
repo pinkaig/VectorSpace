@@ -170,6 +170,8 @@ interface ViewportProps {
    * (and the tour's Entrance is there) instead of at the room's start view. Absent = start view.
    */
   arriveFrom?: DoorSide | null
+  /** Try it: Play starts standing in front of this object, facing it (and pressing R comes back here). Absent =  the usual start. */
+  startAt?: string
 }
 
 export type ViewportPick = { objectId: string | null; floorPoint: [number, number, number] | null; spotId?: string | null }
@@ -321,6 +323,7 @@ const Viewport = forwardRef<ViewportHandle, ViewportProps>(function Viewport(
     doors,
     onDoor,
     arriveFrom,
+    startAt,
   },
   ref,
 ) {
@@ -329,8 +332,8 @@ const Viewport = forwardRef<ViewportHandle, ViewportProps>(function Viewport(
   // runtimeMode/rules/zones travel through this same ref rather than a second
   // mechanism, so flipping into play mode never re-runs the setup effect and
   // never tears down the WebGL context.
-  const dataRef = useRef({ objects, selectedId, onSelect, onMove, onScale, onRotate, gizmoMode, scaleSpace, rotateSpace, snap, startCamera, cameraMode, orthographic, onOrthographicChange, showOctaOrb, showAxisIndicator, compactOverlays, overlayInsetTop, showStats, syncToken, runtimeMode, rules, zones, selectedZoneId, audioAssets, audioSettings, sceneId, playMove, onPick, doors, onDoor, arriveFrom })
-  dataRef.current = { objects, selectedId, onSelect, onMove, onScale, onRotate, gizmoMode, scaleSpace, rotateSpace, snap, startCamera, cameraMode, orthographic, onOrthographicChange, showOctaOrb, showAxisIndicator, compactOverlays, overlayInsetTop, showStats, syncToken, runtimeMode, rules, zones, selectedZoneId, audioAssets, audioSettings, sceneId, playMove, onPick, doors, onDoor, arriveFrom }
+  const dataRef = useRef({ objects, selectedId, onSelect, onMove, onScale, onRotate, gizmoMode, scaleSpace, rotateSpace, snap, startCamera, cameraMode, orthographic, onOrthographicChange, showOctaOrb, showAxisIndicator, compactOverlays, overlayInsetTop, showStats, syncToken, runtimeMode, rules, zones, selectedZoneId, audioAssets, audioSettings, sceneId, playMove, onPick, doors, onDoor, arriveFrom, startAt })
+  dataRef.current = { objects, selectedId, onSelect, onMove, onScale, onRotate, gizmoMode, scaleSpace, rotateSpace, snap, startCamera, cameraMode, orthographic, onOrthographicChange, showOctaOrb, showAxisIndicator, compactOverlays, overlayInsetTop, showStats, syncToken, runtimeMode, rules, zones, selectedZoneId, audioAssets, audioSettings, sceneId, playMove, onPick, doors, onDoor, arriveFrom, startAt }
 
   // One TextSystem for the mounted viewport lifetime, created lazily so React
   // strict/dev re-renders don't build spare instances. TextPanelHost renders
@@ -933,7 +936,12 @@ const Viewport = forwardRef<ViewportHandle, ViewportProps>(function Viewport(
       requestRender: () => requestRenderRef.current(),
     })
     refreshDoorsRef.current = doorController.refresh
-    entrancePoseRef.current = doorController.entrancePose
+    // Try it starts in front of the thing being tried; otherwise the door or the middle of the room, as before
+    entrancePoseRef.current = () => {
+      const entrance = doorController.entrancePose()
+      const tried = dataRef.current.startAt
+      return (tried ? playMovement.spotPose(tried, entrance) : null) ?? entrance
+    }
     let pressAt: { x: number; y: number } | null = null
     const onPickDown = (event: PointerEvent) => { pressAt = event.button === 0 ? { x: event.clientX, y: event.clientY } : null }
     const onPickUp = (event: PointerEvent) => {

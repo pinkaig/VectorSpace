@@ -175,13 +175,14 @@ interface OpenReactionProps {
   onSaved: (ruleId: string) => void // a draft just became a saved reaction
   onClose: () => void
   openWhen?: number // a new number opens the WHEN picker ("Make my first one")
+  onTryIt?: (ruleId: string) => void // plays this saved reaction straight away
 }
 
 // settings a single pick can change; anything left out keeps its current value
 type SaveOverrides = { sound?: string; colour?: string; words?: string; card?: string | null; zone?: string | null; thenCard?: string | null; thenVideo?: string | null; firstTime?: boolean; wait?: number; autoClose?: boolean; loop?: boolean; whileThere?: boolean; muted?: boolean; volume?: VolumeLevel }
 
 // the one reaction being edited: WHEN and THEN buttons, their follow-ups, and Delete / Try it / Done
-function OpenReaction({ num, rule, presetThen, presetZone, cardId, videoId, roomName, roomZones, roomVideos, roomCards, suggestCard, textAssets, onAdd, onUpdate, onRemove, onSaved, onClose, openWhen }: OpenReactionProps) {
+function OpenReaction({ num, rule, presetThen, presetZone, cardId, videoId, roomName, roomZones, roomVideos, roomCards, suggestCard, textAssets, onAdd, onUpdate, onRemove, onSaved, onClose, openWhen, onTryIt }: OpenReactionProps) {
   const initial = rule ? picksFrom(rule, textAssets) : null // fills the pickers for Edit
   const [when, setWhen] = useState<string | null>(initial?.when ?? (presetZone ? 'zoneEnter' : null)) // a zone-panel request starts on walking into that zone
   const [whenCard, setWhenCard] = useState<string | null>(initial?.whenCard ?? null) // the card whose closing starts it
@@ -489,11 +490,11 @@ function OpenReaction({ num, rule, presetThen, presetZone, cardId, videoId, room
         <button className="react-delete" onClick={() => { if (rule) onRemove(rule.id); onClose() }}>
           <Trash2 size={14} aria-hidden="true" />Delete
         </button>
-        {/* shown as in the prototype; it starts working with the Try it ticket */}
-        <button className="react-tryit" disabled title="Coming soon">
-          <Play size={14} aria-hidden="true" />Try it
-        </button>
         <div className="object-panel-spacer" />
+        {/* plays just this reaction in Play; it needs saving first, so a half-made one can't be tried */}
+        <button className="react-tryit" disabled={!rule || !onTryIt} title={rule ? 'Try this reaction' : 'Pick WHEN and THEN first'} onClick={() => { if (rule) onTryIt?.(rule.id) }}>
+          <Play size={14} fill="currentColor" aria-hidden="true" /> Try it
+        </button>
         <button className="react-done" onClick={onClose}>
           <Check size={14} aria-hidden="true" />Done
         </button>
@@ -511,7 +512,7 @@ function OpenReaction({ num, rule, presetThen, presetZone, cardId, videoId, room
   )
 }
 
-export function ReactionsSection({ rules, cardId, videoId, roomName, roomCards = [], roomVideos = [], roomZones = [], textAssets = [], suggest, onDismissSuggest, onAdd, onUpdate, onRemove, makeFirst, makeFirstZone, onMakeFirstHandled }: {
+export function ReactionsSection({ rules, cardId, videoId, roomName, roomCards = [], roomVideos = [], roomZones = [], textAssets = [], suggest, onDismissSuggest, onAdd, onUpdate, onRemove, makeFirst, makeFirstZone, onMakeFirstHandled, onTryIt }: {
   rules: InteractionRule[]
   cardId?: string     // the object's info card attachment, if it has one
   videoId?: string    // the object's video attachment, if it has one
@@ -528,6 +529,7 @@ export function ReactionsSection({ rules, cardId, videoId, roomName, roomCards =
   makeFirst? : number // "Make my first one": a new number opens a draft with WHEN showing
   makeFirstZone?: string // set when the zone panel asked: the new reaction starts on walking into this zone
   onMakeFirstHandled?: () => void // called once the request is used, so a remound does not repeat it
+  onTryIt?: (ruleId: string) => void // a saved reaction's Try it
 }) {
   const [openId, setOpenId] = useState<string | null>(null) // a rule id, DRAFT, or nothing open
   const [preset, setPreset] = useState<ThenAction | null>(null)
@@ -559,7 +561,7 @@ export function ReactionsSection({ rules, cardId, videoId, roomName, roomCards =
     onDismissSuggest?.()
   }
 
-  const shared = { cardId, videoId, roomName, roomCards, roomVideos, roomZones, textAssets, onAdd, onUpdate, onRemove, onClose: () => setOpenId(null) }
+  const shared = { cardId, videoId, roomName, roomCards, roomVideos, roomZones, textAssets, onAdd, onUpdate, onRemove, onTryIt, onClose: () => setOpenId(null) }
   const ownCard = roomCards.find((card) => card.id === cardId)
   // suggest "closes a card" when some OTHER reaction on this object shows its card
   const suggestFor = (ruleId?: string) =>

@@ -27,7 +27,7 @@ import { useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointer
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import AudioControls from "./AudioControls";
 import Viewport, { type PlayMove, type ViewportHandle } from "../viewport/Viewport";
-import { ProjectData } from "../project/model";
+import { ProjectData, type InteractionRule } from "../project/model";
 import { AssetGate } from "../content/AssetGate";
 import { isTypingTarget } from "../viewport/viewportTypes";
 import { doorsFor, OPPOSITE_SIDE, type RoomSide } from "../editor/roomLayout";
@@ -42,7 +42,13 @@ interface RuntimeViewProps {
   exitLabel?: string;
   // false: Esc does not leave (the visitor's page, where leaving means a different page)
   escapeExits?: boolean;
+  // Try it: only this reaction runs, straight away, seen from in front of its thing; no moving around
+  tryIt?: { objectId: string; rule: InteractionRule };
 }
+
+// Try it shows a reaction's result waiting for its WHEN, so it runs as if the room just started
+// (Wait stil first applies); its zone and card follow-up only matter for the real WHEN
+const asTried = (rule: InteractionRule): InteractionRule => ({...rule, triggers: ["sceneStart"], triggerParams: undefined, zoneId: undefined });
 
 const VOLUME_KEY = "vectorspace-visitor-volume";
 const MUTED_KEY = "vectorspace-visitor-muted";
@@ -115,7 +121,7 @@ function Joystick({ onChange }: { onChange: (x: number, z: number) => void }) {
   );
 }
 
-export default function RuntimeView({ project, onExit, title, exitLabel = "Back to building", escapeExits = true }: RuntimeViewProps) {
+export default function RuntimeView({ project, onExit, title, exitLabel = "Back to building", escapeExits = true, tryIt }: RuntimeViewProps) {
   // the room the visitor is in: it starts as the project's open room, and a door leads to the
   // next. arrivedFrom is the side of this room they came in through (null: they started here).
   const [room, setRoom] = useState<{ id: string; arrivedFrom: RoomSide | null }>({ id: project.activeSceneId, arrivedFrom: null });
@@ -228,7 +234,7 @@ export default function RuntimeView({ project, onExit, title, exitLabel = "Back 
   const spot = spots[Math.min(spotIndex, spots.length - 1)];
 
   return (
-    <section className="play-stage">
+    <section className={tryIt ? "play-stage trying" : "play-stage"}>
       <AssetGate project={project}>
       <Viewport
         ref={viewportRef}
@@ -243,9 +249,9 @@ export default function RuntimeView({ project, onExit, title, exitLabel = "Back 
         cameraMode="walk"
         interactive={false}
         runtimeMode="play"
-        playMove={moveBy}
+        playMove={tryIt ? "tour" : moveBy} // Try it: look around only; "tour" turns off tap-to-go and WASD
         showHint={false}
-        rules={project.rules ?? []}
+        rules={tryIt ? [asTried(tryIt.rule)] : project.rules ?? []} // Try it runs only the reaction being tried
         zones={scene.zones ?? []}
         audioAssets={project.audioAssets ?? []}
         audioSettings={project.audioSettings}
@@ -253,18 +259,20 @@ export default function RuntimeView({ project, onExit, title, exitLabel = "Back 
         audioMasterMuted={muted}
         textAssets={project.textAssets ?? []}
         doors={doors}
-        onDoor={goThrough}
+        onDoor={tryIt ? undefined : goThrough} // Try it stays in this room
         arriveFrom={room.arrivedFrom}
+        startAt={tryIt?.objectId} // Try it starts in front of the thing
       />
       </AssetGate>
 
       <div className="play-banner">
-        <span>{title ?? "Playing · exactly what visitors will see"}</span>
+        <span>{title ?? (tryIt ? "Trying this reaction" : "Playing · exactly what visitors will see")}</span>
         <AudioControls volume={volume} muted={muted} onVolumeChange={setVolume} onMutedChange={setMuted} />
         {onExit && <button onClick={onExit}>{exitLabel}</button>}
       </div>
 
-      <div className="play-panel">
+      {tryIt && <div className="play-hint center"><b>Drag</b> to look around · <b>R</b> to try it again</div>}
+      {!tryIt && <div className="play-panel">
         <span className="play-room-tag">Room {roomNumber}</span>
         <strong>{scene.name}</strong>
         <span className="play-panel-divider" />
@@ -274,9 +282,9 @@ export default function RuntimeView({ project, onExit, title, exitLabel = "Back 
             {label}
           </button>
         ))}
-      </div>
+      </div>}
 
-      {moveBy === "tap" && (
+      {!tryIt && moveBy === "tap" && (
         <div className="play-hint center">
           <b>{hasMouse ? "Click" : "Tap"} the floor</b> to walk there · <b>drag</b> to look around · <b>{hasMouse ? "click" : "tap"} things</b> to explore
         </div>

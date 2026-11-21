@@ -100,8 +100,7 @@ export const createPlayMovement = ({ scene, camera, mount, objectsGroup, environ
 
   // Where a tour spot stands, what it looks at, and where its floor marker goes. A null id
   // is the entrance (the scene's start view); an exhibit is approached from the entrance side.
-  const spotFor = (objectId: string | null) => {
-    const start = getStartCamera()
+  const spotFor = (objectId: string | null, start: CameraPose = getStartCamera()) => { // start: where the visitor is coming from
     if (objectId === null) {
       return {
         stand: new THREE.Vector3(start.position[0], eyeHeight.current, start.position[2]),
@@ -124,6 +123,32 @@ export const createPlayMovement = ({ scene, camera, mount, objectsGroup, environ
     const markerPoint = centre.clone().addScaledVector(away, radius + SPOT_MARKER_OFF)
     markerPoint.y = 0
     return { stand, look: centre, marker: markerPoint }
+  }
+
+  // Try it: a place to stand in front of this thing that isn't inside, or behind, something else. Tries the
+  // usual side first (toward the entrance), then walks around the thing in 45° steps; none clear = the usual spot.
+  const clearSpotFor = (objectId: string, from: CameraPose) => {
+    const usual = spotFor(objectId, from)
+    const thing = objectsGroup.getObjectByName(objectId)
+    if (!usual || !thing) return usual
+    const centre = usual.look
+    const distance = Math.hypot(usual.stand.x - centre.x, usual.stand.z - centre.z)
+    const firstAngle = Math.atan2(usual.stand.x - centre.x, usual.stand.z - centre.z)
+    const isPartOfThing = (node: THREE.Object3D | null) => { for (let item = node; item; item = item.parent) if (item === thing) return true; return false }
+    const others = objectsGroup.children.filter((child) => !isPartOfThing(child) && !child.getObjectById(thing.id)).map((child) => new THREE.Box3().setFromObject(child)).filter((box) => !box.isEmpty())
+    const ray = new THREE.Raycaster()
+    for (let step = 0; step < 8; step += 1) {
+      const angle = firstAngle + (step % 2 === 1 ? 1 : -1) * Math.ceil(step / 2) * (Math.PI / 4) // 0, +45, -45, +90, -90 … degrees
+      const stand = keepInRoom(new THREE.Vector3(centre.x + Math.sin(angle) * distance, eyeHeight.current, centre.z + Math.cos(angle) * distance))
+      const standingInSomething = others.some((box) => stand.x > box.min.x - 0.3 && stand.x < box.max.x + 0.3 && stand.z > box.min.z - 0.3 && stand.z < box.max.z + 0.3) // its footprint, plus a little room
+      if (standingInSomething) continue
+      const toThing = centre.clone().sub(stand)
+      ray.set(stand, toThing.clone().normalize())
+      ray.far = toThing.length()
+      const hit = ray.intersectObjects(objectsGroup.children, true)[0]
+      if (!hit || isPartOfThing(hit.object)) return { stand, look: centre } // nothing else in the way
+    }
+    return usual
   }
 
   const drawPath = () => {
@@ -167,6 +192,13 @@ export const createPlayMovement = ({ scene, camera, mount, objectsGroup, environ
     walkTo: (stand: THREE.Vector3) => {
       startGlide(stand.x, stand.z, { showMarker: true })
     },
+
+    /** Try it: where a visitor stands to face this object (FRONT VIEW ONLY), as a camera pose (null while it has not loaded) */
+    spotPose: (objectId: string, from: CameraPose) : CameraPose | null => {
+      const spot = clearSpotFor(objectId, from)
+      return spot ? { position: [spot.stand.x, spot.stand.y, spot.stand.z], target: [spot.look.x, spot.look.y, spot.look.z] } : null  
+    },
+
     /** A spot's floor marker in viewport pixels, or null when it's behind the visitor. */
     spotScreenPoint: (objectId: string | null) => {
       const spot = spotFor(objectId)

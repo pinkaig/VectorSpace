@@ -2685,6 +2685,20 @@ button:disabled {
   border-radius: var(--radius-panel);
   background: var(--White);
 }
+
+/* Try it fades in instead of snapping from the editor to Play */
+.play-stage.trying {
+  animation: play-stage-fade-in 0.5s ease-out;
+}
+@keyframes play-stage-fade-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+/* people who turn off motion in their system settings get the plain switch */
+@media (prefers-reduced-motion: reduce) {
+  .play-stage.trying { animation: none; }
+}
+
 .play-stage .viewport { cursor: grab; }
 .play-stage .viewport:active { cursor: grabbing; }
 .play-banner,

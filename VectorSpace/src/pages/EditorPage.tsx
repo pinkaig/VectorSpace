@@ -426,6 +426,7 @@ export default function EditorPage({ start, preview = false }: { start?: Project
   const [makeFirstCount, setMakeFirstCount] = useState(0) // counts clicks, so each request gets a new key
   // "Make my first one": the thing to give a new reaction, and a fresh key per click
   const [makeFirst, setMakeFirst] = useState<{ objectId: string; key: number; zoneId?: string } | null>(null)
+  const [tryIt, setTryIt] = useState<{ objectId: string; ruleId: string } | null>(null) // the reaction Try it is playing
   // Which tips may recommend a feature. Worked out once when the teacher saved the brief
   // (tidyBrief in mission/missionBrief.ts); no brief, or an older one, recommends everything.
   const reactionsOk = project.missionBrief?.tips?.reactions ?? true
@@ -588,6 +589,7 @@ export default function EditorPage({ start, preview = false }: { start?: Project
   // through them all (editor/stepTargets.ts).
   const goToStep = (n: TutorialStep) => {
     if (n === 4) {
+      setTryIt(null) // the Play button plays everything, not a tried reaction
       setStepNotice(null)
       setReactionsTipOpen(false)
       setZonesTipOpen(false)
@@ -652,6 +654,15 @@ export default function EditorPage({ start, preview = false }: { start?: Project
     setMakeFirstCount(makeFirstCount + 1)
     setMakeFirst({ objectId: thingId, key: makeFirstCount + 1, zoneId: panelZone.id })
   }
+
+  // a reaction's Try it: straight into Play in front of its thing, running only that reaction
+  const tryReaction = (ruleId: string) => {
+    if (!selectedId) return
+    setTryIt({ objectId: selectedId, ruleId })
+    setViewMode('runtime') // the step and the selection stay, so Back to building returns to this reaction's thing
+  }
+  const triedRule = tryIt ? (project.rules ?? []).find((rule) => rule.id === tryIt.ruleId) : undefined
+  const triedReaction = tryIt && triedRule ? { objectId: tryIt.objectId, rule: triedRule } : undefined
 
   // a card the teacher assigned, clicked in the mission brief: go to its thing, on Info
   const openCardTask = (objectId: string) => {
@@ -879,7 +890,7 @@ export default function EditorPage({ start, preview = false }: { start?: Project
           onClose={closeShare}
         />
       )}
-      {playing ? <RuntimeView project={project} onExit={() => setViewMode('editor')} /> : <>
+      {playing ? <RuntimeView project={project} tryIt={triedReaction} onExit={() => { setTryIt(null); setViewMode('editor') }} /> : <>
       <div className="workspace">
         {/* TURNED OFF: left rail (Scene / Assets / Audio / Interactions panels) was removed so the
             editor is viewport + catalogue. Full code is in git commit 68caea5, EditorPage.tsx
@@ -1159,6 +1170,7 @@ export default function EditorPage({ start, preview = false }: { start?: Project
             onRemoveRule={removeRuleById}
             makeFirst={makeFirst?.objectId === selectedId ? makeFirst.key : undefined} // selectedId is state, so no ref read
             makeFirstZone={makeFirst?.objectId === selectedId ? makeFirst.zoneId : undefined} // the zone a zone-panel request starts on
+            onTryRule={tryReaction}
             onMakeFirstHandled={() => setMakeFirst(null)}
             roomName={scene.name}
 
