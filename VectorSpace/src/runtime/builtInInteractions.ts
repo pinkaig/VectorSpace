@@ -61,6 +61,7 @@ export const registerMediaActions = (
       console.warn('[media] playMedia needs attachmentId naming a video attachment', action)
       return ctx.state
     }
+    text.close({ attachmentId: `video:${found.video.id}` }) // the built-in click may have opened this video already, without the reaction's loop/sound
     const handle = text.open(videoPopup(found.object, found.video, { loop: action.params?.loop === true, muted: action.params?.muted === true })) // "Play it" and "Sound" from the reaction
     ctx.effects.add(() => handle.close())
     return ctx.state

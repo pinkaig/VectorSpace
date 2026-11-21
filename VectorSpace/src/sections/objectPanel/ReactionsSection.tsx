@@ -46,7 +46,6 @@ const thenText = (action: ActionSpec, roomCards: readonly RoomCard[] = [], roomV
     const title = roomCards.find((card) => card.id === shown)?.title // name the card, like "closes a card · …" does
     return title ? `show a card · ${title}` : 'show its info card'
   }
-  if (action.kind === 'playMedia') return 'play its video'
   if (action.kind === 'playMedia') {
     const title = roomVideos.find((item) => item.id === action.params?.attachmentId)?.title // name the video, like the card does
     return title ? `play a video · ${title}` : 'play its video'

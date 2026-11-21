@@ -101,7 +101,7 @@ function YouTubeEmbed({ media, videoId, autoplay, report, onFail }: {
         // navigation, no forms, no popups, so the embed cannot take over the page
         sandbox="allow-scripts allow-same-origin allow-presentation"
         referrerPolicy="strict-origin-when-cross-origin"
-        allow="encrypted-media; picture-in-picture; fullscreen"
+        allow="autoplay; encrypted-media; picture-in-picture; fullscreen" // lets a reaction's YouTube video start with sound where the browser allows it
         allowFullScreen
         loading="lazy"
       />
