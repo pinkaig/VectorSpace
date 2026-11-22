@@ -61,6 +61,7 @@ import { applyCameraPose, applyViewOrientation, createCameraGlide, dollyBy, fram
 import { createViewportInteractionController } from '../viewport/editing/interactionController'
 import { EYE_HEIGHT, getWalkDirection } from '../viewport/viewportTypes'
 import { createPlayMovement } from './playMovement'
+import { cutAwayInFront, frontViewOf } from './tryItView'
 import { EDGE_VIEWS, FACE_VIEWS, matchEdgeView, matchFaceView } from '../viewport/editing/viewSnap'
 import { createGizmoSet } from '../viewport/editing/createGizmoSet'
 import { createViewportOverlays, overlayBox, overlayDims, OVERLAY_GAP, OVERLAY_MARGIN } from '../viewport/editing/overlayWidgets'
@@ -170,8 +171,10 @@ interface ViewportProps {
    * (and the tour's Entrance is there) instead of at the room's start view. Absent = start view.
    */
   arriveFrom?: DoorSide | null
-  /** Try it: Play starts standing in front of this object, facing it (and pressing R comes back here). Absent =  the usual start. */
-  startAt?: string
+  /** Try it: only these things show (one thing, or a zone's things). Absent = everything. */
+  startAt?: readonly string[]
+  /** Try it: Play opens exactly here (the editor's view of the things), not dropped to eye level. */
+  startPose?: CameraPose
 }
 
 export type ViewportPick = { objectId: string | null; floorPoint: [number, number, number] | null; spotId?: string | null }
@@ -260,6 +263,12 @@ export interface ViewportHandle {
   goToSpot: (objectId: string | null) => void
   /** Play mode: a tour spot's floor marker in viewport pixels, or null when behind the visitor. */
   spotScreenPoint: (objectId: string | null) => { x: number; y: number } | null
+  /** Editor: hides everything but these things and glides to fit them in view, from the current angle; false if it can't (not loaded yet). */
+  glideToTryIt: (objectIds: readonly string[]) => boolean
+  /** Editor: a picture of what Play will see from here, at Play's size (null if it can't), so Try it can hold it up while Play loads. */
+  snapshot: (width: number, height: number) => string | null
+  /** Try it: true once the room and the things being tried have loaded. */
+  tryItReady: () => boolean
   /** A thing's shape as a box in its own space (before its move, turn and size), or null while it is still loading. */
   localBoundsOf: (objectId: string) => THREE.Box3 | null
   /** The room floor's height, where zone domes stand. */
@@ -324,6 +333,7 @@ const Viewport = forwardRef<ViewportHandle, ViewportProps>(function Viewport(
     onDoor,
     arriveFrom,
     startAt,
+    startPose,
   },
   ref,
 ) {
@@ -332,8 +342,8 @@ const Viewport = forwardRef<ViewportHandle, ViewportProps>(function Viewport(
   // runtimeMode/rules/zones travel through this same ref rather than a second
   // mechanism, so flipping into play mode never re-runs the setup effect and
   // never tears down the WebGL context.
-  const dataRef = useRef({ objects, selectedId, onSelect, onMove, onScale, onRotate, gizmoMode, scaleSpace, rotateSpace, snap, startCamera, cameraMode, orthographic, onOrthographicChange, showOctaOrb, showAxisIndicator, compactOverlays, overlayInsetTop, showStats, syncToken, runtimeMode, rules, zones, selectedZoneId, audioAssets, audioSettings, sceneId, playMove, onPick, doors, onDoor, arriveFrom, startAt })
-  dataRef.current = { objects, selectedId, onSelect, onMove, onScale, onRotate, gizmoMode, scaleSpace, rotateSpace, snap, startCamera, cameraMode, orthographic, onOrthographicChange, showOctaOrb, showAxisIndicator, compactOverlays, overlayInsetTop, showStats, syncToken, runtimeMode, rules, zones, selectedZoneId, audioAssets, audioSettings, sceneId, playMove, onPick, doors, onDoor, arriveFrom, startAt }
+  const dataRef = useRef({ objects, selectedId, onSelect, onMove, onScale, onRotate, gizmoMode, scaleSpace, rotateSpace, snap, startCamera, cameraMode, orthographic, onOrthographicChange, showOctaOrb, showAxisIndicator, compactOverlays, overlayInsetTop, showStats, syncToken, runtimeMode, rules, zones, selectedZoneId, audioAssets, audioSettings, sceneId, playMove, onPick, doors, onDoor, arriveFrom, startAt, startPose })
+  dataRef.current = { objects, selectedId, onSelect, onMove, onScale, onRotate, gizmoMode, scaleSpace, rotateSpace, snap, startCamera, cameraMode, orthographic, onOrthographicChange, showOctaOrb, showAxisIndicator, compactOverlays, overlayInsetTop, showStats, syncToken, runtimeMode, rules, zones, selectedZoneId, audioAssets, audioSettings, sceneId, playMove, onPick, doors, onDoor, arriveFrom, startAt, startPose }
 
   // One TextSystem for the mounted viewport lifetime, created lazily so React
   // strict/dev re-renders don't build spare instances. TextPanelHost renders
@@ -388,11 +398,13 @@ const Viewport = forwardRef<ViewportHandle, ViewportProps>(function Viewport(
     setViewPreset: () => {}, zoomBy: () => {}, focusSelected: () => {}, frameAll: () => {},
   })
   // Set by the setup effect; play-mode movement the runtime's controls call through the handle.
-  const playActionsRef = useRef<Pick<ViewportHandle, 'goToSpot' | 'spotScreenPoint'>>({
-    goToSpot: () => {}, spotScreenPoint: () => null,
+  const playActionsRef = useRef<Pick<ViewportHandle, 'goToSpot' | 'spotScreenPoint' | 'glideToTryIt'>>({
+    goToSpot: () => {}, spotScreenPoint: () => null, glideToTryIt: () => false,
   })
   // Set by the setup effect; measures a thing's shape for wrapping it in a zone (editor/zoneFootprint.ts).
   const localBoundsRef = useRef<(objectId: string) => THREE.Box3 | null>(() => null)
+  const snapshotRef = useRef<(width: number, height: number) => string | null>(() => null) // set once the renderer is made, below
+  const tryItReadyRef = useRef(false) // Try it: set once the room and the things being tried have loaded
   // Set by the setup effect; the room floor's height, for sizing a zone's dome from the floor up.
   const floorHeightRef = useRef<() => number>(() => 0)
   // Set by the setup effect; the room floor's shorter side, for the zone panel's + button.
@@ -447,7 +459,10 @@ const Viewport = forwardRef<ViewportHandle, ViewportProps>(function Viewport(
     setJoystick: (x, z) => { joystickRef.current = { x, z } },
     goToSpot: (objectId) => playActionsRef.current.goToSpot(objectId),
     spotScreenPoint: (objectId) => playActionsRef.current.spotScreenPoint(objectId),
+    glideToTryIt: (objectIds) => playActionsRef.current.glideToTryIt(objectIds),
     localBoundsOf: (objectId) => localBoundsRef.current(objectId),
+    snapshot: (width, height) => snapshotRef.current(width, height),
+    tryItReady: () => tryItReadyRef.current,
     floorHeight: () => floorHeightRef.current(),
     floorAcross: () => floorAcrossRef.current(),
   }), [])
@@ -580,7 +595,7 @@ const Viewport = forwardRef<ViewportHandle, ViewportProps>(function Viewport(
 
     applyPoseRef.current = (pose) => {
       cameraGlide.cancel()
-      const effectivePose = dataRef.current.runtimeMode === 'play'
+      const effectivePose = dataRef.current.runtimeMode === 'play' && !dataRef.current.startPose // Try it keeps the editor's view as it is
         ? { position: [pose.position[0], EYE_HEIGHT, pose.position[2]] as [number, number, number], target: [pose.target[0], EYE_HEIGHT, pose.target[2]] as [number, number, number] }
         : pose
       const orientation = applyCameraPose(camera, controls, effectivePose)
@@ -637,11 +652,32 @@ const Viewport = forwardRef<ViewportHandle, ViewportProps>(function Viewport(
         onModelLoaded: () => { synced = null },
       })
       synced = { objects, selectedId, syncToken }
+      const tried = dataRef.current.startAt
+      if (tried) objectsGroup.children.forEach((child) => { if (!tried.includes(child.name)) child.visible = false }) // Try it: only the things being tried show
       inRoom.sync(objects)
       requestRender()
     }
 
-      // a thing's own shape, for zone footprints; null until its model has loaded
+    // Try it: draw the view as Play will see it (Play's size, no editor-only lines) and take it as a picture
+    snapshotRef.current = (width, height) => {
+      const editorOnly = [grid, zoneVisualsGroup, gizmoGroup].filter((item) => item.visible)
+      const drawnSize = renderer.getSize(new THREE.Vector2())
+      const aspect = camera.aspect
+      editorOnly.forEach((item) => { item.visible = false })
+      renderer.setSize(width, height, false) // false: the page doesn't see the size change, it's put back before the next paint
+      camera.aspect = width / height
+      camera.updateProjectionMatrix()
+      renderer.render(scene, camera)
+      const picture = renderer.domElement.toDataURL('image/jpeg', 0.9)
+      editorOnly.forEach((item) => { item.visible = true })
+      renderer.setSize(drawnSize.x, drawnSize.y, false)
+      camera.aspect = aspect
+      camera.updateProjectionMatrix()
+      renderer.render(scene, camera)
+      return picture
+    }
+
+    // a thing's own shape, for zone footprints; null until its model has loaded
     localBoundsRef.current = (objectId) => {
       const node = objectsGroup.getObjectByName(objectId)
       if (!node) return null
@@ -805,6 +841,7 @@ const Viewport = forwardRef<ViewportHandle, ViewportProps>(function Viewport(
         playMovement.goToSpot(objectId, objectId === null ? undefined : () => emitRuntimeEvent({ kind: 'click', objectId }))
       },
       spotScreenPoint: playMovement.spotScreenPoint,
+      glideToTryIt: () => false, // set once the doors are ready, below
     }
 
     let interactionController: ReturnType<typeof createViewportInteractionController>
@@ -936,11 +973,18 @@ const Viewport = forwardRef<ViewportHandle, ViewportProps>(function Viewport(
       requestRender: () => requestRenderRef.current(),
     })
     refreshDoorsRef.current = doorController.refresh
-    // Try it starts in front of the thing being tried; otherwise the door or the middle of the room, as before
-    entrancePoseRef.current = () => {
-      const entrance = doorController.entrancePose()
-      const tried = dataRef.current.startAt
-      return (tried ? playMovement.spotPose(tried, entrance) : null) ?? entrance
+    // Try it opens on the editor's view; otherwise the door or the middle of the room, as before
+    entrancePoseRef.current = () => dataRef.current.startPose ?? doorController.entrancePose()
+    // Try it from the editor: glide to a front view that fits the things in the middle, with walls in the way cut away (tryItView.ts)
+    playActionsRef.current.glideToTryIt = (objectIds) => {
+      const things = objectIds.map((id) => objectsGroup.getObjectByName(id)).filter((node): node is THREE.Object3D => node !== undefined)
+      const pose = frontViewOf(things, camera)
+      if (!isOrbiting() || !pose) return false
+      objectsGroup.children.forEach((child) => { if (!objectIds.includes(child.name)) child.visible = false }) // the others go, as they will in Try it
+      cutAwayInFront(scene.children.filter((child) => child !== objectsGroup), things, pose, grid.position.y) // the room and its doors, never the things
+      cameraGlide.start(() => { applyCameraPose(camera, controls, pose) })
+      requestRender()
+      return true
     }
     let pressAt: { x: number; y: number } | null = null
     const onPickDown = (event: PointerEvent) => { pressAt = event.button === 0 ? { x: event.clientX, y: event.clientY } : null }
@@ -1033,6 +1077,15 @@ const Viewport = forwardRef<ViewportHandle, ViewportProps>(function Viewport(
       const delta = Math.min((now - lastTime) / 1000, 0.1)
       lastTime = now
       syncObjects()
+      
+      // Try it: ready once the room and the things being tried have loaded (the room and things load at different times)
+      const tried = dataRef.current.startAt
+      if (tried && !tryItReadyRef.current && loadedRoomRef.current && tried.every((id) => localBoundsRef.current(id))) {
+        tryItReadyRef.current = true
+        const pose = dataRef.current.startPose
+        const things = tried.map((id) => objectsGroup.getObjectByName(id)).filter((node): node is THREE.Object3D => node !== undefined)
+        if (pose) cutAwayInFront(scene.children.filter((child) => child !== objectsGroup), things, pose, grid.position.y) // the same cut-away as the editor's
+      }
 
       // ---- WHEN→DO tiers, play mode only ---------------------------------
       // Edit mode falls straight past this block, so authoring runs exactly the
@@ -1149,8 +1202,10 @@ const Viewport = forwardRef<ViewportHandle, ViewportProps>(function Viewport(
       requestRenderRef.current = () => {}
       inRoom.dispose()
       wallFade.dispose()
-      playActionsRef.current = { goToSpot: () => {}, spotScreenPoint: () => null }
+      playActionsRef.current = { goToSpot: () => {}, spotScreenPoint: () => null, glideToTryIt: () => false }
       localBoundsRef.current = () => null
+      snapshotRef.current = () => null
+      tryItReadyRef.current = false
       floorHeightRef.current = () => 0
       floorAcrossRef.current = () => Infinity
       playMovement.dispose()

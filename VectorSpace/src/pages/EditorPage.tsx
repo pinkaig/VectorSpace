@@ -17,7 +17,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type DragEvent as ReactDragEvent } from 'react'
 import { Link } from 'react-router'
 import { AlertTriangle, Box, Check, ChevronDown, ChevronLeft, ChevronRight, Circle, Clock, Cylinder, Lock, MoreHorizontal, Pencil, Music, Palette, Plus, Play, Redo2, Search, Settings, Undo2, X, type LucideIcon } from 'lucide-react'
-import { ProjectData, SceneObject, environmentLibrary, type AssetKind, type EnvironmentDefinition, type RoomCell , type RoomSurfaces, zoneSizeInfo, zoneSizeSteps, type ZoneDefinition, type ZoneSize } from '../project/model'
+import { ProjectData, SceneObject, environmentLibrary, type AssetKind, type CameraPose, type EnvironmentDefinition, type RoomCell , type RoomSurfaces, zoneSizeInfo, zoneSizeSteps, type ZoneDefinition, type ZoneSize } from '../project/model'
 import { downloadProject, loadProjectWithSource, type ProjectLoadResult, type ProjectSharing } from '../project/serializer'
 import { isTypingTarget } from '../viewport/viewportTypes' // Esc in a text box should not drop the selection
 import { findZoneWrapping, removeZone, renameZone, resizeZone, wrapZone } from '@vectorspace/authoring-engine' // zones: wrap, rename, resize, delete
@@ -121,6 +121,9 @@ const FLOAT_GAP = 16
 // The viewport's right-edge widget column (OctaOrb, axis indicator, stats) starts below the
 // View bar: FLOAT_GAP + the bar's 46px height + a little air.
 const VIEW_BAR_CLEARANCE = 70
+
+// Try it swings the editor camera in to the thing (the view buttons' glide, 0.6 s) before Play opens on that same view
+const TRY_IT_GLIDE_MS = 650
 
 // start: the project to open, when the caller already has one (from the server); without it
 // the page opens the draft saved in this browser
@@ -426,7 +429,8 @@ export default function EditorPage({ start, preview = false }: { start?: Project
   const [makeFirstCount, setMakeFirstCount] = useState(0) // counts clicks, so each request gets a new key
   // "Make my first one": the thing to give a new reaction, and a fresh key per click
   const [makeFirst, setMakeFirst] = useState<{ objectId: string; key: number; zoneId?: string } | null>(null)
-  const [tryIt, setTryIt] = useState<{ objectId: string; ruleId: string } | null>(null) // the reaction Try it is playing
+  const workspaceRef = useRef<HTMLDivElement>(null) // Try it's picture is taken at this size, the space Play opens in
+  const [tryIt, setTryIt] = useState<{ objectId: string; ruleId: string; shows: string[]; pose?: CameraPose; cover?: string } | null>(null) // the reaction Try it is playing
   // Which tips may recommend a feature. Worked out once when the teacher saved the brief
   // (tidyBrief in mission/missionBrief.ts); no brief, or an older one, recommends everything.
   const reactionsOk = project.missionBrief?.tips?.reactions ?? true
@@ -658,11 +662,22 @@ export default function EditorPage({ start, preview = false }: { start?: Project
   // a reaction's Try it: straight into Play in front of its thing, running only that reaction
   const tryReaction = (ruleId: string) => {
     if (!selectedId) return
-    setTryIt({ objectId: selectedId, ruleId })
-    setViewMode('runtime') // the step and the selection stay, so Back to building returns to this reaction's thing
+    const objectId = selectedId
+    const rule = (project.rules ?? []).find((item) => item.id === ruleId)
+    const byZone = rule?.zoneId && rule.triggers.some((trigger) => trigger === 'zoneEnter' || trigger === 'zoneExit')
+    const zone = byZone ? (scene.zones ?? []).find((item) => item.id === rule.zoneId) : undefined
+    const shows = Array.from(new Set([objectId, ...(zone?.objectIds ?? [])])) // a zone's reaction shows the whole zone; anything else, just this thing
+    const gliding = viewportRef.current?.glideToTryIt(shows) ?? false // fit them in view first, so Play opens on the same view
+    window.setTimeout(() => {
+      const area = workspaceRef.current?.getBoundingClientRect() // Play opens in the same space as the editor
+      const cover = area ? viewportRef.current?.snapshot(area.width, area.height) ?? undefined : undefined // the view we glided to, held up while Play loads
+      const pose = viewportRef.current?.getCameraPose() // Play opens on exactly this view
+      setTryIt({ objectId, ruleId, shows, pose, cover })
+      setViewMode('runtime') // the step and the selection stay, so Back to building returns to this reaction's thing
+    }, gliding ? TRY_IT_GLIDE_MS : 0)
   }
   const triedRule = tryIt ? (project.rules ?? []).find((rule) => rule.id === tryIt.ruleId) : undefined
-  const triedReaction = tryIt && triedRule ? { objectId: tryIt.objectId, rule: triedRule } : undefined
+  const triedReaction = tryIt && triedRule ? { objectId: tryIt.objectId, rule: triedRule, shows: tryIt.shows, pose: tryIt.pose, cover: tryIt.cover } : undefined
 
   // a card the teacher assigned, clicked in the mission brief: go to its thing, on Info
   const openCardTask = (objectId: string) => {
@@ -891,7 +906,7 @@ export default function EditorPage({ start, preview = false }: { start?: Project
         />
       )}
       {playing ? <RuntimeView project={project} tryIt={triedReaction} onExit={() => { setTryIt(null); setViewMode('editor') }} /> : <>
-      <div className="workspace">
+      <div className="workspace" ref={workspaceRef}>
         {/* TURNED OFF: left rail (Scene / Assets / Audio / Interactions panels) was removed so the
             editor is viewport + catalogue. Full code is in git commit 68caea5, EditorPage.tsx
             lines 268-499; the LeftTabs state above is still here for it. */}

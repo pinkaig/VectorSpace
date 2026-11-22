@@ -27,7 +27,7 @@ import { useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointer
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import AudioControls from "./AudioControls";
 import Viewport, { type PlayMove, type ViewportHandle } from "../viewport/Viewport";
-import { ProjectData, type InteractionRule } from "../project/model";
+import { ProjectData, type CameraPose, type InteractionRule } from "../project/model";
 import { AssetGate } from "../content/AssetGate";
 import { isTypingTarget } from "../viewport/viewportTypes";
 import { doorsFor, OPPOSITE_SIDE, type RoomSide } from "../editor/roomLayout";
@@ -43,7 +43,7 @@ interface RuntimeViewProps {
   // false: Esc does not leave (the visitor's page, where leaving means a different page)
   escapeExits?: boolean;
   // Try it: only this reaction runs, straight away, seen from in front of its thing; no moving around
-  tryIt?: { objectId: string; rule: InteractionRule };
+  tryIt?: { objectId: string; rule: InteractionRule; shows: readonly string[]; pose?: CameraPose; cover?: string };
 }
 
 // Try it shows a reaction's result waiting for its WHEN, so it runs as if the room just started
@@ -233,8 +233,27 @@ export default function RuntimeView({ project, onExit, title, exitLabel = "Back 
 
   const spot = spots[Math.min(spotIndex, spots.length - 1)];
 
+  // Try it plays a zone reaction straight away, so the hint says what it stands in for
+  const triedAs = tryIt?.rule.triggers.includes("zoneEnter") ? "walked in" : tryIt?.rule.triggers.includes("zoneExit") ? "walked out" : null;
+
+  // Try it: hold up the editor's last view until the room and the thing have loaded here, so there's no blank flash
+  const [covered, setCovered] = useState(Boolean(tryIt?.cover));
+  useEffect(() => {
+    if (!tryIt?.cover) return;
+    const started = performance.now();
+    let frame = 0;
+    let shown = 0; // frames drawn since they loaded
+    const check = () => {
+      if (viewportRef.current?.localBoundsOf(tryIt.objectId)) shown += 1;
+      if (shown > 3 || performance.now() - started > 5000) { setCovered(false); return; } // a few frames to draw it; give up after 5 s
+      frame = requestAnimationFrame(check);
+    };
+    frame = requestAnimationFrame(check);
+    return () => cancelAnimationFrame(frame);
+  }, [tryIt?.cover, tryIt?.objectId]);
+
   return (
-    <section className={tryIt ? "play-stage trying" : "play-stage"}>
+    <section className="play-stage">
       <AssetGate project={project}>
       <Viewport
         ref={viewportRef}
@@ -261,17 +280,18 @@ export default function RuntimeView({ project, onExit, title, exitLabel = "Back 
         doors={doors}
         onDoor={tryIt ? undefined : goThrough} // Try it stays in this room
         arriveFrom={room.arrivedFrom}
-        startAt={tryIt?.objectId} // Try it starts in front of the thing
+        startAt={tryIt?.shows} // Try it shows only these things
+        startPose={tryIt?.pose} // and opens on the editor's view of them
       />
       </AssetGate>
-
+      {covered && tryIt?.cover && <img className="try-it-cover" src={tryIt.cover} alt="" />}
       <div className="play-banner">
         <span>{title ?? (tryIt ? "Trying this reaction" : "Playing · exactly what visitors will see")}</span>
         <AudioControls volume={volume} muted={muted} onVolumeChange={setVolume} onMutedChange={setMuted} />
         {onExit && <button onClick={onExit}>{exitLabel}</button>}
       </div>
 
-      {tryIt && <div className="play-hint center"><b>Drag</b> to look around · <b>R</b> to try it again</div>}
+      {tryIt && <div className="play-hint center"><b>Drag</b> to look around · {triedAs && <>Plays as if you {triedAs} · </>}<b>R</b> to try it again</div>}
       {!tryIt && <div className="play-panel">
         <span className="play-room-tag">Room {roomNumber}</span>
         <strong>{scene.name}</strong>
