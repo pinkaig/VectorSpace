@@ -992,6 +992,7 @@ export default function EditorPage({ start, preview = false }: { start?: Project
               showStats={showStats}
               zones={scene.zones ?? []} // drawn as domes while editing
               selectedZoneId={selectedZoneId} // its dome is drawn stronger
+              focusZoneIds={selectedId ? (scene.zones ?? []).filter((zone) => zone.objectIds?.includes(selectedId)).map((zone) => zone.id) : []} // a selected thing's zones stay clear, the rest fade
               textAssets={project.textAssets ?? []}
               compactOverlays={layoutMode === 'quad'}
               // in the quad layout the View bar sits over another pane, so the main pane's corner is free

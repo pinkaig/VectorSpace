@@ -151,6 +151,14 @@ describe('followWrappedObjects', () => {
     expect(zonesOf(next)[0].position).toEqual([2, 0, 3])
     expect(zonesOf(project)[0].position).toEqual([0, 0, 0]) // old project unchanged
   })
+
+
+  it('grows a zone when its things spread out, but never shrinks it', () => {
+    const project = wrap(projectWith('a'), 'z1', ['a'], 1) // small
+    const grown = followWrappedObjects(project, SCENE, () => footprint(3)) // its things now need Big
+    expect(zonesOf(grown)[0]).toMatchObject({ size: 'big', shape: { kind: 'sphere', radius: 2 } })
+    expect(followWrappedObjects(grown, SCENE, () => footprint(1))).toBe(grown) // back together: stays Big
+  })
 })
 
 describe('removeObject with zones', () => {

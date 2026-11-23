@@ -18,6 +18,7 @@ import {
     WrapFootprint,
     ZoneDefinition,
     ZoneSize,
+    ZONE_SIZES,
     domeFitAcross,
     cloneProject,
     smallestFittingSize,
@@ -140,24 +141,35 @@ export const removeZone = (project: ProjectData, sceneId: string, zoneId: string
   return next
 }
 
-// moves every wrapping zone over the middle of its things; returns the same project when nothing moved
+// moves every wrapping zone over the middle of its things, and grows it to the next size up when its things no longer fit
+// (never shrinks it, so a size the student picked stays); returns the same project when nothing changed
 export const followWrappedObjects = (
   project: ProjectData,
   sceneId: string,
   footprintOf: (objectIds: readonly string[]) => WrapFootprint | null, // the viewport measures the things for us
 ): ProjectData => {
   const scene = requireScene(project, sceneId)
-  const moves = new Map<string, [number, number, number]>() // zone id → new centre
+  const sizeOrder = (size: ZoneSize) => ZONE_SIZES.findIndex((item) => item.id === size)
+  const changes = new Map<string, { centre: [number, number, number]; size?: ZoneSize }>() // zone id → where it goes, and its new size if it grew
   for (const zone of scene.zones ?? []) {
     if (!zone.objectIds) continue // free zones don't follow anything
     const footprint = footprintOf(zone.objectIds)
-    if (footprint && footprint.centre.some((value, axis) => Math.abs(value - zone.position[axis]) > 1e-4)) moves.set(zone.id, footprint.centre) // only count real moves, not float noise
+    if (!footprint) continue
+    const moved = footprint.centre.some((value, axis) => Math.abs(value - zone.position[axis]) > 1e-4) // only count real moves, not float noise
+    const needed = smallestFittingSize(domeFitAcross(footprint))
+    const grows = zone.size !== undefined && sizeOrder(needed) > sizeOrder(zone.size) // its things spread out past its edge
+    if (moved || grows) changes.set(zone.id, { centre: footprint.centre, size: grows ? needed : undefined })
   }
-  if (moves.size === 0) return project // same reference tells the editor nothing changed
+  if (changes.size === 0) return project // same reference tells the editor nothing changed
   const next = cloneProject(project)
   for (const zone of requireScene(next, sceneId).zones ?? []) {
-    const centre = moves.get(zone.id)
-    if (centre) zone.position = centre
+    const change = changes.get(zone.id)
+    if (!change) continue
+    zone.position = change.centre
+    if (change.size) {
+      zone.size = change.size
+      zone.shape = { kind: 'sphere', radius: zoneRadius(change.size) } // keeps the runtime's sphere in step with the size
+    }
   }
   return next
 }
