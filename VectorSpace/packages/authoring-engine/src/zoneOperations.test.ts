@@ -55,6 +55,29 @@ describe('wrapZone', () => {
     expect(zone.size).toBe('extraBig')
   })
 
+  it('wraps zones inside a new zone, which takes their place in any zone around them', () => {
+    let project = wrap(projectWith('a', 'b', 'c'), 'z1', ['a'])
+    project = wrap(project, 'z2', ['b'])
+    project = wrapZone(project, { sceneId: SCENE, zoneId: 'big', objectIds: ['a', 'b'], zoneIds: ['z1', 'z2'], footprint: footprint(3) }).project
+    expect(zonesOf(project).find((zone) => zone.id === 'big')).toMatchObject({ objectIds: ['a', 'b'], zoneIds: ['z1', 'z2'] })
+    project = wrapZone(project, { sceneId: SCENE, zoneId: 'mid', objectIds: ['a', 'c'], zoneIds: ['z1'], footprint: footprint(3) }).project
+    expect(zonesOf(project).find((zone) => zone.id === 'big')).toMatchObject({ zoneIds: ['z2', 'mid'], objectIds: ['a', 'b', 'c'] })
+  })
+
+  it('deleting a zone inside another hands its zones to the one around it', () => {
+    let project = wrap(projectWith('a', 'b', 'c'), 'z1', ['a'])
+    project = wrapZone(project, { sceneId: SCENE, zoneId: 'mid', objectIds: ['a', 'b'], zoneIds: ['z1'], footprint: footprint(2) }).project
+    project = wrapZone(project, { sceneId: SCENE, zoneId: 'big', objectIds: ['a', 'b', 'c'], zoneIds: ['mid'], footprint: footprint(3) }).project
+    project = removeZone(project, SCENE, 'mid')
+    expect(zonesOf(project).find((zone) => zone.id === 'big')?.zoneIds).toEqual(['z1'])
+    project = removeZone(project, SCENE, 'z1')
+    expect(zonesOf(project).find((zone) => zone.id === 'big')?.zoneIds).toBeUndefined()
+  })
+
+  it('refuses a zone that is not in the room', () => {
+    expect(() => wrapZone(projectWith('a'), { sceneId: SCENE, zoneId: 'z1', objectIds: ['a'], zoneIds: ['ghost'], footprint: footprint(1) })).toThrow(/not found/)
+  })
+
   it('refuses the same set of things in a different order', () => {
     const project = wrap(projectWith('a', 'b'), 'z1', ['a', 'b'])
     expect(findZoneWrapping(project, SCENE, ['b', 'a'])?.id).toBe('z1')

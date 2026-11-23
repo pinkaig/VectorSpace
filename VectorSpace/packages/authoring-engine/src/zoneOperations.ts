@@ -59,7 +59,8 @@ const requireZone = (project: ProjectData, sceneId: string, zoneId: string): Zon
 export interface WrapZoneInput {
   sceneId: string // the room the things are in
   zoneId: string // new id, made by the caller like object ids are
-  objectIds: string[] // the selected things
+  objectIds: string[] // the selected things, plus every thing inside the picked zones
+  zoneIds?: string[] // picked zones that go inside the new one
   footprint: WrapFootprint // measured by the viewport with wrapFootprint
 }
 
@@ -73,6 +74,9 @@ export const wrapZone = (project: ProjectData, input: WrapZoneInput): ZoneOperat
   const known = new Set(scene.objects.map((object) => object.id)) // ids of things in this room
   const missing = objectIds.find((id) => !known.has(id)) // any id that isn't in this room
   if (missing) throw new ObjectOperationError(`Object "${missing}" was not found`)
+  const zoneIds = [...new Set(input.zoneIds ?? [])]
+  const missingZone = zoneIds.find((id) => !(scene.zones ?? []).some((zone) => zone.id === id))
+  if (missingZone) throw new ObjectOperationError(`Zone "${missingZone}" was not found`)
   const size = smallestFittingSize(domeFitAcross(input.footprint)) // the smallest round dome that covers them all, sides and top
   const zone: ZoneDefinition = {
     id: input.zoneId,
@@ -81,6 +85,20 @@ export const wrapZone = (project: ProjectData, input: WrapZoneInput): ZoneOperat
     size,
     shape: { kind: 'sphere', radius: zoneRadius(size) }, // kept so the Play runtime still reads a sphere
     position: input.footprint.centre, // sits over the middle of the things, on the floor
+    ...(zoneIds.length > 0 ? { zoneIds } : {}), // the picked zones now sit inside this one
+  }
+  // a picked zone that was inside a bigger zone: the new zone takes its place there, so each zone has one zone around it
+  for (const other of scene.zones ?? []) {
+    if (!other.zoneIds?.some((id) => zoneIds.includes(id))) continue
+    other.zoneIds = [...new Set([...other.zoneIds.filter((id) => !zoneIds.includes(id)), zone.id])]
+  }
+  // every zone around the new one now also wraps its things
+  const around = (zoneId: string) => (scene.zones ?? []).filter((other) => other.zoneIds?.includes(zoneId))
+  const waiting = around(zone.id)
+  while (waiting.length > 0) {
+    const outer = waiting.pop() as ZoneDefinition
+    outer.objectIds = [...new Set([...(outer.objectIds ?? []), ...objectIds])]
+    waiting.push(...around(outer.id))
   }
   scene.zones = [...(scene.zones ?? []), zone] // add to the end so it lists last
   return { project: next, zone }
@@ -110,7 +128,14 @@ export const removeZone = (project: ProjectData, sceneId: string, zoneId: string
   const next = cloneProject(project)
   const scene = requireScene(next, sceneId)
   requireZone(next, sceneId, zoneId) // throws if it's already gone
+  const removed = (scene.zones ?? []).find((zone) => zone.id === zoneId)
   scene.zones = (scene.zones ?? []).filter((zone) => zone.id !== zoneId) // keep every other zone
+  for (const zone of scene.zones) { // the zone around it now holds the zones it held instead
+    if (!zone.zoneIds?.includes(zoneId)) continue
+    const zoneIds = [...new Set([...zone.zoneIds.filter((id) => id !== zoneId), ...(removed?.zoneIds ?? [])])]
+    if (zoneIds.length > 0) zone.zoneIds = zoneIds
+    else delete zone.zoneIds
+  }
   if (Array.isArray(next.rules)) next.rules = next.rules.filter((rule) => rule.zoneId !== zoneId) // drop reactions aimed at this zone
   return next
 }

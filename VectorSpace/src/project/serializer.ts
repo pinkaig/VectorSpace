@@ -24,7 +24,7 @@
  * Larger system guide: https://github.com/gsherman01/Project5_Team17_DoReMi-yaki/wiki/Project-Serialization
  * Links point at the project wiki; migration is still in progress.
  */
-import { Attachment, CardField, CardMedia, CardTask, ProjectData, TextPresentation, TextStyle, cloneProject, defaultAudioSettings, defaultCameraPose, defaultEnvironmentId, defaultProject, isZoneSize } from './model'
+import { Attachment, CardField, CardMedia, CardTask, ProjectData, TextPresentation, TextStyle, ZoneDefinition, cloneProject, defaultAudioSettings, defaultCameraPose, defaultEnvironmentId, defaultProject, isZoneSize } from './model'
 import { createLogger } from '@vectorspace/debugging'
 
 const STORAGE_KEY = 'vectorspace-project-v1'
@@ -204,6 +204,28 @@ const validateSceneZones = (scene: ProjectData['scenes'][number], zoneIds: Set<s
     if (zoneIds.has(zone.id)) throw new Error('Project contains duplicate zone IDs')
     zoneIds.add(zone.id)
     validateAttachments(zone.attachments, attachmentTracker)
+  }
+  validateZonesInZones(scene.zones)
+}
+
+// zones inside zones: each one must be another zone in this room, listed once, and a zone can never end up inside itself
+const validateZonesInZones = (zones: readonly ZoneDefinition[]): void => {
+  const byId = new Map(zones.map((zone) => [zone.id, zone]))
+  for (const zone of zones) {
+    if (zone.zoneIds === undefined) continue
+    const ids: unknown = zone.zoneIds
+    if (!Array.isArray(ids) || new Set(ids).size !== ids.length || !ids.every((id) => typeof id === 'string' && id !== zone.id && byId.has(id))) throw new Error('Project contains a zone holding zones that are not in its room')
+  }
+  for (const zone of zones) { // walk inwards from each zone; meeting it again means a loop
+    const waiting = [...(zone.zoneIds ?? [])]
+    const seen = new Set<string>()
+    while (waiting.length > 0) {
+      const id = waiting.pop() as string
+      if (id === zone.id) throw new Error('Project contains zones inside each other in a loop')
+      if (seen.has(id)) continue
+      seen.add(id)
+      waiting.push(...(byId.get(id)?.zoneIds ?? []))
+    }
   }
 }
 
