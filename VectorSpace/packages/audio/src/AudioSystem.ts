@@ -40,12 +40,16 @@ export interface PlayRequest {
   startAt?: number
   /** Seconds to ramp from silence up to the voice's volume once it starts. Default 0 (no fade). */
   fadeIn?: number
+  /** A label the caller picks (e.g. `rule:<id>`), so it can later stop only the voices it started. Opaque to audio. */
+  tag?: string
 }
 
 export interface VoiceSelector {
   voiceId?: string
   assetId?: string
   channel?: ChannelId
+  /** Only voices played with this tag; combines with assetId/channel like they combine with each other. */
+  tag?: string
 }
 
 export interface AudioSystemOptions {
@@ -149,7 +153,7 @@ export class AudioSystem {
     const voice = new AudioVoice(
       this.backend,
       channelBus.gain,
-      { assetId: req.assetId, channel: resolved.channel, volume: resolved.volume, loop: resolved.loop, rate: resolved.rate, startAtSeconds: req.startAt ?? 0, fadeInSeconds: req.fadeIn },
+      { assetId: req.assetId, channel: resolved.channel, volume: resolved.volume, loop: resolved.loop, rate: resolved.rate, startAtSeconds: req.startAt ?? 0, fadeInSeconds: req.fadeIn, tag: req.tag },
       () => this.notify(),
     )
     this.voices.set(voice.id, voice)
@@ -228,7 +232,8 @@ export class AudioSystem {
       if (sel.voiceId !== undefined) return voice.id === sel.voiceId
       if (sel.assetId !== undefined && voice.assetId !== sel.assetId) return false
       if (sel.channel !== undefined && voice.channel !== sel.channel) return false
-      return sel.assetId !== undefined || sel.channel !== undefined
+      if (sel.tag !== undefined && voice.tag !== sel.tag) return false
+      return sel.assetId !== undefined || sel.channel !== undefined || sel.tag !== undefined // an empty selector matches nothing
     })
   }
 

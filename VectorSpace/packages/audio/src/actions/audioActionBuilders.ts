@@ -33,6 +33,8 @@ export interface PlayAudioOptions {
   fadeIn?: number
   /** Ignore repeat plays of this asset within this many milliseconds. */
   cooldownMs?: number
+  /** A caller-chosen label (e.g. `rule:<id>`), so a later stop can target just this play. */
+  tag?: string
 }
 
 /** Builds a `playAudio` ActionSpec. `assetId` must resolve via the app's AudioResolver at run time. */
@@ -47,28 +49,32 @@ export const playAudioAction = (assetId: string, options: PlayAudioOptions = {})
     ...(options.startAt !== undefined ? { startAt: options.startAt } : {}),
     ...(options.fadeIn !== undefined ? { fadeIn: options.fadeIn } : {}),
     ...(options.cooldownMs !== undefined ? { cooldownMs: options.cooldownMs } : {}),
+    ...(options.tag !== undefined ? { tag: options.tag } : {}),
   },
 })
 
 /** A selector narrowing which voice(s) stop/pause/resume affect. At least one field is required. */
 export type AudioVoiceSelector =
-  | { voiceId: string; assetId?: never; channel?: never }
-  | { assetId: string; voiceId?: never; channel?: never }
-  | { channel: ChannelId; voiceId?: never; assetId?: never }
+  | { voiceId: string; assetId?: never; channel?: never; tag?: never }
+  | { assetId: string; voiceId?: never; channel?: never; tag?: never }
+  | { channel: ChannelId; voiceId?: never; assetId?: never; tag?: never }
+  | { tag: string; voiceId?: never; assetId?: never; channel?: never }
 
 const selectorParams = (sel: AudioVoiceSelector): Record<string, unknown> =>
   'voiceId' in sel && sel.voiceId !== undefined
     ? { voiceId: sel.voiceId }
     : 'assetId' in sel && sel.assetId !== undefined
       ? { assetId: sel.assetId }
-      : { channel: sel.channel }
+      : 'tag' in sel && sel.tag !== undefined
+        ? { tag: sel.tag }
+        : { channel: sel.channel }
 
 export interface StopAudioOptions {
   /** Seconds to fade to silence before stopping. Omitted or 0 stops at once. */
   fadeOut?: number
 }
 
-/** Builds a `stopAudio` ActionSpec targeting one voice, every voice for an asset, or a whole channel. */
+/** Builds a `stopAudio` ActionSpec targeting one voice, every voice for an asset, every voice with a tag, or a whole channel. */
 export const stopAudioAction = (selector: AudioVoiceSelector, options: StopAudioOptions = {}): ActionSpec => ({
   kind: 'stopAudio',
   params: {

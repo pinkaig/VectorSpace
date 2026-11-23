@@ -28,6 +28,7 @@ export interface VoiceState {
   muted: boolean
   loop: boolean
   rate: number
+  tag?: string
   errorMessage?: string
 }
 
@@ -40,6 +41,8 @@ export class AudioVoice {
   readonly id: string
   readonly assetId: string
   readonly channel: ChannelId
+  /** The caller's label from PlayRequest.tag; runtime only, never saved. */
+  readonly tag?: string
   status: VoiceStatus = 'loading'
   loop: boolean
   rate: number
@@ -59,12 +62,13 @@ export class AudioVoice {
   constructor(
     private readonly backend: AudioBackend,
     private readonly channelGain: BackendGain,
-    opts: { assetId: string; channel: ChannelId; volume: number; loop: boolean; rate: number; startAtSeconds: number; fadeInSeconds?: number },
+    opts: { assetId: string; channel: ChannelId; volume: number; loop: boolean; rate: number; startAtSeconds: number; fadeInSeconds?: number; tag?: string },
     private readonly onEvent: VoiceEventHandler,
   ) {
     this.id = `voice-${nextVoiceId++}`
     this.assetId = opts.assetId
     this.channel = opts.channel
+    this.tag = opts.tag
     this.volume = opts.volume
     this.loop = opts.loop
     this.rate = opts.rate
@@ -191,6 +195,7 @@ export class AudioVoice {
       id: this.id,
       assetId: this.assetId,
       channel: this.channel,
+      ...(this.tag !== undefined ? { tag: this.tag } : {}), // only tagged voices carry it, so untagged snapshots look the same
       status: this.status,
       currentTime: this.source?.currentTimeSeconds() ?? 0,
       duration: this.duration,
