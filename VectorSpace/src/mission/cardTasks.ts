@@ -45,9 +45,9 @@ export const parseBlanks = (text: string): CardField[] => {
   return fields
 }
 
-/** The teacher's passage back from its fields: blanks become [hint] or [ ]. */
+/** The teacher's passage back from its fields: blanks become ___, or [hint] if they have one. */
 export const blanksText = (fields: CardField[]): string =>
-  fields.map((field) => (field.locked ? field.label : `[${field.prompt ?? ' '}]`)).join('')
+  fields.map((field) => (field.locked ? field.label : field.prompt ? `[${field.prompt}]` : '___')).join('')
 
 /** One unlocked field per pointer or question. */
 export const promptFields = (prompts: string[]): CardField[] =>
@@ -58,8 +58,50 @@ export const blankCount = (fields: CardField[]) => fields.filter((field) => !fie
 /** A task's fields as a student starts them: every answer empty. */
 export const startFields = (task: CardTask): CardField[] => task.fields.map((field) => ({ ...field, ...(field.locked ? {} : { value: '' }) }))
 
+/** The most tasks a teacher can set; each one is on every fact card. */
+export const MAX_FACT_TASKS = 3
+
+// a card holds every task's fields in one list; the part before ':' says which task a field is from
+const taskOf = (field: CardField) => field.key.split(':')[0]
+/** The card's own free text, kept beside the answers. Never counts as a question. */
+export const OWN_TEXT = 'own'
+/** The card's taskId once it carries every task, rather than one picked task (older saves). */
+export const ALL_TASKS = 'all'
+
+/**
+ * A card's fields for the tasks set now: every task's, with the answers given so far. Answers to a
+ * task the teacher has since removed are dropped, as nothing asks for them any more.
+ */
+export const fieldsForTasks = (tasks: CardTask[], saved: CardField[] = []): CardField[] =>
+  tasks.flatMap((task) => startFields(task).map((field) => {
+    const key = `${task.id}:${field.key}`
+    const value = saved.find((item) => item.key === key)?.value
+    return { ...field, key, ...(value && !field.locked ? { value } : {}) }
+  }))
+
+/** The fields of each task in turn, with its kind. A blank has no label of its own; a question does. */
+export const groupByTask = (fields: CardField[]): { taskId: string; kind: CardTask['kind']; fields: CardField[] }[] => {
+  const groups: { taskId: string; kind: CardTask['kind']; fields: CardField[] }[] = []
+  for (const field of fields) {
+    if (field.key === OWN_TEXT) continue
+    const last = groups.at(-1)
+    if (last && last.taskId === taskOf(field)) last.fields.push(field)
+    else groups.push({ taskId: taskOf(field), kind: 'prompts', fields: [field] })
+  }
+  for (const group of groups) if (group.fields.some((field) => field.locked || field.label === '')) group.kind = 'blanks'
+  return groups
+}
+
+/** A fact card's visible text: what the student wrote, then each task they have answered something in. */
+export const factCardBody = (own: string, fields: CardField[]): string =>
+  [own.trim(), ...groupByTask(fields).map((group) => {
+    const answered = group.fields.filter((field) => !field.locked && (field.value ?? '').trim() !== '')
+    if (answered.length === 0) return '' // visitors never see an empty question
+    return cardBody(group.kind, group.kind === 'blanks' ? group.fields : answered)
+  })].filter(Boolean).join('\n\n')
+
 /** Every blank or question has an answer. */
-export const isComplete = (fields: CardField[]) => fields.every((field) => field.locked || (field.value ?? '').trim() !== '')
+export const isComplete = (fields: CardField[]) => fields.every((field) => field.locked || field.key === OWN_TEXT || (field.value ?? '').trim() !== '')
 
 /**
  * The card's visible text, built from the answers. Blanks: the passage with the
@@ -84,7 +126,7 @@ export const tidyCardTasks = (tasks: CardTask[]): CardTask[] =>
         ? task.fields.filter((field) => field.label.trim() !== '').map((field) => ({ ...field, label: field.label.trim() }))
         : task.fields,
     }))
-    .filter((task) => task.title !== '' || blankCount(task.fields) > 0)
+    .filter((task) => blankCount(task.fields) > 0)
 
 export type TaskStatus = { state: 'todo' } | { state: 'started' | 'done'; objectName: string; objectId: string }
 
@@ -94,8 +136,11 @@ export const taskStatus = (project: ProjectData, task: CardTask): TaskStatus => 
   for (const scene of project.scenes) {
     for (const object of scene.objects) {
       for (const attachment of object.attachments ?? []) {
-        if (attachment.kind !== 'text' || attachment.presentation.taskId !== task.id) continue
-        const fields = attachment.presentation.fields ?? []
+        if (attachment.kind !== 'text') continue
+        // a card carries every task (this one's fields by key), or in an older save the one it was started from
+        const { taskId, fields: all = [] } = attachment.presentation
+        const fields = taskId === task.id ? all : taskId === ALL_TASKS ? all.filter((field) => taskOf(field) === task.id) : []
+        if (blankCount(fields) === 0 || (taskId === ALL_TASKS && fields.every((field) => field.locked || !(field.value ?? '').trim()))) continue
         if (isComplete(fields)) return { state: 'done', objectName: object.name, objectId: object.id }
         started ??= { state: 'started', objectName: object.name, objectId: object.id }
       }

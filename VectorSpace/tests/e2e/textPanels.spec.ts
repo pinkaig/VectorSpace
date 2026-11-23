@@ -93,7 +93,7 @@ test('an info card shows its media slot (unavailable offline), ignores clicks el
   await page.keyboard.press('Enter')
   await expect(card).toBeVisible()
 
-  await card.getByRole('button', { name: 'Close' }).click()
+  await card.getByRole('button', { name: 'Close', exact: true }).click()
   await expect(card).toBeHidden()
   await expect(page.getByText('Playing · exactly what visitors will see')).toBeVisible()
 })
@@ -116,4 +116,40 @@ test('an info card shows by itself when a tour reaches its exhibit, with no reac
   await page.getByRole('button', { name: 'Tour spots' }).click()
   await page.getByRole('button', { name: 'Next spot' }).click()
   await expect(page.getByRole('dialog', { name: 'Welcome' })).toBeVisible({ timeout: 10_000 })
+})
+
+test('a hotspot opens the card beside its thing, and the card is listed as an editable reaction', async ({ page }) => {
+  const project = structuredClone(demoProject) as { rules: unknown[]; scenes: { zones: unknown[]; objects: { attachments?: { id: string; presentation?: Record<string, unknown> }[] }[] }[] }
+  project.rules = []
+  project.scenes[0].zones = []
+  Object.assign(project.scenes[0], { startCamera: { position: [0, 1.6, 4], target: [0, 1.2, 0] } }) // facing the thing
+  const thing = project.scenes[0].objects[0]
+  Object.assign(thing, { transform: { position: [0, 0.55, -4], rotation: [0, 0, 0], scale: [1, 1, 1] } }) // Play starts in the middle of the room
+  thing.attachments = thing.attachments!.filter((item) => item.id === 'att-welcome')
+  thing.attachments[0].presentation = { mode: 'card', title: 'Meet the T-rex' }
+  await page.addInitScript((value) => {
+    localStorage.setItem('vectorspace-project-v1', JSON.stringify(value))
+  }, project)
+
+  await openEditor(page)
+  await page.getByRole('button', { name: 'Play', exact: true }).click()
+  const hotspot = page.getByRole('button', { name: 'Explore Welcome Sign' })
+  await hotspot.click()
+  const card = page.getByRole('dialog', { name: 'Meet the T-rex' })
+  await expect(card).toBeVisible()
+  await expect(card).toHaveAttribute('data-side', /left|right/)
+  await expect(hotspot).toBeHidden() // the hint goes while its card is open
+  await card.getByRole('button', { name: 'Look closer' }).click()
+  await page.waitForTimeout(2500)
+  await expect(card).toBeInViewport({ ratio: 1 })
+  await card.getByRole('button', { name: 'Close', exact: true }).click()
+  await expect(hotspot).toBeVisible()
+  await page.keyboard.press('Escape')
+
+  // editor: the card is reaction 1; changing it saves a rule that replaces the built-in click
+  await page.locator('.Tutorial-steps button').nth(2).click()
+  await page.getByRole('button', { name: /Reaction 1: when someone clicks it, then show a card/ }).click()
+  await page.getByRole('button', { name: 'After 5s' }).click()
+  await expect.poll(() => page.evaluate(() => localStorage.getItem('vectorspace-project-v1')), { timeout: 10_000 }).toContain('card-click:att-welcome')
+  await expect(page.getByRole('button', { name: 'Reset' })).toBeVisible()
 })

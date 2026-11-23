@@ -181,9 +181,9 @@ export function useSceneEditing({ project, scene, selected, setSelectedId, commi
   }
 
   // adds a reaction with any WHEN to the selected object as one undoable step; returns its id, or null if nothing is selected
-  const addRule = (when: ReactionWhen, choice: ReactionChoice): string | null => {
+  const addRule = (when: ReactionWhen, choice: ReactionChoice, ruleId?: string): string | null => {
     if (!selected) return null
-    const result = addEditorRule(project, scene.id, selected.id, when, choice)
+    const result = addEditorRule(project, scene.id, selected.id, when, choice, ruleId)
     commit('Add reaction', result.project) // one undo removes the reaction (and its message, if any)
     return result.ruleId // lets the Reactions tab track the saved reaction it just made
   }

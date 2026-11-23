@@ -38,11 +38,11 @@ import {
 } from '../../packages/interaction/src/index'
 import { createPlayRun } from './playRun' // run lifecycle moved out to keep this file smaller
 import { AudioSystem, WebAudioBackend, registerAudioActions } from '../../packages/audio/src/index'
-import { clickPanelFor, registerMediaActions } from '../runtime/builtInInteractions'
+import { clickPanelFor, panelOwner, registerMediaActions } from '../runtime/builtInInteractions'
 import { createInRoomMedia } from './inRoomMedia'
 import { resolveLocalMedia } from '../runtime/mediaLibrary'
 import { TextLibrary, TextSystem, createTextEventBridge, registerTextActions } from '../../packages/text/src/index'
-import TextPanelHost from '../runtime/TextPanelHost'
+import TextPanelHost, { type CardView } from '../runtime/TextPanelHost'
 import { audioResolver } from '../content/audioResolution'
 // Import only for its module-load side effect: registers the bundled public/audio/ catalog
 // into audioResolver's map. See audioAssets.ts — empty until real clips ship.
@@ -258,6 +258,10 @@ export interface ViewportHandle {
   goToSpot: (objectId: string | null) => void
   /** Play mode: a tour spot's floor marker in viewport pixels, or null when behind the visitor. */
   spotScreenPoint: (objectId: string | null) => { x: number; y: number } | null
+  /** Play: where a thing's hotspot goes, or null while it is out of sight or its card is open. */
+  hotspotPoint: (objectId: string) => { x: number; y: number } | null
+  /** Play: the visitor clicked a thing's hotspot, the same as clicking the thing. */
+  clickObject: (objectId: string) => void
   /** A thing's shape as a box in its own space (before its move, turn and size), or null while it is still loading. */
   localBoundsOf: (objectId: string) => THREE.Box3 | null
   /** The room floor's height, where zone domes stand. */
@@ -384,9 +388,11 @@ const Viewport = forwardRef<ViewportHandle, ViewportProps>(function Viewport(
   const viewActionsRef = useRef<Pick<ViewportHandle, 'setViewPreset' | 'zoomBy' | 'focusSelected' | 'frameAll'>>({
     setViewPreset: () => {}, zoomBy: () => {}, focusSelected: () => {}, frameAll: () => {},
   })
+  // Set by the setup effect; the info card's side of Play: where its thing is on screen, and Look closer (TextPanelHost).
+  const cardViewRef = useRef<CardView>({ boxFor: () => null, lookCloser: () => {} })
   // Set by the setup effect; play-mode movement the runtime's controls call through the handle.
-  const playActionsRef = useRef<Pick<ViewportHandle, 'goToSpot' | 'spotScreenPoint'>>({
-    goToSpot: () => {}, spotScreenPoint: () => null,
+  const playActionsRef = useRef<Pick<ViewportHandle, 'goToSpot' | 'spotScreenPoint' | 'hotspotPoint' | 'clickObject'>>({
+    goToSpot: () => {}, spotScreenPoint: () => null, hotspotPoint: () => null, clickObject: () => {},
   })
   // Set by the setup effect; measures a thing's shape for wrapping it in a zone (editor/zoneFootprint.ts).
   const localBoundsRef = useRef<(objectId: string) => THREE.Box3 | null>(() => null)
@@ -444,6 +450,8 @@ const Viewport = forwardRef<ViewportHandle, ViewportProps>(function Viewport(
     setJoystick: (x, z) => { joystickRef.current = { x, z } },
     goToSpot: (objectId) => playActionsRef.current.goToSpot(objectId),
     spotScreenPoint: (objectId) => playActionsRef.current.spotScreenPoint(objectId),
+    hotspotPoint: (objectId) => playActionsRef.current.hotspotPoint(objectId),
+    clickObject: (objectId) => playActionsRef.current.clickObject(objectId),
     localBoundsOf: (objectId) => localBoundsRef.current(objectId),
     floorHeight: () => floorHeightRef.current(),
     floorAcross: () => floorAcrossRef.current(),
@@ -710,7 +718,7 @@ const Viewport = forwardRef<ViewportHandle, ViewportProps>(function Viewport(
       occupiedZoneIds, // so leave() can fire zone exits for the zones the visitor is standing in
       stopAudio: () => audio.stopAll(),
       onClick: (objectId) => { // built-in click card/video needs the text system, so it stays here
-        const panel = clickPanelFor((dataRef.current.objects as readonly SceneObject[]).find((object) => object.id === objectId))
+        const panel = clickPanelFor((dataRef.current.objects as readonly SceneObject[]).find((object) => object.id === objectId), dataRef.current.rules)
         if (panel) {
           const handle = text.open(panel)
           effects.add(() => handle.close())
@@ -796,12 +804,53 @@ const Viewport = forwardRef<ViewportHandle, ViewportProps>(function Viewport(
       getFloorY: () => grid.position.y,
     })
     cancelGlideRef.current = playMovement.cancel
+    const sightRay = new THREE.Raycaster()
+    const hotspotSight = new Map<string, { at: number; blocked: boolean }>()
     playActionsRef.current = {
       goToSpot: (objectId) => {
         if (dataRef.current.runtimeMode !== 'play') return
         playMovement.goToSpot(objectId, objectId === null ? undefined : () => emitRuntimeEvent({ kind: 'click', objectId }))
       },
       spotScreenPoint: playMovement.spotScreenPoint,
+      hotspotPoint: (objectId) => {
+        const objects = dataRef.current.objects as readonly SceneObject[]
+        // no hint over a thing whose card is already showing
+        if (text.store.getSnapshot().panels.some((panel) => panelOwner(objects, panel.attachmentId)?.id === objectId)) return null
+        const box = playMovement.objectScreenBox(objectId)
+        if (!box) return null
+        // a wall in between hides it; asked a few times a second, as a ray through the room is not free
+        const now = performance.now()
+        let sight = hotspotSight.get(objectId)
+        if (!sight || now - sight.at > 200) {
+          const toward = box.world.clone().sub(camera.position)
+          sightRay.set(camera.position, toward.clone().normalize())
+          sightRay.far = toward.length()
+          sight = { at: now, blocked: sightRay.intersectObject(environmentGroup, true).length > 0 }
+          hotspotSight.set(objectId, sight)
+        }
+        if (sight.blocked) return null
+        // a sign already floats above a thing with one, so its hotspot sits on the thing
+        const hasSign = objects.find((object) => object.id === objectId)?.attachments?.some((item) => item.kind === 'text' && item.presentation.inRoom)
+        return hasSign ? box.centre : box.above
+      },
+      clickObject: (objectId) => {
+        if (text.store.getSnapshot().modalOpen) return
+        emitRuntimeEvent({ kind: 'click', objectId })
+      },
+    }
+    cardViewRef.current = {
+      boxFor: (attachmentId) => {
+        if (dataRef.current.runtimeMode !== 'play') return null
+        const owner = panelOwner(dataRef.current.objects as readonly SceneObject[], attachmentId)
+        const box = owner ? playMovement.objectScreenBox(owner.id) : null
+        if (!box) return null
+        const frame = mount.getBoundingClientRect()
+        return { left: box.left + frame.left, right: box.right + frame.left, top: box.top + frame.top, bottom: box.bottom + frame.top }
+      },
+      lookCloser: (attachmentId) => {
+        const owner = panelOwner(dataRef.current.objects as readonly SceneObject[], attachmentId)
+        if (owner && dataRef.current.runtimeMode === 'play') playMovement.goToSpot(owner.id)
+      },
     }
 
     let interactionController: ReturnType<typeof createViewportInteractionController>
@@ -1141,7 +1190,8 @@ const Viewport = forwardRef<ViewportHandle, ViewportProps>(function Viewport(
       requestRenderRef.current = () => {}
       inRoom.dispose()
       wallFade.dispose()
-      playActionsRef.current = { goToSpot: () => {}, spotScreenPoint: () => null }
+      playActionsRef.current = { goToSpot: () => {}, spotScreenPoint: () => null, hotspotPoint: () => null, clickObject: () => {} }
+      cardViewRef.current = { boxFor: () => null, lookCloser: () => {} }
       localBoundsRef.current = () => null
       floorHeightRef.current = () => 0
       floorAcrossRef.current = () => Infinity
@@ -1360,7 +1410,7 @@ const Viewport = forwardRef<ViewportHandle, ViewportProps>(function Viewport(
       </div>
       )}
       <AssetStatusBadge descriptor={selectedAssetDescriptor} onRetry={retrySelectedAsset} />
-      <TextPanelHost text={text} />
+      <TextPanelHost text={text} cardView={cardViewRef} />
     </div>
   )
 })

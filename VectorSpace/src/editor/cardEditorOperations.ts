@@ -20,6 +20,7 @@
  * docs/handover/info-card-work-package.md steps A4 and A5.
  */
 /******************************************************************************/
+import { cardReactionId } from '../runtime/builtInInteractions'
 import { cloneProject, type CardField, type CardMedia, type ProjectData, type SceneObject, type TextAssetMeta, type TextAttachment, type VideoAttachment, type ZoneDefinition } from '../project/model'
 
 // every text asset a card creates starts with this; rule clean-up only touches 'message-' assets, so cards are never swept up by it
@@ -137,6 +138,8 @@ export const removeObjectCard = (project: ProjectData, sceneId: string, objectId
   const existing = object && findCard(next, object)
   if (!object || !existing) return project
   object.attachments = object.attachments?.filter((item) => item.id !== existing.attachment.id)
+  // the card's own reaction (if it was edited) goes with it
+  if (next.rules) next.rules = next.rules.filter((rule) => rule.id !== cardReactionId(existing.attachment.id))
   // a card's text belongs to that card alone (it is created with it), so it goes too, unless something else still shows it
   const stillUsed = next.scenes.some((scene) =>
     [...scene.objects, ...(scene.zones ?? [])].some((host) => host.attachments?.some((item) => item.assetId === existing.attachment.assetId)))

@@ -20,7 +20,7 @@
  */
 import type { ActionRegistry } from '../../packages/interaction/src/index'
 import type { TextSystem } from '../../packages/text/src/index'
-import type { CardMedia, SceneObject, TextAttachment, VideoAttachment } from '../project/model'
+import type { CardMedia, InteractionRule, SceneObject, TextAttachment, VideoAttachment } from '../project/model'
 
 const isCard = (item: NonNullable<SceneObject['attachments']>[number]): item is TextAttachment =>
   item.kind === 'text' && item.presentation.mode === 'card'
@@ -33,14 +33,37 @@ export const videoPopup = (object: Pick<SceneObject, 'name'>, video: VideoAttach
   presentation: { mode: 'card', title: object.name, media: { kind: 'video', assetId: video.assetId, ...(play ? { play } : {}) } }, // a reaction's video starts playing; a plain click still waits for the visitor
 })
 
+/**
+ * The id of the reaction a student's edit of "someone clicks it, show its card" is saved under.
+ * A new fact card shows that reaction in the Reactions tab without saving a rule; only editing
+ * it writes one, with this id. Taking this feature back out leaves every save valid.
+ */
+export const cardReactionId = (cardId: string): string => `card-click:${cardId}`
+
+/** The card's own reaction once the student edited it: that rule, not the built-in click, shows the card. */
+export const cardReaction = (rules: readonly InteractionRule[], cardId: string): InteractionRule | undefined =>
+  rules.find((rule) => rule.id === cardReactionId(cardId))
+
 /** The panel a click on this thing opens: its info card, else its video, else nothing. */
-export const clickPanelFor = (object: SceneObject | undefined): TextAttachment | undefined => {
+export const clickPanelFor = (object: SceneObject | undefined, rules: readonly InteractionRule[] = []): TextAttachment | undefined => {
   if (!object || object.visible === false || object.enabled === false) return undefined
   const card = object.attachments?.find(isCard)
-  if (card) return card
+  if (card) return cardReaction(rules, card.id) ? undefined : card
   const video = object.attachments?.find((item): item is VideoAttachment => item.kind === 'video')
   return video ? videoPopup(object, video) : undefined
 }
+
+/** The things in a room a visitor can interact with: a card, a video, or a reaction. Each gets a hotspot in Play. */
+export const interactiveObjects = (objects: readonly SceneObject[], rules: readonly InteractionRule[]): SceneObject[] => {
+  // "arrives in a room" and "closes a card" reactions start by themselves, so they give a thing no hotspot
+  const reacts = new Set(rules.filter((rule) => rule.triggers.some((trigger) => trigger !== 'sceneStart' && trigger !== 'panelClosed')).map((rule) => rule.objectId))
+  return objects.filter((object) => object.visible !== false && object.enabled !== false
+    && (object.attachments?.some((item) => isCard(item) || item.kind === 'video') || reacts.has(object.id)))
+}
+
+/** The thing a pop-up belongs to: the one carrying its card, or its video. */
+export const panelOwner = (objects: readonly SceneObject[], attachmentId: string): SceneObject | undefined =>
+  objects.find((object) => object.attachments?.some((item) => item.id === attachmentId || `video:${item.id}` === attachmentId))
 
 /**
  * playMedia opens the named video attachment in a pop-up; stopMedia closes it.

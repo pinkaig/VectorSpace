@@ -8,7 +8,8 @@
  * @responsibility
  * Selects the active scene and mounts a read-only Viewport in play mode, with the
  * visitor's controls over it: Back to building, the room name, and the three ways to
- * move (Tap to go, Walk with a joystick or WASD, Tour spots).
+ * move (Tap to go, Walk with a joystick or WASD, Tour spots). A hotspot floats over every
+ * thing that does something (a card, a video or a reaction); clicking it clicks the thing.
  *
  * @inputs
  * RuntimeViewProps: ProjectData and an exit callback.
@@ -29,6 +30,7 @@ import AudioControls from "./AudioControls";
 import Viewport, { type PlayMove, type ViewportHandle } from "../viewport/Viewport";
 import { ProjectData } from "../project/model";
 import { AssetGate } from "../content/AssetGate";
+import { interactiveObjects } from "./builtInInteractions";
 import { isTypingTarget } from "../viewport/viewportTypes";
 import { doorsFor, OPPOSITE_SIDE, type RoomSide } from "../editor/roomLayout";
 
@@ -225,6 +227,25 @@ export default function RuntimeView({ project, onExit, title, exitLabel = "Back 
     return () => cancelAnimationFrame(frame);
   }, [moveBy, spots]);
 
+  // Hotspots: a hint over every thing that does something, re-placed each frame like the tour markers
+  const hotspots = useMemo(() => interactiveObjects(scene.objects, project.rules ?? []), [scene, project.rules]);
+  const hotspotRefs = useRef<(HTMLButtonElement | null)[]>([]);
+  useEffect(() => {
+    let frame = 0;
+    const place = () => {
+      frame = requestAnimationFrame(place);
+      hotspots.forEach((object, index) => {
+        const hotspot = hotspotRefs.current[index];
+        if (!hotspot) return;
+        const point = viewportRef.current?.hotspotPoint(object.id) ?? null;
+        hotspot.style.display = point ? "" : "none";
+        if (point) hotspot.style.transform = `translate(${point.x}px, ${point.y}px) translate(-50%, -50%)`;
+      });
+    };
+    place();
+    return () => cancelAnimationFrame(frame);
+  }, [hotspots]);
+
   const spot = spots[Math.min(spotIndex, spots.length - 1)];
 
   return (
@@ -257,6 +278,20 @@ export default function RuntimeView({ project, onExit, title, exitLabel = "Back 
         arriveFrom={room.arrivedFrom}
       />
       </AssetGate>
+
+      <div className="play-hotspot-layer">
+        {hotspots.map((object, index) => (
+          <button
+            key={object.id}
+            ref={(element) => { hotspotRefs.current[index] = element; }}
+            className="play-hotspot"
+            style={{ display: "none" }}
+            onClick={() => viewportRef.current?.clickObject(object.id)}
+            title={object.name}
+            aria-label={`Explore ${object.name}`}
+          />
+        ))}
+      </div>
 
       <div className="play-banner">
         <span>{title ?? "Playing · exactly what visitors will see"}</span>

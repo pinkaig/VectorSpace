@@ -175,6 +175,32 @@ export const createPlayMovement = ({ scene, camera, mount, objectsGroup, environ
       const ndc = spot.marker.clone().project(camera)
       return { x: ((ndc.x + 1) / 2) * mount.clientWidth, y: ((1 - ndc.y) / 2) * mount.clientHeight }
     },
+    /** A thing's outline in viewport pixels and the point just above it, or null when it's behind the visitor. */
+    objectScreenBox: (objectId: string) => {
+      const mesh = objectsGroup.getObjectByName(objectId)
+      if (!mesh) return null
+      const box = new THREE.Box3().setFromObject(mesh)
+      if (box.isEmpty()) return null
+      const centre = box.getCenter(new THREE.Vector3())
+      if (centre.clone().applyMatrix4(camera.matrixWorldInverse).z > -0.3) return null
+      const toScreen = (point: THREE.Vector3) => {
+        const ndc = point.clone().project(camera)
+        return { x: ((ndc.x + 1) / 2) * mount.clientWidth, y: ((1 - ndc.y) / 2) * mount.clientHeight }
+      }
+      const outline = { left: Infinity, right: -Infinity, top: Infinity, bottom: -Infinity }
+      for (let corner = 0; corner < 8; corner += 1) {
+        const point = new THREE.Vector3(corner & 1 ? box.max.x : box.min.x, corner & 2 ? box.max.y : box.min.y, corner & 4 ? box.max.z : box.min.z)
+        // a corner behind the visitor has no place on screen
+        if (point.clone().applyMatrix4(camera.matrixWorldInverse).z > -0.1) continue
+        const at = toScreen(point)
+        outline.left = Math.min(outline.left, at.x)
+        outline.right = Math.max(outline.right, at.x)
+        outline.top = Math.min(outline.top, at.y)
+        outline.bottom = Math.max(outline.bottom, at.y)
+      }
+      const above = new THREE.Vector3(centre.x, box.max.y + 0.25, centre.z)
+      return { ...outline, centre: toScreen(centre), above: toScreen(above), world: centre }
+    },
     cancel: () => {
       glide = null
     },

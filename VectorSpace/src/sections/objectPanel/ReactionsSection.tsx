@@ -14,13 +14,14 @@
  * one undo step. A half-made reaction lives only in this component and is dropped when another
  * reaction is opened or the tab is left. A reaction can't close and show the same fact card, or
  * that card would pop back up forever. After a first fact card is saved, a box suggests what to
- * add next.
+ * add next. A fact card's own click reaction is listed first, saved as a rule only once edited.
  *
  * @copyright   Copyright (C) 2026 DigiPen Institute of Technology.
  *              Reproduction or disclosure of this file or its contents without the
  *              prior written consent of DigiPen Institute of Technology is prohibited.
  */
 /******************************************************************************/
+import { cardReactionId } from '../../runtime/builtInInteractions'
 import { useRef, useState, useLayoutEffect, useEffect } from 'react'
 import { Check, ChevronDown, Pencil, Play, Trash2 } from 'lucide-react'
 import { TRIGGERS, WHEN_PICKER, isTriggerName, triggerLabel, type ActionSpec, type InteractionRule, type TextAssetMeta } from '@vectorspace/project'
@@ -163,7 +164,8 @@ interface OpenReactionProps {
   roomVideos: readonly RoomCard[] // every video in this room, for "Which video?"
   suggestCard?: RoomCard // this object's card, when another reaction already shows it
   textAssets: readonly TextAssetMeta[]
-  onAdd: (when: ReactionWhen, choice: ReactionChoice) => string | null
+  onAdd: (when: ReactionWhen, choice: ReactionChoice, ruleId?: string) => string | null
+  builtIn?: boolean // the fact card's own reaction, not saved as a rule until it's changed
   onUpdate?: (ruleId: string, when: ReactionWhen, choice: ReactionChoice) => void
   onRemove: (ruleId: string) => void
   onSaved: (ruleId: string) => void // a draft just became a saved reaction
@@ -175,7 +177,7 @@ interface OpenReactionProps {
 type SaveOverrides = { sound?: string; colour?: string; words?: string; card?: string | null; thenCard?: string | null; thenVideo?: string | null; firstTime?: boolean; wait?: number; autoClose?: boolean; loop?: boolean; muted?: boolean; volume?: VolumeLevel }
 
 // the one reaction being edited: WHEN and THEN buttons, their follow-ups, and Delete / Try it / Done
-function OpenReaction({ num, rule, presetThen, cardId, videoId, roomName, roomVideos, roomCards, suggestCard, textAssets, onAdd, onUpdate, onRemove, onSaved, onClose, openWhen }: OpenReactionProps) {
+function OpenReaction({ builtIn, num, rule, presetThen, cardId, videoId, roomName, roomVideos, roomCards, suggestCard, textAssets, onAdd, onUpdate, onRemove, onSaved, onClose, openWhen }: OpenReactionProps) {
   const initial = rule ? picksFrom(rule, textAssets) : null // fills the pickers for Edit
   const [when, setWhen] = useState<string | null>(initial?.when ?? null)
   const [whenCard, setWhenCard] = useState<string | null>(initial?.whenCard ?? null) // the card whose closing starts it
@@ -205,6 +207,9 @@ function OpenReaction({ num, rule, presetThen, cardId, videoId, roomName, roomVi
       setFirstTime(initial.firstTime); setWait(initial.wait); setAutoClose(initial.autoClose); setLoop(initial.loop); setVolume(initial.volume); setThenCard(initial.thenCard) ; setThenVideo(initial.thenVideo) ; setMuted(initial.muted) // the option rows and THEN card follow undo too
     }
   }
+
+  // the fact card's own reaction always shows that card, so only its WHEN and options can change
+  const isCardOwn = !!rule && !!cardId && rule.id === cardReactionId(cardId)
 
   const cardRef = useRef<HTMLDivElement>(null)
   const whenRef = useRef<HTMLButtonElement>(null)
@@ -249,9 +254,9 @@ function OpenReaction({ num, rule, presetThen, cardId, videoId, roomName, roomVi
         : choice.action === 'playAudio' ? { ...choice, ...((over.loop ?? loop) ? { loop: true } : {}), volume: VOLUME[over.volume ?? volume] }
           : choice.action === 'playVideo' ? { ...choice, ...((over.loop ?? loop) ? { loop: true } : {}), ...((over.muted ?? muted) ? { muted: true } : {}) } // video's Play it + Sound
             : choice
-    if (rule) onUpdate?.(rule.id, fullWhen, fullChoice)
+    if (rule && !builtIn) onUpdate?.(rule.id, fullWhen, fullChoice)
     else {
-      const id = onAdd(fullWhen, fullChoice)
+      const id = onAdd(fullWhen, fullChoice, builtIn ? rule?.id : undefined)
       if (id) onSaved(id) // the draft is now a real reaction
     }
   }
@@ -374,7 +379,7 @@ function OpenReaction({ num, rule, presetThen, cardId, videoId, roomName, roomVi
         )}
 
         <div className="react-label then">THEN</div>
-        <button ref={thenRef} className={chipClass(!!then || !!oldThenLabel, picker === 'then', true)} aria-haspopup="dialog" aria-expanded={picker === 'then'} onClick={() => openPicker('then')}>
+        <button ref={thenRef} className={chipClass(!!then || !!oldThenLabel, picker === 'then', true)} aria-haspopup="dialog" aria-expanded={picker === 'then'} disabled={isCardOwn} title={isCardOwn ? 'This is the fact card\'s own reaction. Add another reaction to do something else.' : undefined} onClick={() => openPicker('then')}>
           <span className="react-chip-text">{then ? thenLabel[then] : oldThenLabel ?? 'pick what happens'}</span>
           <ChevronDown size={14} aria-hidden="true" />
         </button>
@@ -390,7 +395,8 @@ function OpenReaction({ num, rule, presetThen, cardId, videoId, roomName, roomVi
                     options={audioAssetCatalog.map((asset) => ({ value: asset.assetId, label: asset.label }))}
                     onChange={(value) => { setSoundId(value); save(when, then, { sound: value }) }} />
                 )}
-                {then === 'showCard' && (
+                {then === 'showCard' && isCardOwn && <span className="react-extra-value">{roomCards.find((card) => card.id === cardId)?.title ?? 'Its fact card'}</span>}
+                {then === 'showCard' && !isCardOwn && (
                   <FollowUpCycle tone="then" label="Card" value={thenCard ?? cardId ?? ''}
                     options={showableCards(when, whenCard).map((card) => ({ value: card.id, label: card.title }))}
                     onChange={(value) => { setThenCard(value); save(when, then, { thenCard: value }) }} />
@@ -454,9 +460,12 @@ function OpenReaction({ num, rule, presetThen, cardId, videoId, roomName, roomVi
       )}
 
       <div className="react-editor-actions">
-        <button className="react-delete" onClick={() => { if (rule) onRemove(rule.id); onClose() }}>
-          <Trash2 size={14} aria-hidden="true" />Delete
-        </button>
+        {/* the card's own reaction goes when the card does; an edited one can go back to how it started */}
+        {!builtIn && (
+          <button className="react-delete" onClick={() => { if (rule) onRemove(rule.id); onClose() }}>
+            <Trash2 size={14} aria-hidden="true" />{isCardOwn ? 'Reset' : 'Delete'}
+          </button>
+        )}
         {/* shown as in the prototype; it starts working with the Try it ticket */}
         <button className="react-tryit" disabled title="Coming soon">
           <Play size={14} aria-hidden="true" />Try it
@@ -479,7 +488,7 @@ function OpenReaction({ num, rule, presetThen, cardId, videoId, roomName, roomVi
   )
 }
 
-export function ReactionsSection({ rules, cardId, videoId, roomName, roomCards = [], roomVideos = [], textAssets = [], suggest, onDismissSuggest, onAdd, onUpdate, onRemove, makeFirst, onMakeFirstHandled }: {
+export function ReactionsSection({ rules: savedRules, cardId, videoId, roomName, roomCards = [], roomVideos = [], textAssets = [], suggest, onDismissSuggest, onAdd, onUpdate, onRemove, makeFirst, onMakeFirstHandled }: {
   rules: InteractionRule[]
   cardId?: string     // the object's info card attachment, if it has one
   videoId?: string    // the object's video attachment, if it has one
@@ -489,12 +498,18 @@ export function ReactionsSection({ rules, cardId, videoId, roomName, roomCards =
   textAssets?: readonly TextAssetMeta[] // so Edit can show an older reaction's message
   suggest?: boolean   // a fact card was just made: suggest what to add next
   onDismissSuggest?: () => void
-  onAdd: (when: ReactionWhen, choice: ReactionChoice) => string | null
+  onAdd: (when: ReactionWhen, choice: ReactionChoice, ruleId?: string) => string | null
   onUpdate?: (ruleId: string, when: ReactionWhen, choice: ReactionChoice) => void
   onRemove: (ruleId: string) => void
   makeFirst? : number // "Make my first one": a new number opens a draft with WHEN showing
   onMakeFirstHandled?: () => void // called once the request is used, so a remound does not repeat it
 }) {
+  // a fact card always shows when its thing is clicked, so that is the first reaction in the list,
+  // until the student changes it and it becomes a saved rule (runtime/builtInInteractions.ts)
+  const builtInRule: InteractionRule | null = cardId && !savedRules.some((rule) => rule.id === cardReactionId(cardId))
+    ? { id: cardReactionId(cardId), triggers: ['click'], actions: [{ kind: 'showPanel', params: { attachmentId: cardId } }] }
+    : null
+  const rules = builtInRule ? [builtInRule, ...savedRules] : savedRules
   const [openId, setOpenId] = useState<string | null>(null) // a rule id, DRAFT, or nothing open
   const [preset, setPreset] = useState<ThenAction | null>(null)
   // an undo can remove the open reaction; then nothing is open, so "+ Add reaction" comes back
@@ -548,16 +563,14 @@ export function ReactionsSection({ rules, cardId, videoId, roomName, roomCards =
       {rules.length === 0 && activeId === null && (
         <div className="react-empty">
           <b>No reactions yet.</b>{' '}
-          {cardId
-            ? 'Its fact card already shows when visitors click it or reach it on a tour. Add a reaction to do more.'
-            : videoId
+          {videoId
               ? 'Its video already opens when visitors click it or reach it on a tour. Add a reaction to do more.'
               : 'Visitors can look at this exhibit, but nothing happens when they click it or walk near.'}
         </div>
       )}
 
       {rules.map((rule, index) => activeId === rule.id
-        ? <OpenReaction key={`open-${rule.id}`} num={index + 1} rule={rule} suggestCard={suggestFor(rule.id)} onSaved={setOpenId} {...shared} />
+        ? <OpenReaction key={`open-${rule.id}`} builtIn={rule === builtInRule} num={index + 1} rule={rule} suggestCard={suggestFor(rule.id)} onSaved={setOpenId} {...shared} />
         : <RuleCard key={rule.id} rule={rule} num={index + 1} roomCards={roomCards} roomVideos={roomVideos} onEdit={() => setOpenId(rule.id)} />)}
 
       {activeId === DRAFT && <OpenReaction key="draft" num={rules.length + 1} presetThen={preset} suggestCard={suggestFor()} onSaved={setOpenId} openWhen={whenRequest} {...shared} />}
