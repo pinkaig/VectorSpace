@@ -56,6 +56,9 @@ export interface PlayRun {
   leave: () => void // call before switching rooms, while the old room is still loaded
 }
 
+// "Play it: While there": a walk-in sound that should stop when the visitor walks out
+const isWhileThere = (action: ActionSpec): boolean => action.kind === 'playAudio' && action.params?.whileThere === true
+
 export const createPlayRun = (deps: PlayRunDeps): PlayRun => {
   const { getData, sequencer, effects, actions } = deps
   let runtimeState: RuntimeState | null = null
@@ -104,6 +107,7 @@ export const createPlayRun = (deps: PlayRunDeps): PlayRun => {
     // Built in: clicking a thing (or reaching it on a tour) shows its info card, or its
     // video if it has no card, before and alongside any reactions the student added.
     if (event.kind === 'click' && event.objectId) deps.onClick(event.objectId)
+    if (event.kind === 'zoneExit' && event.zoneId) stopWhileThere(event.zoneId) // walking out stops that zone's "While there" sounds
     const result = dispatch(event, getData().rules, projectForDispatch(), runtimeState)
     runtimeState = result.nextState
     // rule by rule (same order as result.actions) so each rule's own How often / Wait first can apply
@@ -119,6 +123,7 @@ export const createPlayRun = (deps: PlayRunDeps): PlayRun => {
           let ran = false
           try {
             yield waitSeconds(delay)
+            if (rule.zoneId && rule.actions.some(isWhileThere) && !deps.occupiedZoneIds.has(rule.zoneId)) return // walked out during the wait, so don't start it
             runActions(rule.actions)
             ran = true
           } finally {
@@ -138,6 +143,14 @@ export const createPlayRun = (deps: PlayRunDeps): PlayRun => {
       void actions.execute(action, { state: runtimeState, effects }).then((next) => {
         runtimeState = next
       })
+    }
+  }
+
+  // "Play it: While there": walking out of a zone stops the sounds its walk-in reactions started
+  const stopWhileThere = (zoneId: string) => {
+    for (const rule of getData().rules) {
+      if (rule.zoneId !== zoneId || !rule.triggers.includes('zoneEnter')) continue // only this zone's walk-in reactions
+      runActions(rule.actions.filter(isWhileThere).map((action) => ({ kind: 'stopAudio', params: { assetId: action.params?.assetId } })))
     }
   }
 

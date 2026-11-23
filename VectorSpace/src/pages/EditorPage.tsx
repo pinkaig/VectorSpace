@@ -508,7 +508,7 @@ export default function EditorPage({ start, preview = false }: { start?: Project
   const closeReactionsTip = useCallback(() => setReactionsTipOpen(false), [])
   const [makeFirstCount, setMakeFirstCount] = useState(0) // counts clicks, so each request gets a new key
   // "Make my first one": the thing to give a new reaction, and a fresh key per click
-  const [makeFirst, setMakeFirst] = useState<{ objectId: string; key: number } | null>(null)
+  const [makeFirst, setMakeFirst] = useState<{ objectId: string; key: number; zoneId?: string } | null>(null)
   // Which tips may recommend a feature. Worked out once when the teacher saved the brief
   // (tidyBrief in mission/missionBrief.ts); no brief, or an older one, recommends everything.
   const reactionsOk = project.missionBrief?.tips?.reactions ?? true
@@ -723,6 +723,19 @@ export default function EditorPage({ start, preview = false }: { start?: Project
     openTab(3) // also closes the tip
     setMakeFirstCount(makeFirstCount + 1)
     setMakeFirst({ objectId: selected.id, key: makeFirstCount + 1 }) // a new key on every click
+  }
+
+  // the zone panel's "Make something happen here": a new reaction on a thing in the zone, already set to walking into it (Only avail option that zones can do)
+  const makeZoneReaction = () => {
+    const thingId = panelZone?.objectIds?.[0] // reactions belong to a thing, so use the first thing the zone wraps
+    if (!panelZone || !thingId) {
+      showToast('Wrap something in this zone first, then add a reaction.')
+      return
+    }
+    selectOnly(thingId)
+    openTab(3) // Make it react
+    setMakeFirstCount(makeFirstCount + 1)
+    setMakeFirst({ objectId: thingId, key: makeFirstCount + 1, zoneId: panelZone.id })
   }
 
   // a card the teacher assigned, clicked in the mission brief: go to its thing, on Info
@@ -1268,7 +1281,7 @@ export default function EditorPage({ start, preview = false }: { start?: Project
               onRemove={removeSelectedZone}
               onClose={() => setSelectedZoneId(null)}
               onPickThing={selectOnly}
-              onMakeSomethingHappen={() => showToast('Zone reactions are coming soon.')} // wired up in PROJ5-209
+              onMakeSomethingHappen={makeZoneReaction}
             />
           ) : panelObject && (
           // the panel only shows things and calls back; every action below decides what happens
@@ -1307,6 +1320,7 @@ export default function EditorPage({ start, preview = false }: { start?: Project
             onUpdateRule={updateRuleById}
             onRemoveRule={removeRuleById}
             makeFirst={makeFirst?.objectId === selectedId ? makeFirst.key : undefined} // selectedId is state, so no ref read
+            makeFirstZone={makeFirst?.objectId === selectedId ? makeFirst.zoneId : undefined} // the zone a zone-panel request starts on
             onMakeFirstHandled={() => setMakeFirst(null)}
             roomName={scene.name}
 
@@ -1317,6 +1331,8 @@ export default function EditorPage({ start, preview = false }: { start?: Project
 
             roomVideos={scene.objects.flatMap((object) => (object.attachments ?? []).flatMap((item) =>
               item.kind === 'video' ? [{ id: item.id, title: mediaChoices.find((media) => media.assetId === item.assetId)?.label ?? object.name }] : []))} // every video in this room, for "Which video?"
+
+            roomZones={(scene.zones ?? []).map((zone) => ({ id: zone.id, title: zone.name }))} // every zone in this room, for "Which zone?"
             
             textAssets={project.textAssets}
             infoCard={cardInputFor(project, panelObject)}
