@@ -69,7 +69,7 @@ export function CardTasksSection({ brief, onChange }: CardTasksSectionProps) {
               </span>
               <button
                 type="button"
-                className="brief-remove"
+                className="ui-icon-btn brief-remove"
                 aria-label={`Remove task ${index + 1}`}
                 onClick={() => setTasks(tasks.filter((item) => item.id !== task.id))}
               >

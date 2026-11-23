@@ -23,6 +23,9 @@ const SPOT_STAND_OFF = 1.8
 const SPOT_MARKER_OFF = 0.45
 const PATH_SPACING = 0.28
 const MAX_PATH_DOTS = 80
+// Points per mesh used to find a thing's outline on screen, and how far its hotspot keeps from the edge (px).
+const OUTLINE_SAMPLES = 150
+const HOTSPOT_EDGE = 40
 
 // Signed shortest turn from one angle to another, in -PI..PI.
 const turnBetween = (from: number, to: number) => Math.atan2(Math.sin(to - from), Math.cos(to - from))
@@ -188,18 +191,36 @@ export const createPlayMovement = ({ scene, camera, mount, objectsGroup, environ
         return { x: ((ndc.x + 1) / 2) * mount.clientWidth, y: ((1 - ndc.y) / 2) * mount.clientHeight }
       }
       const outline = { left: Infinity, right: -Infinity, top: Infinity, bottom: -Infinity }
-      for (let corner = 0; corner < 8; corner += 1) {
-        const point = new THREE.Vector3(corner & 1 ? box.max.x : box.min.x, corner & 2 ? box.max.y : box.min.y, corner & 4 ? box.max.z : box.min.z)
-        // a corner behind the visitor has no place on screen
-        if (point.clone().applyMatrix4(camera.matrixWorldInverse).z > -0.1) continue
-        const at = toScreen(point)
-        outline.left = Math.min(outline.left, at.x)
-        outline.right = Math.max(outline.right, at.x)
-        outline.top = Math.min(outline.top, at.y)
-        outline.bottom = Math.max(outline.bottom, at.y)
-      }
+      // a sample of the thing's own points: up close, the corners of its box reach far past what is seen
+      const point = new THREE.Vector3()
+      mesh.traverse((child) => {
+        const positions = (child as THREE.Mesh).isMesh ? (child as THREE.Mesh).geometry.getAttribute('position') : undefined
+        if (!positions) return
+        const stride = Math.max(1, Math.floor(positions.count / OUTLINE_SAMPLES))
+        for (let index = 0; index < positions.count; index += stride) {
+          point.fromBufferAttribute(positions, index).applyMatrix4(child.matrixWorld)
+          // a point behind the visitor has no place on screen
+          if (point.clone().applyMatrix4(camera.matrixWorldInverse).z > -0.1) continue
+          const at = toScreen(point)
+          outline.left = Math.min(outline.left, at.x)
+          outline.right = Math.max(outline.right, at.x)
+          outline.top = Math.min(outline.top, at.y)
+          outline.bottom = Math.max(outline.bottom, at.y)
+        }
+      })
+      // only the part on screen counts; none of it there is the same as out of sight
+      outline.left = Math.max(0, outline.left)
+      outline.right = Math.min(mount.clientWidth, outline.right)
+      outline.top = Math.max(0, outline.top)
+      outline.bottom = Math.min(mount.clientHeight, outline.bottom)
+      if (outline.left >= outline.right || outline.top >= outline.bottom) return null
+      // the hotspot stays over the part that shows, so a thing half off screen still has one
+      const onScreen = (at: { x: number; y: number }) => ({
+        x: THREE.MathUtils.clamp(at.x, HOTSPOT_EDGE, Math.max(HOTSPOT_EDGE, mount.clientWidth - HOTSPOT_EDGE)),
+        y: THREE.MathUtils.clamp(at.y, HOTSPOT_EDGE, Math.max(HOTSPOT_EDGE, mount.clientHeight - HOTSPOT_EDGE)),
+      })
       const above = new THREE.Vector3(centre.x, box.max.y + 0.25, centre.z)
-      return { ...outline, centre: toScreen(centre), above: toScreen(above), world: centre }
+      return { ...outline, centre: onScreen(toScreen(centre)), above: onScreen(toScreen(above)), world: centre }
     },
     cancel: () => {
       glide = null

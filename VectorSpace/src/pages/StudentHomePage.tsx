@@ -447,7 +447,7 @@ export default function StudentHomePage() {
                 <div>
                   <h2 id="student-home-comment-title" className="student-home-dialog-title">
                     {notice?.kind === "approved"
-                      ? `${noticeTeacher} approved your ${noticeTitle}`
+                      ? `${noticeTeacher} approved it!`
                       : `${noticeTeacher} sent it back`}
                   </h2>
                   <p className="student-home-dialog-text">

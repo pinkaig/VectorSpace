@@ -53,9 +53,7 @@ export function checkGoal(goal: MissionGoal, project: ProjectData, isExhibit: Is
   const objects = project.scenes.flatMap((scene) => scene.objects)
   const zones = project.scenes.flatMap((scene) => scene.zones ?? [])
   const rules = project.rules ?? []
-  const marked = objects.filter(isExhibit)
-  // a project with none marked uses all its things, as Add info and Make it react do
-  const exhibits = goal.target === 'eachExhibit' && marked.length === 0 ? objects : marked
+  const exhibits = objects.filter(isExhibit)
 
   // "every exhibit has one": done = exhibits that have one, out of all exhibits.
   // With no exhibits yet it is 0 out of 1, so it can never tick itself on an empty room.

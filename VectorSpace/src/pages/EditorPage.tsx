@@ -1005,7 +1005,7 @@ export default function EditorPage({ start, preview = false }: { start?: Project
                     <span className={`object-dot ${row.object.assetKind}`} />{row.object.name}
                     {findCard(project, row.object)
                       ? <span className="info-status done" title="Has a fact card" aria-label="Has a fact card"><Check size={11} strokeWidth={3.5} /></span>
-                      : <span className="info-status todo" title="No fact card yet" aria-label="No fact card yet" />}
+                      : reactable.includes(row.object) && <span className="info-status todo" title="No fact card yet" aria-label="No fact card yet" />}
                     <span className="tree-chevron">›</span>
                   </button>
                 </div>
