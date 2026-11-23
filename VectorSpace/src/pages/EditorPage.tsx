@@ -1150,7 +1150,10 @@ export default function EditorPage({ start, preview = false }: { start?: Project
             <ZonePanel
               key={`${panelZone.id}:${panelZone.name}`} // a fresh name box after a save or an undo
               name={panelZone.name}
-              around={(panelZone.objectIds ?? []).flatMap((id) => scene.objects.filter((object) => object.id === id).map((object) => ({ id: object.id, name: object.name })))}
+              around={[
+                ...(scene.zones ?? []).filter((zone) => panelZone.zoneIds?.includes(zone.id)).map((zone) => ({ id: zone.id, name: zone.name, isZone: true })), // the zones inside it first, as in the prototype
+                ...(panelZone.objectIds ?? []).flatMap((id) => scene.objects.filter((object) => object.id === id).map((object) => ({ id: object.id, name: object.name }))),
+              ]}
               size={panelZone.size ? zoneSizeInfo(panelZone.size) : null}
               canBigger={zoneSteps.bigger !== null}
               canSmaller={zoneSteps.smaller !== null}
@@ -1161,6 +1164,7 @@ export default function EditorPage({ start, preview = false }: { start?: Project
               onRemove={removeSelectedZone}
               onClose={() => setSelectedZoneId(null)}
               onPickThing={selectOnly}
+              onPickZone={selectZone}
               onMakeSomethingHappen={makeZoneReaction}
             />
           ) : panelObject && (
