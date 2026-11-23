@@ -258,22 +258,30 @@ export default function RuntimeView({ project, onExit, title, exitLabel = "Back 
       />
       </AssetGate>
 
-      <div className="play-banner">
-        <span>{title ?? "Playing · exactly what visitors will see"}</span>
-        <AudioControls volume={volume} muted={muted} onVolumeChange={setVolume} onMutedChange={setMuted} />
-        {onExit && <button onClick={onExit}>{exitLabel}</button>}
-      </div>
+      <div className="play-top">
+        <div className="play-banner">
+          <span className="play-banner-title" title={title}>
+            {title ?? <>Playing<span className="play-banner-detail"> · exactly what visitors will see</span></>}
+          </span>
+          <AudioControls volume={volume} muted={muted} onVolumeChange={setVolume} onMutedChange={setMuted} />
+          {onExit && <button onClick={onExit}>{exitLabel}</button>}
+        </div>
 
-      <div className="play-panel">
-        <span className="play-room-tag">Room {roomNumber}</span>
-        <strong>{scene.name}</strong>
-        <span className="play-panel-divider" />
-        <span className="play-panel-label">Move by</span>
-        {MOVE_MODES.map(({ mode, label }) => (
-          <button key={mode} className={moveBy === mode ? "play-mode active" : "play-mode"} onClick={() => chooseMove(mode)}>
-            {label}
-          </button>
-        ))}
+        <div className="play-panel">
+          <div className="play-panel-room">
+            <span className="play-room-tag">Room {roomNumber}</span>
+            <strong title={scene.name}>{scene.name}</strong>
+          </div>
+          <span className="play-panel-divider" />
+          <span className="play-panel-label">Move by</span>
+          <div className="play-panel-modes">
+            {MOVE_MODES.map(({ mode, label }) => (
+              <button key={mode} className={moveBy === mode ? "play-mode active" : "play-mode"} onClick={() => chooseMove(mode)}>
+                {label}
+              </button>
+            ))}
+          </div>
+        </div>
       </div>
 
       {moveBy === "tap" && (
