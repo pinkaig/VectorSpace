@@ -17,7 +17,7 @@ import { X } from "lucide-react";
 import type { ProjectData } from "../../project/model";
 import type { ProjectSharing } from "../../project/serializer";
 import type { ShareWith } from "../../api/projects";
-import { checkGoal } from "../../mission/checkTodo";
+import { checkGoal, type IsExhibit } from "../../mission/checkTodo";
 import "./sharePopup.css";
 
 // update-waiting: published, with an update the student sent that the teacher hasn't OK'd yet
@@ -25,6 +25,8 @@ export type ShareStatus = "draft" | "submitted" | "published" | "update-waiting"
 
 type SharePopupProps = {
   project: ProjectData;
+  // which placed things count as exhibits; left out = every thing
+  isExhibit?: IsExhibit;
   status: ShareStatus;
   sharing: ProjectSharing;
   // true for a student: the teacher publishes it; false for a teacher: it goes live at once
@@ -48,9 +50,9 @@ const VISIT_OPTIONS: { value: ShareWith; label: string; detail: string }[] = [
 const plural = (count: number, one: string, many: string) => `${count} ${count === 1 ? one : many}`;
 
 // what's inside, as ticks and warnings; a warning never stops a send
-function readiness(project: ProjectData): { ok: boolean; text: string }[] {
+function readiness(project: ProjectData, isExhibit?: IsExhibit): { ok: boolean; text: string }[] {
   const count = (kind: "exhibits" | "factCards" | "reactions") =>
-    checkGoal({ kind, target: 1, compare: "atLeast" }, project).done;
+    checkGoal({ kind, target: 1, compare: "atLeast" }, project, isExhibit).done;
   const exhibits = count("exhibits");
   const cards = count("factCards");
   const reactions = count("reactions");
@@ -85,7 +87,7 @@ function ShareLink({ link }: { link: string }) {
   );
 }
 
-export function SharePopup({ project, status, sharing, needsReview, busy, error, onSend, onSendUpdate, onWithdraw, onClose }: SharePopupProps) {
+export function SharePopup({ project, isExhibit, status, sharing, needsReview, busy, error, onSend, onSendUpdate, onWithdraw, onClose }: SharePopupProps) {
   const [visibility, setVisibility] = useState<ShareWith>(sharing.shareWith ?? "sign_in_only");
   const teacher = sharing.teacherName ?? "your teacher";
 
@@ -175,7 +177,7 @@ export function SharePopup({ project, status, sharing, needsReview, busy, error,
               </p>
             )}
             <ul className="share-ready">
-              {readiness(project).map((line) => (
+              {readiness(project, isExhibit).map((line) => (
                 <li key={line.text} className={line.ok ? "share-ready-ok" : "share-ready-warn"}>
                   <span aria-hidden="true">{line.ok ? "✓" : "!"}</span> {line.text}
                 </li>

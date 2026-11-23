@@ -13,7 +13,6 @@ Documentation: https://github.com/gsherman01/Project5_Team17_DoReMi-yaki/wiki
 import json
 import logging
 import time
-from http import HTTPStatus
 from pathlib import Path
 from uuid import uuid4
 
@@ -24,7 +23,7 @@ from starlette.middleware.base import BaseHTTPMiddleware
 from starlette.requests import Request
 
 from .config import get_settings
-from .errors import document_errors, envelope
+from .errors import document_errors, envelope, status_phrase
 from .errors import install as install_error_handlers
 from .routers import (
     admin,
@@ -153,7 +152,7 @@ def _with_examples(spec: dict, examples: dict) -> dict:
             # decorator does not declare (a 201 set on the Response, a 501 from an unbuilt
             # handler), so that code gets its own entry rather than losing its example.
             if example["response"] is not None:
-                reply = operation["responses"].setdefault(str(example["status"]), {"description": HTTPStatus(example["status"]).phrase})
+                reply = operation["responses"].setdefault(str(example["status"]), {"description": status_phrase(example["status"])})
                 reply.setdefault("content", {}).setdefault("application/json", {})["example"] = example["response"]
     return spec
 

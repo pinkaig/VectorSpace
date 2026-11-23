@@ -36,7 +36,7 @@ import { Check, ChevronDown, ChevronRight, ClipboardList } from "lucide-react";
 import type { ProjectData } from "../../project/model";
 import type { MissionBrief } from "../../mission/missionBrief";
 import { parseTodo } from "../../mission/parseTodo";
-import { checkGoal, progressLabel, type GoalProgress } from "../../mission/checkTodo";
+import { checkGoal, progressLabel, type GoalProgress, type IsExhibit } from "../../mission/checkTodo";
 import { taskStatus } from "../../mission/cardTasks";
 import "./missionBriefPanel.css";
 
@@ -44,6 +44,8 @@ type MissionBriefPanelProps = {
   brief: MissionBrief;
   // the project being built, which the to-dos are counted against
   project: ProjectData;
+  // which placed things count as exhibits ("Place 3 exhibits"); left out = every thing
+  isExhibit?: IsExhibit;
   // the teacher who assigned it, for "From Ms Tan" under the title; left out = only the due date
   teacherName?: string | null;
   // a card assigned to a thing was clicked: go to that thing
@@ -61,13 +63,13 @@ const shortTeacherName = (name: string): string => {
   return TITLES.includes(title.replace(".", "")) && surname ? `${title} ${surname}` : name.trim();
 };
 
-export function MissionBriefPanel({ brief, project, teacherName, onOpenCard }: MissionBriefPanelProps) {
+export function MissionBriefPanel({ brief, project, isExhibit, teacherName, onOpenCard }: MissionBriefPanelProps) {
   const [open, setOpen] = useState(true);
 
   // worked out again on every render, so the ticks follow the student's edits
   const todos: TodoState[] = brief.todos.map((todo) => {
     const goal = parseTodo(todo.text);
-    return { id: todo.id, text: todo.text, progress: goal ? checkGoal(goal, project) : null };
+    return { id: todo.id, text: todo.text, progress: goal ? checkGoal(goal, project, isExhibit) : null };
   });
   const doneCount = todos.filter((todo) => todo.progress?.complete).length;
   const doneText = `${doneCount} of ${todos.length} done`;
