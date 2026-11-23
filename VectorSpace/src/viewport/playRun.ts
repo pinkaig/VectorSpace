@@ -15,7 +15,9 @@ import {
   enterRoom,
   exitRoom,
   resetRuntime,
+  waitSeconds,
   type ActionRegistry,
+  type ActionSpec,
   type ActionSequencer,
   type EffectRegistry,
   type RuntimeEvent,
@@ -62,6 +64,10 @@ export const createPlayRun = (deps: PlayRunDeps): PlayRun => {
   // the room just left through a door: update() waits for the next room instead of restarting this one
   let leftSceneId: string | null = null
 
+  // "How often: First time" memory: rules that already fired this Play run. Kept across doors, cleared on stop/restart,
+  // so a First time "arrives in a room" reaction doesn't replay every time the visitor walks back in
+  const firedRuleIds = new Set<string>()
+  
   // The live pieces resetRuntime / enterRoom / exitRoom tear down
   const session = () => ({ sequencer, effects, zones: deps.getZoneTracker() })
 
@@ -100,7 +106,33 @@ export const createPlayRun = (deps: PlayRunDeps): PlayRun => {
     if (event.kind === 'click' && event.objectId) deps.onClick(event.objectId)
     const result = dispatch(event, getData().rules, projectForDispatch(), runtimeState)
     runtimeState = result.nextState
-    for (const action of result.actions) {
+    // rule by rule (same order as result.actions) so each rule's own How often / Wait first can apply
+    for (const rule of result.rulesMatched) {
+      if (rule.firstTimeOnly) {
+        if (firedRuleIds.has(rule.id)) continue // First time: already happened this run
+        firedRuleIds.add(rule.id) // marked now, so a second click during the wait can't queue it twice
+      }
+      const delay = rule.delaySeconds ?? 0
+      if (delay > 0) {
+        // the sequencer is stopped on stop, restart and room change, so a pending wait never fires in the wrong place
+        sequencer.start(function* () {
+          let ran = false
+          try {
+            yield waitSeconds(delay)
+            runActions(rule.actions)
+            ran = true
+          } finally {
+            if (!ran && rule.firstTimeOnly) firedRuleIds.delete(rule.id) // cancelled before it ran (left the room), so First time can still happen
+          }
+        })
+      } else runActions(rule.actions)
+    }
+  }
+
+  // Runs one rule's actions now
+  const runActions = (list: readonly ActionSpec[]) => {
+    for (const action of list) {
+      if (!runtimeState) return // the run ended while this rule was waiting
       // Executors are registered by whoever owns the action vocabulary; an
       // unregistered kind is a no-op, so an empty registry is harmless.
       void actions.execute(action, { state: runtimeState, effects }).then((next) => {
@@ -123,6 +155,7 @@ export const createPlayRun = (deps: PlayRunDeps): PlayRun => {
     leftSceneId = null // exiting Play or restarting cancels any pending room change
     // Clear the run first: resetting closes open cards, and those close events must not fire card-closed rules mid-restart
     runtimeState = null
+    firedRuleIds.clear() // a new run: First time reactions can happen again
     resetRuntime(session(), { restart: false }) // tear down only; arrive() makes the new state
     // effects.disposeAll() above already stops every voice started via playAudio
     // (each executor registers a disposer), but stopping all audio also catches anything
