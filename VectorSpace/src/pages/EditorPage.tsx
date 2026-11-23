@@ -41,7 +41,9 @@ import { uiSound } from '../audio'
 import { useEditorHistory } from '../editor/hooks/useEditorHistory'
 import { useViewportSettings } from '../editor/hooks/useViewportSettings'
 import { useAutosave } from '../editor/hooks/useAutosave'
+import { useWheelScrollsSideways } from '../editor/hooks/useWheelScrollsSideways'
 import { MissionBriefPanel } from '../sections/missionBrief/MissionBriefPanel'
+import { exhibitsFrom } from '../mission/checkTodo'
 import { KickoffTutorial, markTutorialSeen, tutorialSeen } from '../sections/tutorial/KickoffTutorial'
 import { apiUrl } from '../api/client'
 import { fetchTutorialSeen, saveTutorialSeen } from '../api/tutorial'
@@ -360,6 +362,8 @@ export default function EditorPage({ start, preview = false }: { start?: Project
   })
 
   const [category,setCategory]=useState<CatalogueCategoryId>('exhibits')
+  // the catalogue strip scrolls sideways; let an ordinary mouse wheel move it
+  const catalogueListRef = useWheelScrollsSideways<HTMLDivElement>()
   // the cards under the picked tab, then narrowed by the search box
   const shownAssets = filterAssets(assetQuery, assetsInCategory(category, visibleAssets))
 
@@ -425,7 +429,7 @@ export default function EditorPage({ start, preview = false }: { start?: Project
   const closeReactionsTip = useCallback(() => setReactionsTipOpen(false), [])
   const [makeFirstCount, setMakeFirstCount] = useState(0) // counts clicks, so each request gets a new key
   // "Make my first one": the thing to give a new reaction, and a fresh key per click
-  const [makeFirst, setMakeFirst] = useState<{ objectId: string; key: number } | null>(null)
+  const [makeFirst, setMakeFirst] = useState<{ objectId: string; key: number; zoneId?: string } | null>(null)
   // Which tips may recommend a feature. Worked out once when the teacher saved the brief
   // (tidyBrief in mission/missionBrief.ts); no brief, or an older one, recommends everything.
   const reactionsOk = project.missionBrief?.tips?.reactions ?? true
@@ -547,6 +551,8 @@ export default function EditorPage({ start, preview = false }: { start?: Project
   // Add info and Make it react are about the exhibits, not the furniture; a room with none (the
   // built-in models are tagged Misc and Signs) uses all its things, so the steps still go somewhere
   const exhibitAssetIds = new Set(assetsInCategory('exhibits', visibleAssets).map((asset) => asset.assetId))
+  // the mission brief and Share popup count only these as exhibits ("Place 3 exhibits")
+  const isExhibit = exhibitsFrom(exhibitAssetIds)
   const exhibits = scene.objects.filter((object) => exhibitAssetIds.has(object.assetId))
   const reactable = exhibits.length > 0 ? exhibits : scene.objects
   const needInfo = reactable.filter((object) => !hasInfo(object))
@@ -638,6 +644,19 @@ export default function EditorPage({ start, preview = false }: { start?: Project
     openTab(3) // also closes the tip
     setMakeFirstCount(makeFirstCount + 1)
     setMakeFirst({ objectId: selected.id, key: makeFirstCount + 1 }) // a new key on every click
+  }
+
+  // the zone panel's "Make something happen here": a new reaction on a thing in the zone, already set to walking into it (Only avail option that zones can do)
+  const makeZoneReaction = () => {
+    const thingId = panelZone?.objectIds?.[0] // reactions belong to a thing, so use the first thing the zone wraps
+    if (!panelZone || !thingId) {
+      showToast('Wrap something in this zone first, then add a reaction.')
+      return
+    }
+    selectOnly(thingId)
+    openTab(3) // Make it react
+    setMakeFirstCount(makeFirstCount + 1)
+    setMakeFirst({ objectId: thingId, key: makeFirstCount + 1, zoneId: panelZone.id })
   }
 
   // a card the teacher assigned, clicked in the mission brief: go to its thing, on Info
@@ -855,6 +874,7 @@ export default function EditorPage({ start, preview = false }: { start?: Project
       {shareOpen && (
         <SharePopup
           project={project}
+          isExhibit={isExhibit}
           status={shareStatus}
           sharing={sharing}
           needsReview={sendsToTeacher}
@@ -946,7 +966,7 @@ export default function EditorPage({ start, preview = false }: { start?: Project
           </div>
 
           {/* Top-left, under the tools: the students' mission brief, when the teacher set one */}
-          {project.missionBrief && briefReady && <MissionBriefPanel brief={project.missionBrief} project={project} teacherName={assignedByName} isExhibit={(object) => exhibitAssetIds.has(object.assetId)} onOpenCard={openCardTask} />}
+          {project.missionBrief && briefReady && <MissionBriefPanel brief={project.missionBrief} project={project} isExhibit={isExhibit} teacherName={assignedByName} onOpenCard={openCardTask} />}
 
           {/* steps 2 and 3 hide the catalogue; this takes the student back to step 1 to add more */}
           {step !== 1 && (
@@ -1109,7 +1129,7 @@ export default function EditorPage({ start, preview = false }: { start?: Project
               onRemove={removeSelectedZone}
               onClose={() => setSelectedZoneId(null)}
               onPickThing={selectOnly}
-              onMakeSomethingHappen={() => showToast('Zone reactions are coming soon.')} // wired up in PROJ5-209
+              onMakeSomethingHappen={makeZoneReaction}
             />
           ) : panelObject && (
           // the panel only shows things and calls back; every action below decides what happens
@@ -1147,6 +1167,7 @@ export default function EditorPage({ start, preview = false }: { start?: Project
             onUpdateRule={updateRuleById}
             onRemoveRule={removeRuleById}
             makeFirst={makeFirst?.objectId === selectedId ? makeFirst.key : undefined} // selectedId is state, so no ref read
+            makeFirstZone={makeFirst?.objectId === selectedId ? makeFirst.zoneId : undefined} // the zone a zone-panel request starts on
             onMakeFirstHandled={() => setMakeFirst(null)}
             roomName={scene.name}
 
@@ -1157,6 +1178,8 @@ export default function EditorPage({ start, preview = false }: { start?: Project
 
             roomVideos={scene.objects.flatMap((object) => (object.attachments ?? []).flatMap((item) =>
               item.kind === 'video' ? [{ id: item.id, title: mediaChoices.find((media) => media.assetId === item.assetId)?.label ?? object.name }] : []))} // every video in this room, for "Which video?"
+
+            roomZones={(scene.zones ?? []).map((zone) => ({ id: zone.id, title: zone.name }))} // every zone in this room, for "Which zone?"
             
             textAssets={project.textAssets}
             infoCard={cardInputFor(project, panelObject)}
@@ -1229,7 +1252,7 @@ export default function EditorPage({ start, preview = false }: { start?: Project
                   <Search size={18} aria-hidden="true" />
                   <input aria-label="Search assets" placeholder="dinosaur, lamp, sign…" value={assetQuery} onChange={(event) => setAssetQuery(event.target.value)} />
                 </label>
-                <div className="catalogue-list">
+                <div className="catalogue-list" ref={catalogueListRef}>
                   {shownAssets.map((asset, index) => {
                     const Icon = catalogueIcons[asset.kind] ?? Box
                     return (

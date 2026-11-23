@@ -44,10 +44,10 @@ type MissionBriefPanelProps = {
   brief: MissionBrief;
   // the project being built, which the to-dos are counted against
   project: ProjectData;
+  // which placed things count as exhibits ("Place 3 exhibits"); left out = every thing
+  isExhibit?: IsExhibit;
   // the teacher who assigned it, for "From Ms Tan" under the title; left out = only the due date
   teacherName?: string | null;
-  // which things are exhibits, for "give each exhibit a fact card"; left out = all of them
-  isExhibit?: IsExhibit;
   // a card assigned to a thing was clicked: go to that thing
   onOpenCard?: (objectId: string) => void;
 };
@@ -67,13 +67,13 @@ const shortTeacherName = (name: string): string => {
 const taskText = (task: CardTask): string =>
   task.kind === "blanks" ? blanksText(task.fields) : task.fields.map((field) => field.label).join(" ");
 
-export function MissionBriefPanel({ brief, project, teacherName, isExhibit, onOpenCard }: MissionBriefPanelProps) {
+export function MissionBriefPanel({ brief, project, isExhibit, teacherName, onOpenCard }: MissionBriefPanelProps) {
   const [open, setOpen] = useState(true);
 
   // worked out again on every render, so the ticks follow the student's edits
   const todos: TodoState[] = brief.todos.map((todo) => {
     const goal = parseTodo(todo.text);
-    return { id: todo.id, text: todo.text, progress: goal ? checkGoal(goal, project, goal.target === "eachExhibit" ? isExhibit : undefined) : null };
+    return { id: todo.id, text: todo.text, progress: goal ? checkGoal(goal, project, isExhibit) : null };
   });
   const doneCount = todos.filter((todo) => todo.progress?.complete).length;
   const doneText = `${doneCount} of ${todos.length} done`;
