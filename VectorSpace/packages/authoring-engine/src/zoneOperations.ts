@@ -148,6 +148,7 @@ export const followWrappedObjects = (
   sceneId: string,
   footprintOf: (objectIds: readonly string[]) => WrapFootprint | null, // the viewport measures the things for us
 ): ProjectData => {
+  project = dropStrays(project, sceneId, footprintOf) // first, anything dragged too far for even Extra big leaves its zone
   const scene = requireScene(project, sceneId)
   const sizeOrder = (size: ZoneSize) => ZONE_SIZES.findIndex((item) => item.id === size)
   const changes = new Map<string, { centre: [number, number, number]; size?: ZoneSize }>() // zone id → where it goes, and its new size if it grew
@@ -169,6 +170,60 @@ export const followWrappedObjects = (
     if (change.size) {
       zone.size = change.size
       zone.shape = { kind: 'sphere', radius: zoneRadius(change.size) } // keeps the runtime's sphere in step with the size
+    }
+  }
+  return next
+}
+
+// how far apart a zone's things may be: the biggest size's width
+const BIGGEST_ACROSS = ZONE_SIZES[ZONE_SIZES.length - 1].across
+
+// when a zone's things are spread wider than even Extra big, the one (or the inner zone) furthest out leaves it,
+// innermost zones first; an inner zone that leaves moves up into the zone around this one. Same project back when nothing left.
+export const dropStrays = (
+  project: ProjectData,
+  sceneId: string,
+  footprintOf: (objectIds: readonly string[]) => WrapFootprint | null,
+): ProjectData => {
+  const tooWide = (ids: readonly string[]) => (footprintOf(ids)?.across ?? 0) > BIGGEST_ACROSS
+  if (!(requireScene(project, sceneId).zones ?? []).some((zone) => zone.objectIds && zone.objectIds.length > 1 && tooWide(zone.objectIds))) return project
+  const next = cloneProject(project)
+  const zones = requireScene(next, sceneId).zones ?? []
+  const byId = new Map(zones.map((zone) => [zone.id, zone]))
+  const ordered = [...zones].sort((a, b) => (a.objectIds?.length ?? 0) - (b.objectIds?.length ?? 0)) // smallest (innermost) first
+  for (const zone of ordered) {
+    while (zone.objectIds && zone.objectIds.length > 1 && tooWide(zone.objectIds)) {
+      // what's directly inside: each inner zone as one group, and each thing not in an inner zone
+      const inner = (zone.zoneIds ?? []).flatMap((id) => byId.get(id) ?? [])
+      const inInner = new Set(inner.flatMap((item) => item.objectIds ?? []))
+      const groups = [
+        ...inner.map((item) => ({ zoneId: item.id as string | undefined, ids: item.objectIds ?? [] })),
+        ...zone.objectIds.filter((id) => !inInner.has(id)).map((id) => ({ zoneId: undefined as string | undefined, ids: [id] })),
+      ]
+      // the group whose leaving lets the rest sit closest together; on a tie, the one furthest from where the zone was (the one just dragged)
+      const [zoneX, , zoneZ] = zone.position // still where it was before this move
+      const awayFromZone = (ids: readonly string[]) => {
+        const centre = footprintOf(ids)?.centre
+        return centre ? Math.hypot(centre[0] - zoneX, centre[2] - zoneZ) : 0
+      }
+      let leaving: (typeof groups)[number] | undefined
+      let best = Infinity
+      let bestAway = -1
+      for (const group of groups) {
+        const rest = zone.objectIds.filter((id) => !group.ids.includes(id))
+        const across = rest.length > 0 ? footprintOf(rest)?.across ?? Infinity : Infinity
+        const away = awayFromZone(group.ids)
+        if (across < best - 1e-3 || (Math.abs(across - best) <= 1e-3 && away > bestAway)) { best = across; bestAway = away; leaving = group }
+      }
+      if (!leaving) break
+      const gone = leaving
+      zone.objectIds = zone.objectIds.filter((id) => !gone.ids.includes(id))
+      if (gone.zoneId) {
+        zone.zoneIds = (zone.zoneIds ?? []).filter((id) => id !== gone.zoneId)
+        if (zone.zoneIds.length === 0) delete zone.zoneIds
+        const outer = zones.find((item) => item.zoneIds?.includes(zone.id)) // the zone around this one takes it in, if there is one
+        if (outer) outer.zoneIds = [...new Set([...(outer.zoneIds ?? []), gone.zoneId])]
+      }
     }
   }
   return next

@@ -664,6 +664,24 @@ export default function EditorPage({ start, preview = false }: { start?: Project
     setMakeFirst({ objectId: thingId, key: makeFirstCount + 1, zoneId: panelZone.id })
   }
 
+  // a thing dragged too far for its zone leaves it (dropStrays in zoneOperations.ts): say so, and how to get it back
+  const lastZonesRef = useRef(scene.zones)
+  useEffect(() => {
+    const before = lastZonesRef.current ?? []
+    lastZonesRef.current = scene.zones
+    const left = new Map<string, string[]>() // thing name → zones it left
+    for (const old of before) {
+      const now = (scene.zones ?? []).find((zone) => zone.id === old.id)
+      if (!now) continue // a deleted zone, or another room
+      for (const id of old.objectIds ?? []) {
+        const thing = scene.objects.find((object) => object.id === id)
+        if (thing && !now.objectIds?.includes(id)) left.set(thing.name, [...(left.get(thing.name) ?? []), now.name])
+      }
+    }
+    if (left.size > 0) showToast(`${[...left].map(([thing, zones]) => `${thing} left ${zones.join(' and ')}`).join(', ')} (too far away). Undo to put it back.`)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [scene.zones])
+
   // Things in this room: a thing is listed under the smallest zone around it, and a zone under the zone around it, like folders
   const zoneOfThing = (objectId: string) => (scene.zones ?? []).filter((zone) => zone.objectIds?.includes(objectId)).sort((a, b) => (a.objectIds?.length ?? 0) - (b.objectIds?.length ?? 0))[0]
   const isInnerZone = (zoneId: string) => (scene.zones ?? []).some((zone) => zone.zoneIds?.includes(zoneId))

@@ -13,7 +13,7 @@
 import { describe, expect, it } from 'vitest'
 import { InteractionRule, ProjectData, WrapFootprint, defaultProject, makeObject } from '@vectorspace/project'
 import { removeObject } from './index'
-import { findZoneWrapping, followWrappedObjects, removeZone, renameZone, resizeZone, wrapZone } from './zoneOperations'
+import { dropStrays, findZoneWrapping, followWrappedObjects, removeZone, renameZone, resizeZone, wrapZone } from './zoneOperations'
 
 const SCENE = 'scene-gallery' // defaultProject's only room
 
@@ -181,5 +181,42 @@ describe('removeObject with zones', () => {
     zonesOf(project)[0].locked = true
     const next = removeObject(project, { sceneId: SCENE, objectId: 'a' }).project
     expect(zonesOf(next)[0].objectIds).toEqual([])
+  })
+})
+
+describe('dropStrays', () => {
+  // things stand along a line at these x positions; a footprint is just how far apart they are
+  const along = (xs: Record<string, number>) => (ids: readonly string[]): WrapFootprint => {
+    const values = ids.map((id) => xs[id])
+    return footprint(Math.max(...values) - Math.min(...values) + 1)
+  }
+
+  it('leaves the zone alone while Extra big still fits', () => {
+    const project = wrap(projectWith('a', 'b'), 'z1', ['a', 'b'])
+    expect(dropStrays(project, SCENE, along({ a: 0, b: 4 }))).toBe(project)
+  })
+
+  it('takes out the thing dragged too far', () => {
+    const project = wrap(projectWith('a', 'b', 'c'), 'z1', ['a', 'b', 'c'])
+    const next = dropStrays(project, SCENE, along({ a: 0, b: 1, c: 20 }))
+    expect(zonesOf(next)[0].objectIds).toEqual(['a', 'b'])
+  })
+
+  it('with two things, the one dragged away from the zone is the one that leaves', () => {
+    const project = wrap(projectWith('a', 'b'), 'z1', ['a', 'b']) // the zone sits at x = 0
+    const xs: Record<string, number> = { a: 0, b: 20 } // b was dragged far
+    const next = dropStrays(project, SCENE, (ids) => ({ ...along(xs)(ids), centre: [ids.reduce((sum, id) => sum + xs[id], 0) / ids.length, 0, 0] }))
+    expect(zonesOf(next)[0].objectIds).toEqual(['a'])
+  })
+
+  it('moves an inner zone dragged too far up into the zone around', () => {
+    let project = wrap(projectWith('a', 'b', 'c'), 'z1', ['a'])
+    project = wrapZone(project, { sceneId: SCENE, zoneId: 'mid', objectIds: ['a', 'b'], zoneIds: ['z1'], footprint: footprint(2) }).project
+    project = wrapZone(project, { sceneId: SCENE, zoneId: 'big', objectIds: ['a', 'b', 'c'], zoneIds: ['mid'], footprint: footprint(3) }).project
+    const next = dropStrays(project, SCENE, along({ a: 20, b: 0, c: 1 })) // z1's thing dragged far: mid can't hold it, big can't either
+    const zone = (id: string) => zonesOf(next).find((item) => item.id === id)
+    expect(zone('mid')).toMatchObject({ objectIds: ['b'] })
+    expect(zone('mid')?.zoneIds).toBeUndefined()
+    expect(zone('big')?.objectIds).toEqual(['b', 'c'])
   })
 })
