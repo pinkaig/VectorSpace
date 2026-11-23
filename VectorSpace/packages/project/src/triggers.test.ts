@@ -21,7 +21,7 @@ describe('triggers', () => {
 
   it('marks only the built triggers as ready', () => {
     const ready = WHEN_PICKER.filter((name) => TRIGGERS[name].status === 'ready') // what students can pick today
-    expect(ready).toEqual(['click', 'sceneStart', 'panelClosed']) // update when a trigger gets built
+    expect(ready).toEqual(['click', 'zoneEnter', 'sceneStart', 'panelClosed']) // update when a trigger gets built
   })
 
   it('saves the card id for card-closed rules', () => {
