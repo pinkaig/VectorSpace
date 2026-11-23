@@ -276,6 +276,22 @@ export const removeObject = (
   }
 }
 
+/**
+ * Would putting `objectId` under `newParentId` make a parent loop? True when the new parent is the
+ * object itself or sits somewhere inside it (its child, grandchild, ...). The editor asks this
+ * before a drop; reparentObject refuses the same moves.
+ */
+export const wouldCreateCycle = (objects: readonly SceneObject[], objectId: string, newParentId: string): boolean => {
+  // walk up from the new parent: meeting the object being moved means a loop
+  let ancestor = objects.find((item) => item.id === newParentId)
+  while (ancestor) {
+    if (ancestor.id === objectId) return true
+    const parentId: string | undefined = ancestor.parentId
+    ancestor = parentId === undefined ? undefined : objects.find((item) => item.id === parentId)
+  }
+  return false
+}
+
 export const reparentObject = (
   project: ProjectData,
   input: ReparentObjectInput,
@@ -293,14 +309,7 @@ export const reparentObject = (
   if (input.parentId === object.id) throw new ObjectOperationError(`Object "${object.id}" cannot be its own parent`)
   const parent = scene.objects.find((item) => item.id === input.parentId)
   if (!parent) throw new ObjectOperationError(`Parent object "${input.parentId}" was not found`)
-  // walking up from the new parent must never reach the object being moved,
-  // otherwise the hierarchy would contain a cycle
-  let ancestor: SceneObject | undefined = parent
-  while (ancestor) {
-    if (ancestor.id === object.id) throw new ObjectOperationError(`Parenting "${object.id}" under "${input.parentId}" would create a cycle`)
-    const parentId: string | undefined = ancestor.parentId
-    ancestor = parentId === undefined ? undefined : scene.objects.find((item) => item.id === parentId)
-  }
+  if (wouldCreateCycle(scene.objects, object.id, parent.id)) throw new ObjectOperationError(`Parenting "${object.id}" under "${input.parentId}" would create a cycle`)
   const newParentWorld = composeWorldTransform(scene.objects, input.parentId)
   object.transform = localTransformForNewParent(childWorld, newParentWorld)
   object.parentId = input.parentId

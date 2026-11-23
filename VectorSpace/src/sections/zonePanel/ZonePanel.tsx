@@ -27,7 +27,8 @@ export type ZonePanelProps = {
   size: { label: string; across: number } | null // null = a zone placed on its own, which has no size steps
   canBigger: boolean // false greys out + (Extra big, or wider than the room)
   canSmaller: boolean // false greys out − (the smallest size that still fits everything)
-  locked: boolean // a teacher's zone seen by a student: nothing in it can be changed
+  locked: boolean // a teacher's zone seen by a student, or one locked with its row's padlock: nothing in it can be changed
+  onUnlock?: () => void // present when the lock is the person's own: the note offers to unlock it
   onRename: (name: string) => void
   onBigger: () => void
   onSmaller: () => void
@@ -98,9 +99,10 @@ export function ZonePanel(props: ZonePanelProps) {
             <path d="M8 11V7a4 4 0 018 0v4" />
           </svg>
           <div>
-            <strong>Locked by your teacher</strong>
-            <span>This zone stays as your teacher made it. You can still make things happen in it.</span>
+            <strong>{props.onUnlock ? 'Locked' : 'Locked by your teacher'}</strong>
+            <span>{props.onUnlock ? 'This zone stays as it is until you unlock it. You can still make things happen in it.' : 'This zone stays as your teacher made it. You can still make things happen in it.'}</span>
           </div>
+          {props.onUnlock && <button className="object-panel-action zone-panel-unlock" onClick={props.onUnlock}>Unlock</button>}
         </div>
       )}
 

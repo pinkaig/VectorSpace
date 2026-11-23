@@ -77,6 +77,9 @@ export interface SceneObject {
   // Set by the teacher on a template (template setup, "Lock things"): a student can't move,
   // turn, resize or delete it. Absent = not locked; the teacher can always change it.
   locked?: boolean
+  // Set with the padlock on its row in Things in this room: whoever is building locked it so it
+  // can't be knocked out of place. Unlike `locked`, they can unlock it again. Absent = not locked.
+  ownLock?: boolean
 }
 
 /**
@@ -182,6 +185,7 @@ export interface ZoneDefinition {
   objectIds?: string[] // things this zone wsraps; absent = a free zone (older saves, audio demo)
   size?: ZoneSize // Small / Medium / Big / Extra big; shape.radius always matches it
   locked?: boolean // a teacher's zone: students can't rename, resize or delete it
+  ownLock?: boolean // locked with its row's padlock by whoever is building; they can unlock it again
 }
 
 /**

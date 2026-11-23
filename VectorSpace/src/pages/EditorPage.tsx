@@ -16,11 +16,11 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type DragEvent as ReactDragEvent } from 'react'
 import { Link } from 'react-router'
-import { AlertTriangle, Box, Check, ChevronDown, ChevronLeft, ChevronRight, Circle, Clock, Cylinder, Lock, MoreHorizontal, Pencil, Music, Palette, Plus, Play, Redo2, Search, Settings, Undo2, X, type LucideIcon } from 'lucide-react'
+import { AlertTriangle, Box, Check, ChevronDown, ChevronLeft, ChevronRight, Circle, Clock, Cylinder, Lock, LockOpen, MoreHorizontal, Pencil, Music, Palette, Plus, Play, Redo2, Search, Settings, Undo2, X, type LucideIcon } from 'lucide-react'
 import { ProjectData, SceneObject, environmentLibrary, type AssetKind, type EnvironmentDefinition, type RoomCell , type RoomSurfaces, zoneSizeInfo, zoneSizeSteps, type ZoneDefinition, type ZoneSize } from '../project/model'
 import { downloadProject, loadProjectWithSource, type ProjectLoadResult, type ProjectSharing } from '../project/serializer'
 import { isTypingTarget } from '../viewport/viewportTypes' // Esc in a text box should not drop the selection
-import { findZoneWrapping, removeZone, renameZone, resizeZone, wrapZone } from '@vectorspace/authoring-engine' // zones: wrap, rename, resize, delete
+import { addToZone, findZoneWrapping, removeZone, renameZone, resizeZone, takeOutOfZone, wrapZone } from '@vectorspace/authoring-engine' // zones: wrap, add to, take out of, rename, resize, delete
 import { footprintOf, keepZonesOverThings } from '../editor/zoneFootprint' // where a zone goes, and keeping it there
 import { nextStepThing } from '../editor/stepTargets'
 import { assetCatalog, assetsInCategory, catalogueCategories, countAssetUses, filterAssets, type CatalogueCategoryId } from '../content/assets'
@@ -28,11 +28,11 @@ import { DEFAULT_ROOM_SURFACES, ROOM_STYLE_OPTIONS, type RoomStyle } from '../co
 import { isUserAsset } from '../content/userAssets'
 import { audioAssetCatalog, countAudioAssetUses, filterAudioAssets } from '../content/audioAssets'
 import { isUserAudioAsset } from '../content/userAudio'
-import { selectEditorScene } from '../editor/editorOperations'
+import { reparentEditorObject, selectEditorScene } from '../editor/editorOperations'
 import { ObjectPanel, type Vec3 } from '../sections/objectPanel/objectPanel'
 import { findCard, findVideo, saveObjectCard, removeObjectCard, saveObjectVideo, removeObjectVideo, type CardInput } from '../editor/cardEditorOperations'
 import { addLocalMediaFile, addLocalMediaLink, useLocalMediaLibrary, type LocalMediaEntry } from '../content/localMediaLibrary'
-import { buildSceneTree, previousSibling } from '../editor/sceneTree'
+import { buildThingsList, canNestUnder, canPlaceBeside, orderBeside, toggleObjectOwnLock, toggleZoneOwnLock, zoneChangeBlocked, zoneWrapping, type RowDropPlace } from '../editor/thingsList'
 import { cellBeside, doorsFor, roomAt, ROOM_SIDES, studentRoomEnv } from '../editor/roomLayout'
 import RuntimeView from '../../apps/runtime/src/RuntimeApplication'
 import Viewport, { ViewportHandle, viewportHintText, type ViewportPick, type ViewPreset, type WallCut } from '../viewport/Viewport'
@@ -233,6 +233,15 @@ export default function EditorPage({ start, preview = false }: { start?: Project
   const [walls, setWalls] = useState<WallCut>('full')
   // the bottom-left "Things in this room" list starts folded so it does not cover the room
   const [thingsOpen, setThingsOpen] = useState(false)
+  // zones folded shut in that list (only how it looks, so not saved)
+  const [collapsedZoneIds, setCollapsedZoneIds] = useState<ReadonlySet<string>>(new Set())
+  // dragging rows: the row being dragged, and where it would land. 'inside' (the middle of a row,
+  // outlined) nests it in that thing; 'before'/'after' (a row's top or bottom edge, a line) puts
+  // it between rows, beside that thing, which is how a child is dragged back out
+  const [draggedId, setDraggedId] = useState<string | null>(null)
+  // zoneId: the zone it ends up in (null = none). kind 'zone': dropped on a zone's row, to go into that zone
+  const [dropTarget, setDropTarget] = useState<{ kind: 'object' | 'zone'; id: string; place: RowDropPlace; zoneId: string | null } | null>(null)
+  const endRowDrag = () => { setDraggedId(null); setDropTarget(null) }
   // Snapped face reported by the viewport; null means a free (angled) view.
   const [viewLabel, setViewLabel] = useState<string | null>(null)
   const activeViewPreset: ViewPreset | null = viewLabel === null ? 'angled' : FACE_LABEL_PRESET[viewLabel] ?? null
@@ -296,7 +305,9 @@ export default function EditorPage({ start, preview = false }: { start?: Project
   const studentView = preview || role === 'student'
   // the teacher's suggested spots, and a lock over each locked thing, for anyone editing
   // the selected thing is locked for this person: no arrows on it and no move/remove buttons
-  const selectedLocked = studentView && !!selected?.locked
+  // a teacher's lock binds a student; a padlock set on a row (ownLock) binds whoever set it until they unlock it
+  const teacherLocked = (item: { locked?: boolean } | null | undefined) => studentView && !!item?.locked
+  const selectedLocked = teacherLocked(selected) || !!selected?.ownLock
   const selectedZone = (scene.zones ?? []).find((zone) => zone.id === selectedZoneId) ?? null
   // the panel slides shut still showing what it last showed, so remember whether that was a thing or a zone
   const lastZoneRef = useRef<ZoneDefinition | null>(null)
@@ -305,7 +316,7 @@ export default function EditorPage({ start, preview = false }: { start?: Project
   if (selected) lastPanelRef.current = 'object'
   const panelZone = lastPanelRef.current === 'zone' ? selectedZone ?? lastZoneRef.current : null
   // a teacher's zone, seen by a student: nothing in it can be changed
-  const zoneLocked = studentView && !!panelZone?.locked
+  const zoneLocked = teacherLocked(panelZone) || !!panelZone?.ownLock
   // a teacher's suggested spot the student clicked: the next thing from the catalogue goes there
   const [pickedSpotId, setPickedSpotId] = useState<string | null>(null)
   const spots = scene.spots ?? []
@@ -345,17 +356,85 @@ export default function EditorPage({ start, preview = false }: { start?: Project
   const {
     addObject, updateSelected, moveObject, scaleObject, rotateObject,
     renameSelected, setSelectedAssetId, deleteSelected, duplicateSelected, reparentObjectTo,
-    indentObject, outdentObject, setSelectedVisible, setSelectedEnabled,
+    setSelectedVisible, setSelectedEnabled,
     addRule, updateRuleById, removeRuleById, addScene, removeScene, moveSceneInOrder, renameScene, setSceneSurfaces,
   } = useSceneEditing({
     project, scene, selected, setSelectedId, commit, runCommand, viewportRef,
     // a student (or a teacher previewing as one) can't change what the teacher locked
-    isLocked: (objectId) => studentView && !!scene.objects.find((object) => object.id === objectId)?.locked,
+    isLocked: (objectId) => {
+      const object = scene.objects.find((item) => item.id === objectId)
+      return teacherLocked(object) || !!object?.ownLock
+    },
     // a gizmo drag has already moved the mesh, so pull it back to the saved pose
-    onLocked: (object) => { bumpSync(); setStepNotice(`${object.name} is locked by your teacher. You can't move or delete it.`) },
+    onLocked: (object) => {
+      bumpSync()
+      setStepNotice(teacherLocked(object)
+        ? `${object.name} is locked by your teacher. You can't move or delete it.`
+        : `${object.name} is locked. Unlock it in Things in this room to move it.`)
+    },
     isPinned: (objectId) => spotNumbers.has(objectId),
     onPinned: (object) => { bumpSync(); setStepNotice(`${object.name} stays on spot ${spotNumbers.get(object.id)}. You can turn it, resize it, or pick the spot to swap it.`) },
   })
+  // a zone this person can't change: the teacher's (for a student) or one locked with its padlock
+  const zoneLockedForMe = (zone: ZoneDefinition) => teacherLocked(zone) || !!zone.ownLock
+  // A dragged row let go. On a thing's middle: it goes inside that thing. On the line beside a row:
+  // it takes that row's parent (none = top level) and sits next to it. On a zone's row: it goes into
+  // that zone. Beside a zone's own things counts as in that zone; anywhere else takes it out of
+  // its zone. Parent, list order and zone change together, as one undo step.
+  const applyRowDrop = (movedId: string, target: NonNullable<typeof dropTarget>) => {
+    const moved = scene.objects.find((object) => object.id === movedId)
+    const row = target.kind === 'object' ? scene.objects.find((object) => object.id === target.id) : undefined
+    if (!moved || (target.kind === 'object' && !row)) return
+    const zones = scene.zones ?? []
+    const newParent = target.kind === 'zone' ? null : target.place === 'inside' ? target.id : row?.parentId ?? null
+    const reorder = (data: ProjectData, besideId: string, place: 'before' | 'after'): ProjectData =>
+      ({ ...data, scenes: data.scenes.map((item) => (item.id === scene.id ? { ...item, objects: orderBeside(item.objects, movedId, besideId, place) } : item)) })
+    try {
+      // reparentObject keeps it where it is in the room, recomputing its local position
+      let next = (moved.parentId ?? null) === newParent ? project : reparentEditorObject(project, scene.id, movedId, newParent).project
+      if (target.kind === 'object' && target.place !== 'inside') next = reorder(next, target.id, target.place)
+      const oldZone = zoneWrapping(zones, movedId)
+      const newZone = zones.find((zone) => zone.id === target.zoneId)
+      if (oldZone?.id !== newZone?.id) {
+        if (oldZone) next = takeOutOfZone(next, scene.id, oldZone.id, movedId).project
+        if (newZone) {
+          // measured where things stand now; moving parent doesn't move it in the room
+          const footprint = measureFromFloor([...(newZone.objectIds ?? []), movedId])
+          if (!footprint) { setStepNotice('Wait a moment for everything to finish loading, then drag it again.'); return }
+          next = addToZone(next, scene.id, newZone.id, movedId, footprint).project
+          // dropped on the zone's row: list it after the zone's last thing, so it shows inside the zone
+          const last = [...scene.objects].reverse().find((object) => object.id !== movedId && newZone.objectIds?.includes(object.id))
+          if (target.kind === 'zone' && last) next = reorder(next, last.id, 'after')
+        }
+      }
+      const label = newZone && oldZone?.id !== newZone.id ? `Move into ${newZone.name}`
+        : oldZone && !newZone ? `Take out of ${oldZone.name}`
+        : target.kind === 'object' && target.place === 'inside' ? 'Put inside'
+        : moved.parentId !== undefined && newParent === null ? 'Take out of parent' : 'Move in list'
+      commit(label, next)
+    } catch (error) {
+      // the checks while dragging should stop these first; say so rather than crash if one slips by
+      setStepNotice(error instanceof Error ? error.message : 'That move could not be done.')
+    }
+  }
+  // the padlock at the end of each row in Things in this room (V3.07): a teacher's lock shows
+  // but can't be undone by a student; any other can be flipped on and off
+  const renderRowLock = (item: { name: string; locked?: boolean; ownLock?: boolean }, toggle: () => void) => {
+    if (teacherLocked(item)) {
+      return <span className="tree-lock teacher" title="Locked by your teacher" aria-label="Locked by your teacher"><Lock size={13} strokeWidth={2.6} /></span>
+    }
+    const on = !!item.ownLock
+    return (
+      <button
+        type="button"
+        className={on ? 'tree-lock on' : 'tree-lock'}
+        aria-pressed={on}
+        aria-label={on ? `Unlock ${item.name}` : `Lock ${item.name}`}
+        title={on ? 'Locked: click to unlock' : "Lock it so it can't be moved by accident"}
+        onClick={toggle}
+      >{on ? <Lock size={13} strokeWidth={2.6} /> : <LockOpen size={13} strokeWidth={2.4} />}</button>
+    )
+  }
   useStressTestKey(project, commit) // STRESS TEST — F8 spawns 100 pedestels
   const { loadDraft, importFile, reset, isAudioDemoLoaded, loadAudioDemo } = useProjectFile({
     project, scene, resetTimeline, setSelectedId, setSavedAt, setPersistenceState, fileInputRef,
@@ -977,36 +1056,110 @@ export default function EditorPage({ start, preview = false }: { start?: Project
           <div className="floating-controls bottom-left">
             <div className="float-group things-in-room">
               <button className="float-button things-toggle" aria-expanded={thingsOpen} onClick={() => setThingsOpen((open) => !open)}>
-                Things in this room · {scene.objects.length + (scene.zones ?? []).length}{step === 2 && scene.objects.length > 0 && <em className="things-info-count">{withInfo} with info</em>}{pickedIds.length > 1 && <em className="things-picked-count">{pickedIds.length} picked</em>}<span>{thingsOpen ? '▾' : '▴'}</span>
+                Things in this room · {scene.objects.length + (scene.zones ?? []).length}{step === 2 && scene.objects.length > 0 && <em className="things-info-count">{withInfo} with info</em>}{pickedIds.length > 1 && <em className="things-picked-count">{pickedIds.length} picked</em>}<ChevronDown className={thingsOpen ? 'things-toggle-chevron open' : 'things-toggle-chevron'} size={16} strokeWidth={2.6} aria-hidden="true" />
               </button>
               {thingsOpen && <div className="tree-list">
-                {scene.objects.length === 0 ? <div className="empty-state">Your scene is quiet.<br /><span>Place an asset to begin.</span></div> : buildSceneTree(scene.objects).map((row) => (
-                <div key={row.object.id} className={row.object.id === selectedId ? 'tree-item selected' : pickedIds.includes(row.object.id) ? 'tree-item picked' : 'tree-item'} style={{ paddingLeft: row.depth * 16 }}>
-                  <div className="tree-indent-controls">
-                    <button className="tree-indent-btn" title="Outdent" disabled={row.object.parentId === undefined} onClick={() => outdentObject(row.object.id)}>⇤</button>
-                    <button className="tree-indent-btn" title="Indent under previous sibling" disabled={previousSibling(scene.objects, row.object.id) === null} onClick={() => indentObject(row.object.id)}>⇥</button>
-                  </div>
-                  {/* tick to pick more than one thing, e.g. to wrap them in one zone */}
-                  <input type="checkbox" className="tree-pick" checked={pickedIds.includes(row.object.id)} onChange={() => togglePick(row.object.id)} aria-label={`Pick ${row.object.name}`} title="Pick more than one thing" />
-                  <button className="tree-item-select" onClick={(event) => (event.shiftKey ? togglePick(row.object.id) : selectOnly(row.object.id))}>
-                    <span className={`object-dot ${row.object.assetKind}`} />{row.object.name}
-                    {findCard(project, row.object)
-                      ? <span className="info-status done" title="Has a fact card" aria-label="Has a fact card"><Check size={11} strokeWidth={3.5} /></span>
-                      : <span className="info-status todo" title="No fact card yet" aria-label="No fact card yet" />}
-                    <span className="tree-chevron">›</span>
-                  </button>
-                </div>
-              ))}
-                {/* the room's zones, under its things, as in the prototype */}
-                {(scene.zones ?? []).map((zone) => (
-                  <div key={zone.id} className={zone.id === selectedZoneId ? 'tree-item selected' : 'tree-item'}>
-                    <button className="tree-item-select" onClick={() => selectZone(zone.id)}>
-                      <span className="object-dot zone" />{zone.name}
-                      {zone.locked && <Lock size={11} aria-label="Locked by your teacher" />}
-                      <span className="tree-chevron">›</span>
-                    </button>
-                  </div>
-                ))}
+                {scene.objects.length === 0 && (scene.zones ?? []).length === 0
+                  ? <div className="empty-state">Your scene is quiet.<br /><span>Place an asset to begin.</span></div>
+                  : buildThingsList(scene.objects, scene.zones ?? [], collapsedZoneIds).map((row) => {
+                    if (row.kind === 'zone') {
+                      const { zone } = row
+                      return (
+                        <div
+                          key={zone.id}
+                          className={['tree-item zone-row', zone.id === selectedZoneId ? 'selected' : '', dropTarget?.kind === 'zone' && dropTarget.id === zone.id ? 'drop-inside' : ''].filter(Boolean).join(' ')}
+                          // a thing dragged onto a zone's row goes into that zone
+                          onDragOver={(event) => {
+                            if (!draggedId || zone.objectIds?.includes(draggedId)) return // already in it
+                            if (zoneChangeBlocked(scene.zones ?? [], draggedId, zone.id, zoneLockedForMe)) { if (dropTarget?.id === zone.id) setDropTarget(null); return }
+                            event.preventDefault()
+                            event.dataTransfer.dropEffect = 'move'
+                            if (dropTarget?.id !== zone.id) setDropTarget({ kind: 'zone', id: zone.id, place: 'inside', zoneId: zone.id })
+                          }}
+                          onDragLeave={(event) => {
+                            if (!event.currentTarget.contains(event.relatedTarget as Node | null) && dropTarget?.id === zone.id) setDropTarget(null)
+                          }}
+                          onDrop={(event) => {
+                            event.preventDefault()
+                            if (draggedId && dropTarget?.id === zone.id) applyRowDrop(draggedId, dropTarget)
+                            endRowDrag()
+                          }}
+                        >
+                          <button
+                            type="button"
+                            className={row.open ? 'tree-fold open' : 'tree-fold'}
+                            onClick={() => setCollapsedZoneIds((ids) => { const next = new Set(ids); if (next.has(zone.id)) next.delete(zone.id); else next.add(zone.id); return next })}
+                            aria-expanded={row.open}
+                            aria-label={row.open ? `Fold ${zone.name}` : `Open ${zone.name}`}
+                          ><ChevronDown size={14} strokeWidth={2.6} /></button>
+                          <button className="tree-item-select" onClick={() => selectZone(zone.id)}>
+                            <span className="object-dot zone" /><span className="tree-name">{zone.name}</span>
+                            {row.count > 0 && <span className="tree-count" title={`${row.count} ${row.count === 1 ? 'thing' : 'things'} in this zone`}>{row.count}</span>}
+                          </button>
+                          {renderRowLock(zone, () => commit(zone.ownLock ? 'Unlock zone' : 'Lock zone', toggleZoneOwnLock(project, scene.id, zone.id)))}
+                        </div>
+                      )
+                    }
+                    const { object } = row
+                    const lockedForMe = teacherLocked(object) || !!object.ownLock
+                    return (
+                      <div
+                        key={object.id}
+                        className={['tree-item', row.zoneId ? 'in-zone' : '', object.id === selectedId ? 'selected' : pickedIds.includes(object.id) ? 'picked' : '', object.id === draggedId ? 'dragging' : '', dropTarget?.id === object.id ? `drop-${dropTarget.place}` : ''].filter(Boolean).join(' ')}
+                        style={{ paddingLeft: row.depth * 14, '--row-indent': `${row.depth * 14}px` } as CSSProperties}
+                        // drag this row onto another thing to make it that thing's child; a locked thing stays put
+                        draggable={!lockedForMe}
+                        title={lockedForMe ? undefined : 'Drag onto a thing or a zone to put it inside, or between things to take it out'}
+                        onDragStart={(event) => {
+                          event.dataTransfer.effectAllowed = 'move'
+                          event.dataTransfer.setData('application/x-vthere-thing', object.id) // not 'Files', so the file-drop guard leaves it alone
+                          setDraggedId(object.id)
+                        }}
+                        onDragEnd={endRowDrag}
+                        onDragOver={(event) => {
+                          if (!draggedId) return
+                          // top 30% of the row: the line above it; bottom 30%: the line below; the middle: inside it
+                          const box = event.currentTarget.getBoundingClientRect()
+                          const y = (event.clientY - box.top) / box.height
+                          const zones = scene.zones ?? []
+                          // the zone it would end up in: beside one of a zone's own things = that zone; inside a thing or anywhere else = none
+                          const zoneFor = (place: RowDropPlace) => (place !== 'inside' && object.parentId === undefined && row.zoneId ? row.zoneId : null)
+                          const ok = (place: RowDropPlace) => (place === 'inside' ? canNestUnder(scene.objects, draggedId, object.id) : canPlaceBeside(scene.objects, draggedId, object.id))
+                            && zoneChangeBlocked(zones, draggedId, zoneFor(place), zoneLockedForMe) === null
+                          const wanted: RowDropPlace = y < 0.3 ? 'before' : y > 0.7 ? 'after' : 'inside'
+                          // not allowed where the pointer is: try the other kind (e.g. over its own parent: only the lines)
+                          const fallback: RowDropPlace = wanted === 'inside' ? (y < 0.5 ? 'before' : 'after') : 'inside'
+                          const place = ok(wanted) ? wanted : ok(fallback) ? fallback : null
+                          if (!place) { if (dropTarget?.id === object.id) setDropTarget(null); return } // no drop here: the browser shows "not allowed"
+                          event.preventDefault() // lets the drop happen
+                          event.dataTransfer.dropEffect = 'move'
+                          if (dropTarget?.id !== object.id || dropTarget.place !== place) setDropTarget({ kind: 'object', id: object.id, place, zoneId: zoneFor(place) })
+                        }}
+                        onDragLeave={(event) => {
+                          // leaving for one of the row's own buttons isn't leaving the row
+                          if (!event.currentTarget.contains(event.relatedTarget as Node | null) && dropTarget?.id === object.id) setDropTarget(null)
+                        }}
+                        onDrop={(event) => {
+                          event.preventDefault()
+                          if (draggedId && dropTarget?.id === object.id) applyRowDrop(draggedId, dropTarget)
+                          endRowDrag()
+                        }}
+                      >
+                        {/* tick to pick more than one thing, e.g. to wrap them in one zone; a locked thing can't be picked */}
+                        {lockedForMe
+                          ? <span className="tree-pick-spacer" />
+                          : <input type="checkbox" className="tree-pick" checked={pickedIds.includes(object.id)} onChange={() => togglePick(object.id)} aria-label={`Pick ${object.name}`} title="Pick more than one thing" />}
+                        <button className="tree-item-select" onClick={(event) => (event.shiftKey && !lockedForMe ? togglePick(object.id) : selectOnly(object.id))}>
+                          <span className={`object-dot ${object.assetKind}`} /><span className="tree-name">{object.name}</span>
+                          {/* step 2 (Add info): a tick once it has a fact card */}
+                          {step === 2 && (findCard(project, object)
+                            ? <span className="info-status done" title="Has a fact card" aria-label="Has a fact card"><Check size={11} strokeWidth={3.5} /></span>
+                            : <span className="info-status todo" title="No fact card yet" aria-label="No fact card yet" />)}
+                        </button>
+                        {renderRowLock(object, () => commit(object.ownLock ? 'Unlock object' : 'Lock object', toggleObjectOwnLock(project, scene.id, object.id)))}
+                      </div>
+                    )
+                  })}
               </div>}
             </div>
           </div>
@@ -1108,6 +1261,7 @@ export default function EditorPage({ start, preview = false }: { start?: Project
               canBigger={zoneSteps.bigger !== null}
               canSmaller={zoneSteps.smaller !== null}
               locked={zoneLocked}
+              onUnlock={panelZone.ownLock && !teacherLocked(panelZone) ? () => commit('Unlock zone', toggleZoneOwnLock(project, scene.id, panelZone.id)) : undefined}
               onRename={renameSelectedZone}
               onBigger={() => { if (zoneSteps.bigger) resizeSelectedZone(zoneSteps.bigger) }}
               onSmaller={() => { if (zoneSteps.smaller) resizeSelectedZone(zoneSteps.smaller) }}
@@ -1146,6 +1300,7 @@ export default function EditorPage({ start, preview = false }: { start?: Project
             onCopy={duplicateSelected}
             onRemove={deleteSelected}
             locked={selectedLocked}
+            onUnlock={selected?.ownLock && !teacherLocked(selected) ? () => commit('Unlock object', toggleObjectOwnLock(project, scene.id, selected.id)) : undefined}
             onSpot={selectedSpot ?? undefined}
             rules={(project.rules ?? []).filter((rule) => rule.objectId === panelObject.id)}
             onAddRule={addRule}

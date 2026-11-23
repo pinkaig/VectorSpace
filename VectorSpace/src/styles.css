@@ -533,7 +533,8 @@ button:disabled {
 }
 .room-order-move:disabled { color: var(--text-2); background: #f6f5fb; opacity: 0.5; cursor: default; }
 .room-chip-name { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
-.room-chip-number {
+/* also a zone's count in Things in this room */
+.room-chip-number, .tree-count {
   width: 22px; height: 22px; display: grid; place-items: center; flex: 0 0 auto;
   border-radius: 50%; background: #f1effa; color: var(--text-main); font-size: 11px; font-weight: 800;
 }
@@ -1681,7 +1682,85 @@ button:disabled {
    tree scrolls when the room is full so it never runs off the top of the stage. */
 .float-group.things-in-room { flex-direction: column; align-items: stretch; width: 240px; }
 .things-in-room .things-toggle { justify-content: space-between; }
-.things-in-room .tree-list { overflow-y: auto; max-height: min(320px, 40vh); }
+.things-in-room .tree-list {
+  overflow: auto; max-height: min(320px, 40vh); padding: 4px 2px 2px;
+  /* deep nesting scrolls sideways: one column as wide as the widest row (never narrower than the
+     list), so every row's highlight runs the same width */
+  display: grid; grid-template-columns: minmax(100%, max-content); align-content: start;
+}
+
+/* ── Things in this room, V3.07: lock toggle on every row ──────────────
+   rows: [tick] dot name ......... [padlock]; a zone row has a fold arrow and a count, and
+   the things it wraps sit under it beside an amber guide line. Buttons and colours follow the
+   floating controls around it (.float-button) and the room chips (.room-chip-number). */
+.things-in-room .things-toggle { font-weight: 800; }
+.things-in-room .tree-item {
+  position: relative;
+  width: auto; /* fills the list's column; 100% plus the row's indent overflowed */
+  gap: 6px;
+  min-height: 36px;
+  padding-right: 4px;
+  color: var(--text-main);
+  font-size: 12px;
+}
+.things-in-room .tree-item + .tree-item { margin-top: 2px; }
+.things-in-room .tree-item:hover,
+.things-in-room .tree-item.picked { background: var(--purple-50); }
+/* selected: the same soft purple as a picked row in the old list, so the padlock stays readable */
+.things-in-room .tree-item.selected { background: var(--purple-100); color: var(--text-main); }
+.things-in-room .tree-item-select { flex: 1 0 auto; gap: 8px; padding: 8px 2px; font-size: 12px; font-weight: 700; cursor: pointer; }
+.things-in-room .tree-name { max-width: 180px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } /* only very long names get "…" */
+.things-in-room .tree-pick { width: 16px; height: 16px; } /* the list's own tick box, a little bigger */
+.tree-pick-spacer { flex: 0 0 20px; } /* keeps names lined up on rows with no tick box */
+/* the things a zone wraps: no tick box, and an amber guide line down the zone's indent */
+.things-in-room .tree-item.in-zone .tree-pick,
+.things-in-room .tree-item.in-zone .tree-pick-spacer { display: none; }
+.things-in-room .tree-item.in-zone::before {
+  content: ''; position: absolute; left: 7px; top: -2px; bottom: -2px;
+  border-left: 2px solid var(--amber-200);
+}
+/* the header's arrow and a zone's fold arrow turn the same way */
+.things-toggle-chevron, .tree-fold { flex: 0 0 auto; color: var(--text-2); transition: transform 0.15s ease; }
+.things-toggle-chevron { transform: rotate(180deg); }
+.tree-fold { transform: rotate(-90deg); }
+.things-toggle-chevron.open, .tree-fold.open { transform: none; }
+.tree-fold { width: 20px; height: 20px; padding: 0; display: grid; place-items: center; border: 0; border-radius: var(--radius-xs); background: transparent; cursor: pointer; }
+.tree-fold:hover { background: var(--purple-100); }
+/* the padlock: a small .float-button; open and grey until clicked, amber when you locked it,
+   a plain purple padlock (not a button) when the teacher did. It stays at the list's right edge
+   while the list scrolls sideways, so it is always in reach */
+.tree-lock {
+  position: sticky; right: 0; z-index: 1;
+  flex: 0 0 26px; height: 26px; margin-left: auto; padding: 0;
+  display: grid; place-items: center;
+  border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--White);
+  color: var(--text-2); cursor: pointer;
+}
+.tree-lock:hover { border-color: var(--accent); }
+.tree-lock.on { border-color: var(--amber-500); background: var(--amber-50); color: var(--amber-700); }
+.tree-lock.teacher { border-color: transparent; color: var(--accent); cursor: default; } /* keeps its white so names scroll under it */
+.zone-panel-unlock { margin-left: auto; align-self: center; }
+/* dragging rows: the dragged one fades; the middle of a row (or a zone's row) gets an outline,
+   "goes inside"; a row's edge gets a line from its indent with a dot, "goes beside it" */
+.things-in-room .tree-item[draggable='true'] { cursor: grab; }
+.things-in-room .tree-item.dragging { opacity: 0.45; }
+.things-in-room .tree-item.drop-inside { background: var(--purple-100); box-shadow: inset 0 0 0 2px var(--accent); }
+.things-in-room .tree-item.drop-before::after,
+.things-in-room .tree-item.drop-after::after {
+  content: ''; position: absolute; z-index: 1; pointer-events: none;
+  left: calc(var(--row-indent, 0px) + 4px); right: 4px; height: 3px;
+  border-radius: var(--radius-pill); background: var(--accent);
+}
+.things-in-room .tree-item.drop-before::after { top: -3px; }
+.things-in-room .tree-item.drop-after::after { bottom: -3px; }
+/* (the dot is left off rows in a zone, whose ::before is the amber guide line) */
+.things-in-room .tree-item:not(.in-zone).drop-before::before,
+.things-in-room .tree-item:not(.in-zone).drop-after::before {
+  content: ''; position: absolute; z-index: 2; pointer-events: none; left: var(--row-indent, 0px);
+  width: 7px; height: 7px; border: 2px solid var(--accent); border-radius: 50%; background: var(--White);
+}
+.things-in-room .tree-item:not(.in-zone).drop-before::before { top: -6px; }
+.things-in-room .tree-item:not(.in-zone).drop-after::before { bottom: -6px; }
 .floating-controls.bottom-left {
   bottom: var(--float-gap);
   left: var(--float-gap);
