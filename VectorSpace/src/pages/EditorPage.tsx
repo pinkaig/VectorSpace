@@ -1159,6 +1159,9 @@ export default function EditorPage({ start, preview = false }: { start?: Project
               const card = findCard(project, object) // every fact card in this room, for "Which card?"
               return card ? [{ id: card.attachment.id, title: card.attachment.presentation.title || object.name }] : []
             })}
+
+            roomVideos={scene.objects.flatMap((object) => (object.attachments ?? []).flatMap((item) =>
+              item.kind === 'video' ? [{ id: item.id, title: mediaChoices.find((media) => media.assetId === item.assetId)?.label ?? object.name }] : []))} // every video in this room, for "Which video?"
             
             textAssets={project.textAssets}
             infoCard={cardInputFor(project, panelObject)}

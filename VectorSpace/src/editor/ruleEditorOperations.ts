@@ -20,12 +20,12 @@ import { changeColorAction } from '../viewport/actions/changeColorActionBuilder'
 // what the author picked in the "then" picker, together with the setting that action needs
 export type ReactionChoice =
   | { action: 'changeColor'; color: number }
-  | { action: 'playAudio'; assetId: string }
+  | { action: 'playAudio'; assetId: string; loop?: boolean; volume?: number } // loop = "Play it: On repeat"; volume = Quiet/Normal/Loud
   | { action: 'showText'; message: string }
   // an info card or a video is an attachment on the object; the rule points at it by id,
   // so editing the card later changes what the rule shows (Weian Ching)
-  | { action: 'showCard'; attachmentId: string }
-  | { action: 'playVideo'; attachmentId: string }
+  | { action: 'showCard'; attachmentId: string; autoCloseMs?: number } // autoCloseMs = "Card closes: After 5s"; absent = Tap X
+  | { action: 'playVideo'; attachmentId: string; loop?: boolean; muted?: boolean } // loop = "Play it: On repeat"; muted = "Sound: Muted"
 
 // old name kept so existing callers keep compiling; new code uses ReactionChoice
 export type ClickRuleChoice = ReactionChoice
@@ -34,6 +34,8 @@ export type ClickRuleChoice = ReactionChoice
 export interface ReactionWhen {
   trigger: TriggerName // one name from the shared list in packages/project/src/triggers.ts
   triggerParams?: Record<string, unknown> // e.g. { cardId } for "someone closes a card"
+  firstTimeOnly?: boolean // "How often": true = First time, absent/false = Every time
+  delaySeconds?: number // "Wait first", in seconds; absent or 0 = straight away
 }
 
 // every text asset the editor creates starts with this, so clean-up can tell them from hand-authored ones
@@ -47,11 +49,15 @@ const buildAction = (objectId: string, choice: ReactionChoice, textAssetId: stri
   if (choice.action === 'changeColor') return changeColorAction(objectId, choice.color)
   // showPanel opens a panel straight from a text asset's id, so the rule needs no attachment
   if (choice.action === 'showText') return { kind: 'showPanel', params: { assetId: textAssetId } }
-  if (choice.action === 'showCard') return { kind: 'showPanel', params: { attachmentId: choice.attachmentId } }
-  if (choice.action === 'playVideo') return { kind: 'playMedia', params: { attachmentId: choice.attachmentId } }
+  if (choice.action === 'showCard') return { kind: 'showPanel', params: { attachmentId: choice.attachmentId, ...(choice.autoCloseMs ? { autoCloseMs: choice.autoCloseMs } : {}) } } // the text executor already reads autoCloseMs
+  if (choice.action === 'playVideo') return { kind: 'playMedia', params: { attachmentId: choice.attachmentId, ...(choice.loop ? { loop: true } : {}), ...(choice.muted ? { muted: true } : {}) } } // playMedia reads both now; defaults left out
   // play the sound on the channel its catalog entry suggests, the same way the audio demo's rules do
   const asset = audioAssetCatalog.find((item) => item.assetId === choice.assetId)
-  return playAudioAction(choice.assetId, asset ? { channel: asset.defaultChannel } : {})
+  return playAudioAction(choice.assetId, {
+    ...(asset ? { channel: asset.defaultChannel } : {}),
+    ...(choice.loop ? { loop: true } : {}), // only written when On repeat, so Once rules keep their old shape
+    ...(choice.volume !== undefined ? { volume: choice.volume } : {}), // the audio executor already reads volume
+  })
 }
 
 // builds the rule itself, shared by add and update so both write exactly the same shape
@@ -60,6 +66,8 @@ const buildRule = (id: string, objectId: string, when: ReactionWhen, choice: Rea
   objectId,
   triggers: [when.trigger], // one trigger per reaction, as the WHEN picker allows one
   ...(when.triggerParams ? { triggerParams: when.triggerParams } : {}), // left out when there's no follow-up, so old saves look the same
+  ...(when.firstTimeOnly ? { firstTimeOnly: true } : {}), // left out for Every time, the old behaviour
+  ...(when.delaySeconds ? { delaySeconds: when.delaySeconds } : {}), // left out for 0s
   actions: [buildAction(objectId, choice, textAssetId)],
 })
 
@@ -134,22 +142,35 @@ export const removeEditorRule = (project: ProjectData, ruleId: string): RuleOper
   return dropOrphanMessages(result, shownTextAssetIds(removed))
 }
 
-// reads a saved rule's WHEN back into the picker's terms, so Edit opens with it filled in
-export const whenFromRule = (rule: InteractionRule): { trigger: string; triggerParams?: Record<string, unknown> } => ({
+// reads a saved rule's WHEN, How often and Wait first back into the picker's terms, so Edit opens with them filled in
+export const whenFromRule = (rule: InteractionRule): { trigger: string; triggerParams?: Record<string, unknown>; firstTimeOnly?: boolean; delaySeconds?: number } => ({
   trigger: rule.triggers[0] ?? '', // a string, because old or hand-made saves may hold a name the picker doesn't know
   ...(rule.triggerParams ? { triggerParams: rule.triggerParams } : {}),
+  ...(rule.firstTimeOnly ? { firstTimeOnly: true } : {}), // so Edit shows First time again
+  ...(rule.delaySeconds ? { delaySeconds: rule.delaySeconds } : {}), // so Edit shows the saved wait
 })
 
 // reads a saved action back into the THEN picker's terms; null for an action the picker can't show
 export const choiceFromAction = (action: ActionSpec | undefined, project: Pick<ProjectData, 'textAssets'>): ReactionChoice | null => { // only the messages are read
   const params = action?.params ?? {}
-  if (action?.kind === 'showPanel' && typeof params.attachmentId === 'string') return { action: 'showCard', attachmentId: params.attachmentId }
+  if (action?.kind === 'showPanel' && typeof params.attachmentId === 'string') {
+    return { action: 'showCard', attachmentId: params.attachmentId, ...(typeof params.autoCloseMs === 'number' ? { autoCloseMs: params.autoCloseMs } : {}) } // so Edit shows After 5s again
+  }
   if (action?.kind === 'showPanel' && typeof params.assetId === 'string') {
     const message = (project.textAssets ?? []).find((asset) => asset.assetId === params.assetId)?.content // the words live in the text asset
     return { action: 'showText', message: message ?? '' }
   }
-  if (action?.kind === 'playMedia' && typeof params.attachmentId === 'string') return { action: 'playVideo', attachmentId: params.attachmentId }
-  if (action?.kind === 'playAudio' && typeof params.assetId === 'string') return { action: 'playAudio', assetId: params.assetId }
+  if (action?.kind === 'playMedia' && typeof params.attachmentId === 'string') {
+    return { action: 'playVideo', attachmentId: params.attachmentId, ...(params.loop === true ? { loop: true } : {}), ...(params.muted === true ? { muted: true } : {}) } // so Edit shows the saved Play it / Sound
+  }
+  if (action?.kind === 'playAudio' && typeof params.assetId === 'string') {
+    return {
+      action: 'playAudio',
+      assetId: params.assetId,
+      ...(params.loop === true ? { loop: true } : {}), // so Edit shows On repeat again
+      ...(typeof params.volume === 'number' ? { volume: params.volume } : {}), // so Edit shows the saved volume
+    }
+  }
   if (action?.kind === 'changeColor' && typeof params.color === 'number') return { action: 'changeColor', color: params.color }
   return null // unknown or malformed: the editor shows its label but can't refill the picker
 }

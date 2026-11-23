@@ -40,6 +40,13 @@ describe('MediaViewBody', () => {
     expect(html).toContain('muted')
   })
 
+  // a "play a video" reaction can loop and ask for sound; nothing else changes
+  it('loops and plays with sound when a reaction asks for it', () => {
+    const html = render({ ...video, play: { loop: true, muted: false } }, readyAssetDescriptor({ kind: 'video', assetId: 'media-2' }, { contentType: 'video/mp4', url: 'https://store.test/b.mp4' }), true)
+    expect(html).toContain('loop')
+    expect(html).not.toContain('muted')
+  })
+
   it('draws a YouTube embed as a sandboxed iframe on the privacy domain, rebuilt from the id', () => {
     const html = render(video, embedAssetDescriptor({ kind: 'video', assetId: 'media-2' }, { provider: 'youtube', providerId: 'dQw4w9WgXcQ' }))
     expect(html).toContain('src="https://www.youtube-nocookie.com/embed/dQw4w9WgXcQ?')
@@ -69,6 +76,8 @@ describe('youtubeEmbedUrl', () => {
   it('builds the address from a well-formed id only', () => {
     expect(youtubeEmbedUrl('dQw4w9WgXcQ')).toBe('https://www.youtube-nocookie.com/embed/dQw4w9WgXcQ?rel=0&playsinline=1&enablejsapi=1')
     expect(youtubeEmbedUrl('dQw4w9WgXcQ', { autoplay: true })).toContain('autoplay=1&mute=1')
+    expect(youtubeEmbedUrl('dQw4w9WgXcQ', { autoplay: true, muted: false })).toContain('mute=0') // Sound: On
+    expect(youtubeEmbedUrl('dQw4w9WgXcQ', { loop: true })).toContain('loop=1&playlist=dQw4w9WgXcQ') // YouTube loops a one-video playlist
     for (const bad of ['', 'short', 'dQw4w9WgXcQ?x=1', '../../evil', 'javascript:alert(1)']) expect(youtubeEmbedUrl(bad)).toBeNull()
   })
 })
