@@ -14,7 +14,7 @@
  */
 /****************************************************************************************************/
 
-import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type DragEvent as ReactDragEvent } from 'react'
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type DragEvent as ReactDragEvent } from 'react'
 import { Link } from 'react-router'
 import { AlertTriangle, Box, Check, ChevronDown, ChevronLeft, ChevronRight, Circle, Clock, Cylinder, Lock, MoreHorizontal, Pencil, Music, Palette, Plus, Play, Redo2, Search, Settings, Undo2, X, type LucideIcon } from 'lucide-react'
 import { ProjectData, SceneObject, environmentLibrary, type AssetKind, type EnvironmentDefinition, type RoomCell , type RoomSurfaces, zoneSizeInfo, zoneSizeSteps, type ZoneDefinition, type ZoneSize } from '../project/model'
@@ -32,7 +32,7 @@ import { selectEditorScene } from '../editor/editorOperations'
 import { ObjectPanel, type Vec3 } from '../sections/objectPanel/objectPanel'
 import { findCard, findVideo, saveObjectCard, removeObjectCard, saveObjectVideo, removeObjectVideo, type CardInput } from '../editor/cardEditorOperations'
 import { addLocalMediaFile, addLocalMediaLink, useLocalMediaLibrary, type LocalMediaEntry } from '../content/localMediaLibrary'
-import { buildSceneTree, previousSibling } from '../editor/sceneTree'
+import { buildSceneTree, previousSibling, type SceneTreeRow } from '../editor/sceneTree'
 import { cellBeside, doorsFor, roomAt, ROOM_SIDES, studentRoomEnv } from '../editor/roomLayout'
 import RuntimeView from '../../apps/runtime/src/RuntimeApplication'
 import Viewport, { ViewportHandle, viewportHintText, type ViewportPick, type ViewPreset, type WallCut } from '../viewport/Viewport'
@@ -145,6 +145,7 @@ export default function EditorPage({ start, preview = false }: { start?: Project
   const [selectedId, setSelectedId] = useState<string | null>(null)
   // every thing picked for wrapping in a zone (Shift-click or tick boxes); selectedId is the one the panel shows
   const [pickedIds, setPickedIds] = useState<string[]>([])
+  const [foldedZoneIds, setFoldedZoneIds] = useState<string[]>([]) // zones folded shut in Things in this room
   // the zone picked in Things in this room; never at the same time as a thing
   const [selectedZoneId, setSelectedZoneId] = useState<string | null>(null)
   // the step being worked on, shared by the top bar and the object panel's tabs (see EditStep)
@@ -659,6 +660,29 @@ export default function EditorPage({ start, preview = false }: { start?: Project
     setMakeFirst({ objectId: thingId, key: makeFirstCount + 1, zoneId: panelZone.id })
   }
 
+  // Things in this room: a thing in a zone is listed under that zone, like a folder
+  const zoneOfThing = (objectId: string) => (scene.zones ?? []).find((zone) => zone.objectIds?.includes(objectId))
+  const toggleZoneFold = (zoneId: string) => setFoldedZoneIds((ids) => ids.includes(zoneId) ? ids.filter((id) => id !== zoneId) : [...ids, zoneId])
+  const thingRows = buildSceneTree(scene.objects)
+  // one thing's row; under a zone it gets the zone's line down its left side, as in the prototype
+  const thingRow = (row: SceneTreeRow, inZone: boolean) => (
+    <div key={row.object.id} className={[row.object.id === selectedId ? 'tree-item selected' : pickedIds.includes(row.object.id) ? 'tree-item picked' : 'tree-item', inZone && 'in-zone'].filter(Boolean).join(' ')} style={{ paddingLeft: row.depth * 16 }}>
+      <div className="tree-indent-controls">
+        <button className="tree-indent-btn" title="Outdent" disabled={row.object.parentId === undefined} onClick={() => outdentObject(row.object.id)}>⇤</button>
+        <button className="tree-indent-btn" title="Indent under previous sibling" disabled={previousSibling(scene.objects, row.object.id) === null} onClick={() => indentObject(row.object.id)}>⇥</button>
+      </div>
+      {/* tick to pick more than one thing, e.g. to wrap them in one zone */}
+      <input type="checkbox" className="tree-pick" checked={pickedIds.includes(row.object.id)} onChange={() => togglePick(row.object.id)} aria-label={`Pick ${row.object.name}`} title="Pick more than one thing" />
+      <button className="tree-item-select" onClick={(event) => (event.shiftKey ? togglePick(row.object.id) : selectOnly(row.object.id))}>
+        <span className={`object-dot ${row.object.assetKind}`} /><span className="tree-name">{row.object.name}</span>
+        {findCard(project, row.object)
+          ? <span className="info-status done" title="Has a fact card" aria-label="Has a fact card"><Check size={11} strokeWidth={3.5} /></span>
+          : <span className="info-status todo" title="No fact card yet" aria-label="No fact card yet" />}
+        <span className="tree-chevron">›</span>
+      </button>
+    </div>
+  )
+
   // a card the teacher assigned, clicked in the mission brief: go to its thing, on Info
   const openCardTask = (objectId: string) => {
     const room = project.scenes.find((item) => item.objects.some((object) => object.id === objectId))
@@ -993,33 +1017,26 @@ export default function EditorPage({ start, preview = false }: { start?: Project
                 Things in this room · {scene.objects.length + (scene.zones ?? []).length}{step === 2 && scene.objects.length > 0 && <em className="things-info-count">{withInfo} with info</em>}{pickedIds.length > 1 && <em className="things-picked-count">{pickedIds.length} picked</em>}<span>{thingsOpen ? '▾' : '▴'}</span>
               </button>
               {thingsOpen && <div className="tree-list">
-                {scene.objects.length === 0 ? <div className="empty-state">Your scene is quiet.<br /><span>Place an asset to begin.</span></div> : buildSceneTree(scene.objects).map((row) => (
-                <div key={row.object.id} className={row.object.id === selectedId ? 'tree-item selected' : pickedIds.includes(row.object.id) ? 'tree-item picked' : 'tree-item'} style={{ paddingLeft: row.depth * 16 }}>
-                  <div className="tree-indent-controls">
-                    <button className="tree-indent-btn" title="Outdent" disabled={row.object.parentId === undefined} onClick={() => outdentObject(row.object.id)}>⇤</button>
-                    <button className="tree-indent-btn" title="Indent under previous sibling" disabled={previousSibling(scene.objects, row.object.id) === null} onClick={() => indentObject(row.object.id)}>⇥</button>
-                  </div>
-                  {/* tick to pick more than one thing, e.g. to wrap them in one zone */}
-                  <input type="checkbox" className="tree-pick" checked={pickedIds.includes(row.object.id)} onChange={() => togglePick(row.object.id)} aria-label={`Pick ${row.object.name}`} title="Pick more than one thing" />
-                  <button className="tree-item-select" onClick={(event) => (event.shiftKey ? togglePick(row.object.id) : selectOnly(row.object.id))}>
-                    <span className={`object-dot ${row.object.assetKind}`} />{row.object.name}
-                    {findCard(project, row.object)
-                      ? <span className="info-status done" title="Has a fact card" aria-label="Has a fact card"><Check size={11} strokeWidth={3.5} /></span>
-                      : <span className="info-status todo" title="No fact card yet" aria-label="No fact card yet" />}
-                    <span className="tree-chevron">›</span>
-                  </button>
-                </div>
-              ))}
-                {/* the room's zones, under its things, as in the prototype */}
-                {(scene.zones ?? []).map((zone) => (
-                  <div key={zone.id} className={zone.id === selectedZoneId ? 'tree-item selected' : 'tree-item'}>
-                    <button className="tree-item-select" onClick={() => selectZone(zone.id)}>
-                      <span className="object-dot zone" />{zone.name}
-                      {zone.locked && <Lock size={11} aria-label="Locked by your teacher" />}
-                      <span className="tree-chevron">›</span>
-                    </button>
-                  </div>
-                ))}
+                {scene.objects.length === 0 ? <div className="empty-state">Your scene is quiet.<br /><span>Place an asset to begin.</span></div> : thingRows.filter((row) => !zoneOfThing(row.object.id)).map((row) => thingRow(row, false))}
+                {/* each zone is a folder: its things are listed under it, as in the prototype */}
+                {(scene.zones ?? []).map((zone) => {
+                  const inside = thingRows.filter((row) => zoneOfThing(row.object.id)?.id === zone.id)
+                  const folded = foldedZoneIds.includes(zone.id)
+                  return (
+                    <Fragment key={zone.id}>
+                      <div className={zone.id === selectedZoneId ? 'tree-item selected' : 'tree-item'}>
+                        <button className="tree-fold" onClick={() => toggleZoneFold(zone.id)} aria-expanded={!folded} aria-label={folded ? `Open ${zone.name}` : `Fold ${zone.name}`}>{folded ? <ChevronRight size={14} /> : <ChevronDown size={14} />}</button>
+                        <button className="tree-item-select" onClick={() => selectZone(zone.id)}>
+                          <span className="object-dot zone" />{zone.name}
+                          <span className="tree-count" title={`${inside.length} things in this zone`}>{inside.length}</span>
+                          {zone.locked && <Lock size={11} aria-label="Locked by your teacher" />}
+                          <span className="tree-chevron">›</span>
+                        </button>
+                      </div>
+                      {!folded && inside.map((row) => thingRow(row, true))}
+                    </Fragment>
+                  )
+                })}
               </div>}
             </div>
           </div>
