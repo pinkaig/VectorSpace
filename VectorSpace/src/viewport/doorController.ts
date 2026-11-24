@@ -59,7 +59,7 @@ export const createDoorController = ({
   showNotice,
   requestRender,
 }: DoorControllerInput) => {
-  const layer = createRoomDoors(scene)
+  const layer = createRoomDoors(scene, requestRender)
 
   // the room's outline: its environment's bounds, or the floor grid's for an empty room
   const roomBox = () => {

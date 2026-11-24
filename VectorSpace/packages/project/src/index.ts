@@ -99,7 +99,8 @@ export const environmentLibrary: EnvironmentDefinition[] = [
     description: 'a blank scene.',
   },
   // `url` for these is relative to the app's src/ — the app bundles src/env/*.glb and
-  // resolves it to the built file (see loadGlb in src/environments.ts).
+  // resolves it to the built file. The ids stay the same
+  // when a room's model is updated, so saved projects keep their rooms.
   {
     id: 'env-classroom',
     name: 'Classroom',
@@ -127,13 +128,6 @@ export const environmentLibrary: EnvironmentDefinition[] = [
     kind: 'glb',
     url: 'env/highlight_exhibit.glb',
     description: 'Highlight Exhibit',
-  },
-  {
-    id: 'env-test',
-    name: 'Test',
-    kind: 'glb',
-    url: 'env/the_hallwyl_museum_1st_floor_combined.glb',
-    description: 'Test environment.',
   },
 ]
 

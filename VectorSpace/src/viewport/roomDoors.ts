@@ -18,16 +18,21 @@
  */
 /****************************************************************************************************/
 import * as THREE from 'three'
+import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js'
 import type { CameraPose } from '../project/model'
+import { resolveEnvironmentUrl } from '../content/environments'
 
 export type DoorSide = 'north' | 'east' | 'south' | 'west'
 
 /** A door on one side of the room, to the room beside it. */
 export type RoomDoor = { side: DoorSide; sceneId: string; label: string }
 
-const DOOR_WIDTH = 1.1
-const DOOR_HEIGHT = 2.1
-const DOOR_DEPTH = 0.08
+// The door model (src/content/env/door.glb, bundled like the rooms): 2.5 m wide, 3 m tall
+// (the rooms' wall height) and 16 cm thick, so it fills the rooms' doorways.
+const DOOR_MODEL_URL = 'env/door.glb'
+const DOOR_WIDTH = 2.5
+const DOOR_HEIGHT = 3
+const DOOR_DEPTH = 0.16
 // where there is no wall to set it into, the door stands this far inside the room's edge
 const OPEN_INSET = 0.05
 // finding the doorway: rays this far apart along the wall, at this height above the floor,
@@ -43,8 +48,6 @@ const LOOK_AHEAD = 5
 const LABEL_HEIGHT = 0.045
 const LABEL_RISE = DOOR_HEIGHT + 0.45
 
-const DOOR_FILL = '#e8b98c'
-const DOOR_EDGE = '#b97a4a'
 const GREEN = '#2e8b57'
 const INK = '#1e1b3a'
 // a hovered door: its label filled, the door see-through and tinted
@@ -247,23 +250,51 @@ const labelSprite = (text: string) => {
   return sprite
 }
 
-const doorMesh = () => {
+// door.glb, loaded once and shared by every door. It is turned a quarter (its width runs
+// along its own z) so it spans the doorway with its face into the room (the holder's +z),
+// centred on the doorway with its base on the floor. Null if it fails to load (the doors still
+// work: their hit box and label stay).
+let doorModel: Promise<THREE.Object3D | null> | null = null
+const loadDoorModel = () => {
+  doorModel ??= new GLTFLoader().loadAsync(resolveEnvironmentUrl(DOOR_MODEL_URL)).then((gltf) => {
+    const model = gltf.scene
+    model.rotation.y = Math.PI / 2
+    const placed = new THREE.Group()
+    placed.add(model)
+    const box = new THREE.Box3().setFromObject(placed)
+    const centre = box.getCenter(new THREE.Vector3())
+    model.position.set(-centre.x, -box.min.y, -centre.z)
+    return placed as THREE.Object3D
+  }).catch(() => null)
+  return doorModel
+}
+
+// A door's look before hover (see applyHover): each door has its own copy of the model's
+// materials, so hovering one door doesn't change the others.
+type DoorLook = { material: THREE.Material & { color?: THREE.Color }; color: THREE.Color | null; opacity: number; transparent: boolean }
+
+const applyHover = (door: THREE.Object3D, on: boolean) => {
+  const hover = door.userData.hover as { outline: THREE.LineSegments; looks: DoorLook[]; on: boolean }
+  hover.on = on
+  hover.outline.visible = on
+  for (const look of hover.looks) {
+    look.material.transparent = on || look.transparent
+    look.material.opacity = on ? 0.55 : look.opacity
+    if (look.color && look.material.color) look.material.color.copy(on ? new THREE.Color(HOVER_TINT) : look.color)
+    look.material.needsUpdate = true
+  }
+}
+
+const doorMesh = (onLoaded: () => void) => {
   const door = new THREE.Group()
-  const panel = new THREE.Mesh(
-    new THREE.BoxGeometry(DOOR_WIDTH, DOOR_HEIGHT, DOOR_DEPTH),
-    new THREE.MeshStandardMaterial({ color: DOOR_FILL, roughness: 0.8 }),
+  // what a click or hover hits: the whole doorway, not only the model's solid parts. Hidden,
+  // but rays still meet it (three.js picks hidden meshes).
+  const hitBox = new THREE.Mesh(
+    new THREE.BoxGeometry(DOOR_WIDTH, DOOR_HEIGHT, Math.max(DOOR_DEPTH, 0.3)),
+    new THREE.MeshBasicMaterial(),
   )
-  panel.position.y = DOOR_HEIGHT / 2
-  const edge = new THREE.LineSegments(
-    new THREE.EdgesGeometry(panel.geometry),
-    new THREE.LineBasicMaterial({ color: DOOR_EDGE }),
-  )
-  edge.position.copy(panel.position)
-  const knob = new THREE.Mesh(
-    new THREE.SphereGeometry(0.05, 12, 8),
-    new THREE.MeshStandardMaterial({ color: DOOR_EDGE, roughness: 0.5 }),
-  )
-  knob.position.set(DOOR_WIDTH / 2 - 0.15, DOOR_HEIGHT * 0.48, DOOR_DEPTH / 2 + 0.03)
+  hitBox.position.y = DOOR_HEIGHT / 2
+  hitBox.visible = false
   // hovered: a dashed green outline round the doorway, drawn over everything
   const outline = new THREE.LineSegments(
     new THREE.EdgesGeometry(new THREE.BoxGeometry(DOOR_WIDTH + 0.08, DOOR_HEIGHT + 0.04, DOOR_DEPTH + 0.08)),
@@ -273,17 +304,45 @@ const doorMesh = () => {
   outline.computeLineDistances()
   outline.renderOrder = 999
   outline.visible = false
-  door.add(panel, edge, knob, outline)
-  door.userData.hover = { panel, outline }
+  door.add(hitBox, outline)
+  door.userData.hover = { outline, looks: [] as DoorLook[], on: false }
+  // the model goes in once it has loaded (straight away after the first time)
+  void loadDoorModel().then((model) => {
+    if (!model || door.userData.disposed) return
+    const copy = model.clone(true)
+    const looks: DoorLook[] = []
+    copy.traverse((child) => {
+      const mesh = child as THREE.Mesh
+      if (!mesh.isMesh) return
+      // geometry and textures stay shared with the loaded model; disposeGroup leaves them be
+      mesh.userData.sharedModel = true
+      mesh.userData.doorSceneId = door.userData.doorSceneId
+      const material = (Array.isArray(mesh.material) ? mesh.material[0] : mesh.material).clone() as DoorLook['material']
+      mesh.material = material
+      looks.push({ material, color: material.color?.clone() ?? null, opacity: material.opacity, transparent: material.transparent })
+    })
+    door.add(copy)
+    const hover = door.userData.hover as { looks: DoorLook[]; on: boolean }
+    hover.looks = looks
+    if (hover.on) applyHover(door, true)
+    onLoaded()
+  })
   return door
 }
 
 const disposeGroup = (group: THREE.Group) => {
   group.traverse((child) => {
+    // a door still loading its model must not add it after this
+    child.userData.disposed = true
     const looks = child.userData.looks as { normal: THREE.Texture; hovered: THREE.Texture } | undefined
     looks?.normal.dispose()
     looks?.hovered.dispose()
     const item = child as THREE.Mesh
+    // door.glb's copies: only their own (copied) material is theirs to free
+    if (item.userData.sharedModel) {
+      ;(item.material as THREE.Material).dispose()
+      return
+    }
     item.geometry?.dispose()
     const material = item.material as (THREE.Material & { map?: THREE.Texture | null }) | undefined
     material?.map?.dispose()
@@ -293,10 +352,10 @@ const disposeGroup = (group: THREE.Group) => {
 }
 
 /**
- * Adds a door layer to the scene. update() redraws the doors in their doorways; pickDoor()
+ * Adds a door layer to the scene; `onChange` runs when a door's model has loaded in (draw again). update() redraws the doors in their doorways; pickDoor()
  * is the room whose door or label a ray hits (null for none); dispose() removes them.
  */
-export const createRoomDoors = (scene: THREE.Scene) => {
+export const createRoomDoors = (scene: THREE.Scene, onChange: () => void = () => {}) => {
   const group = new THREE.Group()
   scene.add(group)
   // each door's label and door, by the room it leads to
@@ -315,7 +374,7 @@ export const createRoomDoors = (scene: THREE.Scene) => {
       holder.position.copy(point)
       // the door's front (+z) faces into the room
       holder.rotation.y = Math.atan2(inward.x, inward.z)
-      const frame = doorMesh()
+      const frame = doorMesh(onChange)
       frames.set(door.sceneId, frame)
       holder.add(frame)
       const label = labelSprite(labelText(door))
@@ -347,16 +406,7 @@ export const createRoomDoors = (scene: THREE.Scene) => {
       const looks = label.userData.looks as { normal: THREE.Texture; hovered: THREE.Texture }
       label.material.map = id === sceneId ? looks.hovered : looks.normal
     }
-    for (const [id, frame] of frames) {
-      const on = id === sceneId && whole
-      const { panel, outline } = frame.userData.hover as { panel: THREE.Mesh; outline: THREE.LineSegments }
-      const material = panel.material as THREE.MeshStandardMaterial
-      material.color.set(on ? HOVER_TINT : DOOR_FILL)
-      material.transparent = on
-      material.opacity = on ? 0.55 : 1
-      material.needsUpdate = true
-      outline.visible = on
-    }
+    for (const [id, frame] of frames) applyHover(frame, id === sceneId && whole)
     return true
   }
 
