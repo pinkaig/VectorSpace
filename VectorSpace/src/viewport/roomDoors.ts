@@ -47,6 +47,10 @@ const DOOR_FILL = '#e8b98c'
 const DOOR_EDGE = '#b97a4a'
 const GREEN = '#2e8b57'
 const INK = '#1e1b3a'
+// a hovered door: its label filled, the door see-through and tinted
+const HOVER_FILL = '#dff3e7'
+const GREEN_DARK = '#1f6b41'
+const HOVER_TINT = '#9fc9c0'
 
 // the unit step into the room from each side's wall
 const INWARD: Record<DoorSide, [number, number]> = {
@@ -199,10 +203,11 @@ export const centrePose = (bounds: THREE.Box3, start: CameraPose): CameraPose =>
   }
 }
 
-// "Fossil lab →", or "← Entrance hall" on the west wall, so the arrow points the way it leads
-const labelText = (door: RoomDoor) => (door.side === 'west' ? `← ${door.label}` : `${door.label} →`)
+// just the room's name: "Fossil lab"
+const labelText = (door: RoomDoor) => door.label
 
-const labelSprite = (text: string) => {
+// A label's picture: white with a green ring, or (hovered) filled light green.
+const labelTexture = (text: string, hovered: boolean) => {
   const font = '700 16px system-ui, sans-serif'
   const measure = document.createElement('canvas').getContext('2d')!
   measure.font = font
@@ -215,26 +220,33 @@ const labelSprite = (text: string) => {
   ctx.scale(2, 2)
   ctx.beginPath()
   ctx.roundRect(1.5, 1.5, width - 3, height - 3, (height - 3) / 2)
-  ctx.fillStyle = '#ffffff'
+  ctx.fillStyle = hovered ? HOVER_FILL : '#ffffff'
   ctx.fill()
   ctx.lineWidth = 2.5
   ctx.strokeStyle = GREEN
   ctx.stroke()
-  ctx.fillStyle = INK
+  ctx.fillStyle = hovered ? GREEN_DARK : INK
   ctx.font = font
   ctx.textAlign = 'center'
   ctx.textBaseline = 'middle'
   ctx.fillText(text, width / 2, height / 2 + 1)
   const texture = new THREE.CanvasTexture(canvas)
   texture.colorSpace = THREE.SRGBColorSpace
-  const material = new THREE.SpriteMaterial({ map: texture, depthTest: false, depthWrite: false, sizeAttenuation: false })
+  return { texture, aspect: width / height }
+}
+
+const labelSprite = (text: string) => {
+  const normal = labelTexture(text, false)
+  const hovered = labelTexture(text, true)
+  const material = new THREE.SpriteMaterial({ map: normal.texture, depthTest: false, depthWrite: false, sizeAttenuation: false })
   const sprite = new THREE.Sprite(material)
-  sprite.scale.set(LABEL_HEIGHT * (width / height), LABEL_HEIGHT, 1)
+  sprite.scale.set(LABEL_HEIGHT * normal.aspect, LABEL_HEIGHT, 1)
   sprite.renderOrder = 1000
+  // swapped in on hover (setHovered); disposeGroup frees both
+  sprite.userData.looks = { normal: normal.texture, hovered: hovered.texture }
   return sprite
 }
 
-// a plain door: a panel with a darker edge and a knob, its face toward the room
 const doorMesh = () => {
   const door = new THREE.Group()
   const panel = new THREE.Mesh(
@@ -252,12 +264,25 @@ const doorMesh = () => {
     new THREE.MeshStandardMaterial({ color: DOOR_EDGE, roughness: 0.5 }),
   )
   knob.position.set(DOOR_WIDTH / 2 - 0.15, DOOR_HEIGHT * 0.48, DOOR_DEPTH / 2 + 0.03)
-  door.add(panel, edge, knob)
+  // hovered: a dashed green outline round the doorway, drawn over everything
+  const outline = new THREE.LineSegments(
+    new THREE.EdgesGeometry(new THREE.BoxGeometry(DOOR_WIDTH + 0.08, DOOR_HEIGHT + 0.04, DOOR_DEPTH + 0.08)),
+    new THREE.LineDashedMaterial({ color: GREEN, dashSize: 0.12, gapSize: 0.08, depthTest: false }),
+  )
+  outline.position.set(0, DOOR_HEIGHT / 2 + 0.02, 0)
+  outline.computeLineDistances()
+  outline.renderOrder = 999
+  outline.visible = false
+  door.add(panel, edge, knob, outline)
+  door.userData.hover = { panel, outline }
   return door
 }
 
 const disposeGroup = (group: THREE.Group) => {
   group.traverse((child) => {
+    const looks = child.userData.looks as { normal: THREE.Texture; hovered: THREE.Texture } | undefined
+    looks?.normal.dispose()
+    looks?.hovered.dispose()
     const item = child as THREE.Mesh
     item.geometry?.dispose()
     const material = item.material as (THREE.Material & { map?: THREE.Texture | null }) | undefined
@@ -274,33 +299,78 @@ const disposeGroup = (group: THREE.Group) => {
 export const createRoomDoors = (scene: THREE.Scene) => {
   const group = new THREE.Group()
   scene.add(group)
+  // each door's label and door, by the room it leads to
+  const labels = new Map<string, THREE.Sprite>()
+  const frames = new Map<string, THREE.Group>()
+  let hovered: string | null = null
 
   const update = (doors: readonly RoomDoor[], doorwayOn: (side: DoorSide) => Doorway) => {
     disposeGroup(group)
+    labels.clear()
+    frames.clear()
+    hovered = null
     for (const door of doors) {
       const { point, inward } = doorwayOn(door.side)
       const holder = new THREE.Group()
       holder.position.copy(point)
       // the door's front (+z) faces into the room
       holder.rotation.y = Math.atan2(inward.x, inward.z)
-      holder.add(doorMesh())
+      const frame = doorMesh()
+      frames.set(door.sceneId, frame)
+      holder.add(frame)
       const label = labelSprite(labelText(door))
       label.position.y = LABEL_RISE
       holder.add(label)
+      labels.set(door.sceneId, label)
       holder.traverse((child) => { child.userData.doorSceneId = door.sceneId })
       group.add(holder)
     }
   }
 
-  const pickDoor = (raycaster: THREE.Raycaster): string | null => {
-    const hit = raycaster.intersectObjects(group.children, true).find((item) => item.object.userData.doorSceneId)
+  /** labelOnly: only the label counts (the editor), not the door itself (Play). */
+  const pickDoor = (raycaster: THREE.Raycaster, labelOnly = false): string | null => {
+    const hit = raycaster.intersectObjects(group.children, true)
+      .find((item) => item.object.userData.doorSceneId && (!labelOnly || item.object instanceof THREE.Sprite))
     return (hit?.object.userData.doorSceneId as string | undefined) ?? null
   }
 
+  /**
+   * Shows the door to `sceneId` as hovered (null: none). Its label fills light green; with
+   * `whole`, the door itself goes see-through with a dashed outline too (Play, where the door
+   * opens; the editor's labels are all that open there). Returns true when the look changed.
+   */
+  const setHovered = (sceneId: string | null, whole: boolean) => {
+    const key = sceneId ? `${sceneId}|${whole}` : null
+    if (key === hovered) return false
+    hovered = key
+    for (const [id, label] of labels) {
+      const looks = label.userData.looks as { normal: THREE.Texture; hovered: THREE.Texture }
+      label.material.map = id === sceneId ? looks.hovered : looks.normal
+    }
+    for (const [id, frame] of frames) {
+      const on = id === sceneId && whole
+      const { panel, outline } = frame.userData.hover as { panel: THREE.Mesh; outline: THREE.LineSegments }
+      const material = panel.material as THREE.MeshStandardMaterial
+      material.color.set(on ? HOVER_TINT : DOOR_FILL)
+      material.transparent = on
+      material.opacity = on ? 0.55 : 1
+      material.needsUpdate = true
+      outline.visible = on
+    }
+    return true
+  }
+
+  /** Where the label of the door to `sceneId` is, in the world (null: no such door). */
+  const labelPoint = (sceneId: string): THREE.Vector3 | null => {
+    const label = labels.get(sceneId)
+    return label ? label.getWorldPosition(new THREE.Vector3()) : null
+  }
+
   const dispose = () => {
+    labels.clear()
     disposeGroup(group)
     scene.remove(group)
   }
 
-  return { update, pickDoor, dispose }
+  return { update, pickDoor, setHovered, labelPoint, dispose }
 }

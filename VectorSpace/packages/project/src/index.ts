@@ -1,32 +1,20 @@
 /**
- * @file        index.ts
- * @author      Sherman Goh Wee Hao
- * @date        2026-09-13
- * @reviewed    2026-09-13
- * @brief       Canonical shared project, scene, object, and transform model.
+ * @file       index.ts
+ * @project    Spatial Experience Builder
+ * @author     Sherman Goh Wee Hao
+ * @author     Goh Pin Kai
+ * @brief      Defines shared project, scene, object, and media data models,
+ *             including environment settings, interaction rules,
+ *             attachments, and project creation utilities.
  *
- * @responsibility
- * Defines renderer-independent project data and creates safe default and
- * cloned project values for editor, serializer, and runtime consumers.
- *
- * @inputs
- * AssetKind and object index values for makeObject().
- *
- * @outputs
- * Typed project structures, defaultProject(), cloneProject(), and makeObject().
- *
- * @members
- * AssetKind, TransformData, SceneObject, SceneData, ProjectData,
- * MediaKind, AssetRefKind, Attachment (audio/text), TextAssetMeta,
- * TextPresentation, MissionBrief (todos/rules), defaultProject, cloneProject,
- * emptyMissionBrief, and makeObject.
- * MediaKind, AssetRefKind, Attachment (audio/text/image/video), CardMedia,
- * MediaViewProps, AttachmentCapabilities, TextAssetMeta, TextPresentation, CardField,
- * defaultProject, cloneProject, and makeObject.
- *
+ * @copyright  Copyright (C) 2026 DigiPen Institute of Technology.
+ *             Reproduction or disclosure of this file or its contents without the
+ *             prior written consent of DigiPen Institute of Technology is prohibited.
+
  * @documentation
  * Larger system guide: https://github.com/gsherman01/Project5_Team17_DoReMi-yaki/wiki/Project-Serialization
  */
+/****************************************************************************************************/
 
 import type { ZoneSize } from './zoneSizes' // used by ZoneDefinition below
 
@@ -224,12 +212,18 @@ export interface SceneData {
   // Cell on the rooms map: x grows east, z grows south. Absent on scenes made before
   // the map existed; the editor treats an unplaced first scene as the origin.
   layout?: RoomCell
-  // Wall and floor style picked in "Your rooms" (style names, e.g. 'Style 4'; see
-  // src/content/roomSurfaces.ts). Absent = the room's own look from its model.
+  // Wall and floor style picked in "Your rooms" defaults to the model looks
   surfaces?: RoomSurfaces
   // Numbered spots the teacher suggests on the floor ("Put an exhibit here"); students see
   // them while they build. Absent = none. Their number is their place in this list.
   spots?: SuggestedSpot[]
+  // Tour spots in this room, in the order Play visits them, each on or off (in tour rab under the rooms management UI)
+  tour?: TourStopSetting[]
+}
+
+export interface TourStopSetting {
+  objectId: string
+  on: boolean
 }
 
 export interface SuggestedSpot {

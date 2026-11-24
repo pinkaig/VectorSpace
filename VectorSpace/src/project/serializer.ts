@@ -1,29 +1,20 @@
+
 /**
- * @file        serializer.ts
- * @author      Sherman Goh Wee Hao
- * @date        2026-09-13
- * @reviewed    2026-09-13
- * @brief       Project JSON serialization, validation, import, export, and draft recovery.
+ * @file       serializer.ts
+ * @project    Spatial Experience Builder
+ * @author     Sherman Goh Wee Hao
+ * @author     Goh Pin Kai
+ * @brief      Handles project JSON serialization, validation, import,
+ *             export, local storage, and draft recovery.
  *
- * @responsibility
- * Converts ProjectData to and from JSON, validates untrusted project input,
- * and manages current and backup browser draft records.
- *
- * @inputs
- * ProjectData, JSON strings, browser File values, and localStorage records.
- *
- * @outputs
- * Validated ProjectData, persistence results, downloaded JSON, and errors
- * describing rejected input or failed storage operations.
- *
- * @members
- * ProjectLoadResult, serializeProject, deserializeProject, importProjectFile,
- * loadProjectWithSource, saveProject, downloadProject, and copyProject.
- *
+ * @copyright  Copyright (C) 2026 DigiPen Institute of Technology.
+ *             Reproduction or disclosure of this file or its contents without the
+ *             prior written consent of DigiPen Institute of Technology is prohibited.
  * @documentation
  * Larger system guide: https://github.com/gsherman01/Project5_Team17_DoReMi-yaki/wiki/Project-Serialization
  * Links point at the project wiki; migration is still in progress.
  */
+/****************************************************************************************************/
 import { Attachment, CardField, CardMedia, CardTask, ProjectData, TextPresentation, TextStyle, ZoneDefinition, cloneProject, defaultAudioSettings, defaultCameraPose, defaultEnvironmentId, defaultProject, isZoneSize } from './model'
 import { createLogger } from '@vectorspace/debugging'
 
@@ -248,6 +239,18 @@ const validateSceneSurfaces = (scene: ProjectData['scenes'][number]): void => {
   const { surfaces } = scene
   if (!surfaces || typeof surfaces !== 'object' || !isShortText(surfaces.walls, MAX_LABEL_LENGTH) || !isShortText(surfaces.floor, MAX_LABEL_LENGTH)) {
     throw new Error('Project contains an invalid room style')
+  }
+}
+
+/** A room's tour order, unique object ids, each on or off. Ids of things since deleted are fine (they are skipped). */
+const validateSceneTour = (scene: ProjectData['scenes'][number]): void => {
+  if (scene.tour === undefined) return
+  if (!Array.isArray(scene.tour) || scene.tour.length > MAX_OBJECTS) throw new Error('Project contains an invalid tour list')
+  const ids = new Set<string>()
+  for (const stop of scene.tour) {
+    if (!stop || typeof stop !== 'object' || !stop.objectId || !isShortText(stop.objectId, MAX_LABEL_LENGTH) || typeof stop.on !== 'boolean') throw new Error('Project contains an invalid tour stop')
+    if (ids.has(stop.objectId)) throw new Error('Project contains duplicate tour stops')
+    ids.add(stop.objectId)
   }
 }
 
@@ -501,6 +504,7 @@ const validateProject = (parsed: unknown): ProjectData => {
     validateSceneZones(scene, zoneIds, attachmentTracker)
     validateSceneSpots(scene)
     validateSceneSurfaces(scene)
+    validateSceneTour(scene)
   }
   if (!sceneIds.has(candidate.activeSceneId)) throw new Error('Project active scene does not exist')
   // Rules are validated after every scene, so object and zone ids from the whole
