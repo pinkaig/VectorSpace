@@ -23,7 +23,7 @@
   max-width: calc(100vw - 32px);
   box-sizing: border-box;
   padding: 18px;
-  border: 2px solid #C98414;
+  border: 2px solid var(--amber-600);
   border-radius: 20px;
   background: var(--surface);
   box-shadow: var(--shadow-popup);
@@ -41,8 +41,8 @@
   left: calc(var(--pointer-left, 50%) - 9px);
   width: 18px;
   height: 18px;
-  border-right: 2px solid #C98414;
-  border-bottom: 2px solid #C98414;
+  border-right: 2px solid var(--amber-600);
+  border-bottom: 2px solid var(--amber-600);
   background: var(--surface);
   transform: rotate(45deg);
 }
@@ -52,7 +52,7 @@
   font-weight: 800;
   letter-spacing: 0.06em;
   text-transform: uppercase;
-  color: #9A6200;
+  color: var(--amber-800);
 }
 
 .zones-tip-head {
@@ -66,6 +66,9 @@
   flex: none;
   align-items: center;
   justify-content: center;
+  border-radius: 50%;
+  background: var(--amber-50);
+  color: var(--amber-600);
   width: 80px;
   height: 56px;
 }
@@ -155,17 +158,17 @@
 
 .zones-tip-try {
   border: none;
-  background: #C98414;
+  background: var(--amber-600);
   color: var(--surface);
 }
 
 .zones-tip-try:hover {
-  background: #A96D0C;
+  background: var(--amber-700);
 }
 
 .zones-tip-close:focus-visible,
 .zones-tip-try:focus-visible {
-  outline: 2px solid #C98414;
+  outline: 2px solid var(--amber-600);
   outline-offset: 2px;
 }
 

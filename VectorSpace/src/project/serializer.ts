@@ -220,6 +220,15 @@ const validateSceneSpots = (scene: ProjectData['scenes'][number]): void => {
   }
 }
 
+/** A room's wall and floor style (content/roomSurfaces.ts): absent, or two short style names. */
+const validateSceneSurfaces = (scene: ProjectData['scenes'][number]): void => {
+  if (scene.surfaces === undefined) return
+  const { surfaces } = scene
+  if (!surfaces || typeof surfaces !== 'object' || !isShortText(surfaces.walls, MAX_LABEL_LENGTH) || !isShortText(surfaces.floor, MAX_LABEL_LENGTH)) {
+    throw new Error('Project contains an invalid room style')
+  }
+}
+
 /**
  * Rules are per-project, matching the backend's project_id foreign key. A rule
  * pointing at an object or zone that no longer exists would never fire and would
@@ -469,6 +478,7 @@ const validateProject = (parsed: unknown): ProjectData => {
     validateSceneHierarchy(scene)
     validateSceneZones(scene, zoneIds, attachmentTracker)
     validateSceneSpots(scene)
+    validateSceneSurfaces(scene)
   }
   if (!sceneIds.has(candidate.activeSceneId)) throw new Error('Project active scene does not exist')
   // Rules are validated after every scene, so object and zone ids from the whole

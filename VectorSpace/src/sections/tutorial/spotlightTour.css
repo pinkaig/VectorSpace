@@ -4,8 +4,8 @@
  * @author      Daniel
  * @brief       Styles for SpotlightTour, as in the 3.06 prototype: the editor dimmed, one part
  *              left bright inside a lilac ring, and a white card beside it ("1 of 5" in green,
- *              progress dots, title, text, Skip / Back / Next). The ring glides from stop to
- *              stop (no glide with reduced motion).
+ *              progress dots, title, text, Skip / Back / Next). No animation: the ring and card
+ *              jump straight to the next stop, matching the prototype video.
  *
  * @copyright   Copyright (C) 2026 DigiPen Institute of Technology.
  *              Reproduction or disclosure of this file or its contents without the
@@ -43,11 +43,6 @@
     0 0 0 7px #8F82E6,
     0 0 0 9999px var(--overlay);
   pointer-events: none;
-  transition:
-    top 300ms ease-in-out,
-    left 300ms ease-in-out,
-    width 300ms ease-in-out,
-    height 300ms ease-in-out;
 }
 
 /* ── The card ─────────────────────────────────────────────────────────── */
@@ -65,7 +60,6 @@
   box-shadow: var(--shadow-popup);
   font-family: var(--font-body);
   color: var(--ink);
-  animation: spot-in 250ms ease-out;
 }
 
 .spot-head {
@@ -93,7 +87,6 @@
   height: 8px;
   border-radius: 999px;
   background: var(--border);
-  transition: width 250ms ease-in-out, background-color 250ms ease-in-out;
 }
 
 .spot-dot.is-done {
@@ -182,13 +175,3 @@
   outline-offset: 2px;
 }
 
-@keyframes spot-in {
-  from { opacity: 0; translate: 0 6px; }
-  to   { opacity: 1; translate: 0 0; }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .spot-ring,
-  .spot-dot { transition: none; }
-  .spot-card { animation: none; }
-}

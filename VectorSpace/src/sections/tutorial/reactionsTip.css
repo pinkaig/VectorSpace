@@ -131,16 +131,16 @@
 
 /* the "No reactions" version: amber outline and pointer, like the rule note inside it */
 .reactions-tip-card.is-rule {
-  border-color: #C98414;
+  border-color: var(--amber-600);
 }
 
 .reactions-tip-card.is-rule::after {
-  border-top-color: #C98414;
-  border-right-color: #C98414;
+  border-top-color: var(--amber-600);
+  border-right-color: var(--amber-600);
 }
 
 .reactions-tip-card.is-rule .reactions-tip-label {
-  color: #9A6200;
+  color: var(--amber-800);
 }
 
 .reactions-tip-close,

@@ -285,24 +285,36 @@ export default function RuntimeView({ project, onExit, title, exitLabel = "Back 
       />
       </AssetGate>
       {covered && tryIt?.cover && <img className="try-it-cover" src={tryIt.cover} alt="" />}
-      <div className="play-banner">
-        <span>{title ?? (tryIt ? "Trying this reaction" : "Playing · exactly what visitors will see")}</span>
-        <AudioControls volume={volume} muted={muted} onVolumeChange={setVolume} onMutedChange={setMuted} />
-        {onExit && <button onClick={onExit}>{exitLabel}</button>}
+
+      <div className="play-top">
+        <div className="play-banner">
+          <span className="play-banner-title" title={title}>
+            {title ?? (tryIt
+              ? "Trying this reaction"
+              : <>Playing<span className="play-banner-detail"> · exactly what visitors will see</span></>)}
+          </span>
+          <AudioControls volume={volume} muted={muted} onVolumeChange={setVolume} onMutedChange={setMuted} />
+          {onExit && <button onClick={onExit}>{exitLabel}</button>}
+        </div>
+
+        {!tryIt && <div className="play-panel">
+          <div className="play-panel-room">
+            <span className="play-room-tag">Room {roomNumber}</span>
+            <strong title={scene.name}>{scene.name}</strong>
+          </div>
+          <span className="play-panel-divider" />
+          <span className="play-panel-label">Move by</span>
+          <div className="play-panel-modes">
+            {MOVE_MODES.map(({ mode, label }) => (
+              <button key={mode} className={moveBy === mode ? "play-mode active" : "play-mode"} onClick={() => chooseMove(mode)}>
+                {label}
+              </button>
+            ))}
+          </div>
+        </div>}
       </div>
 
       {tryIt && <div className="play-hint center"><b>Drag</b> to look around · {triedAs && <>Plays as if you {triedAs} · </>}<b>R</b> to try it again</div>}
-      {!tryIt && <div className="play-panel">
-        <span className="play-room-tag">Room {roomNumber}</span>
-        <strong>{scene.name}</strong>
-        <span className="play-panel-divider" />
-        <span className="play-panel-label">Move by</span>
-        {MOVE_MODES.map(({ mode, label }) => (
-          <button key={mode} className={moveBy === mode ? "play-mode active" : "play-mode"} onClick={() => chooseMove(mode)}>
-            {label}
-          </button>
-        ))}
-      </div>}
 
       {!tryIt && moveBy === "tap" && (
         <div className="play-hint center">
