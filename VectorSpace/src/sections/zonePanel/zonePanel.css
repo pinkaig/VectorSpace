@@ -116,6 +116,13 @@
   background: var(--purple-500);
 }
 
+/* a zone inside this one: a dashed amber ring, like its dome */
+.zone-panel-chip-dot.zone {
+  border: 2px dashed var(--amber-500);
+  border-radius: 50%;
+  background: transparent;
+}
+
 .zone-panel-note {
   margin: 8px 0 0;
   color: var(--text-muted);

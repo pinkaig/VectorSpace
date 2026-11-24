@@ -22,6 +22,7 @@ const DOME_COLOR = 0xf2a93b // --amber-500
 const LINE_COLOR = 0xc98414 // the Zones tip's amber outline
 const FILL_OPACITY = 0.12 // see-through, so the things inside stay clear
 const SELECTED_FILL_OPACITY = 0.24 // the selected zone stands out
+const FADED = 0.3 // while a zone is selected, every other zone is drawn this faint, so a busy room isn't cluttered
 const POP_MS = 280 // the quick pop-in when a zone appears
 const LABEL_HEIGHT = 0.045 // the label chip's height as a share of the view's height, so it stays readable at any zoom
 
@@ -31,8 +32,8 @@ export type LiveCentre = (objectIds: readonly string[]) => { centre: [number, nu
 export interface ZoneVisualsHandle {
   /** Redraws every zone from the data. Call only when the zone list itself changed. */
   rebuild(zones: readonly ZoneDefinition[]): void
-  /** Every frame: places, pops in and highlights the domes; true while one is still popping in. */
-  update(now: number, liveCentre: LiveCentre, selectedZoneId: string | null, floorY: number): boolean
+  /** Every frame: places, pops in and highlights the domes; true while one is still popping in. focusZoneIds: the selected thing's zones. */
+  update(now: number, liveCentre: LiveCentre, selectedZoneId: string | null, floorY: number, focusZoneIds?: readonly string[]): boolean
   /** Kept for the Play loop; zones are hidden in Play, so it has nothing to show. */
   setOccupied(occupiedZoneIds: ReadonlySet<string>): void
   /** Frees every dome's GPU resources and empties the group. */
@@ -47,6 +48,7 @@ interface ZoneVisual {
   label: THREE.Sprite
   radius: number // for lifting the label chip clear of the dome
   objectIds?: readonly string[]
+  zoneIds?: readonly string[] // zones inside this one, which stay clear when it's selected
   position: [number, number, number]
 }
 
@@ -155,11 +157,20 @@ export const createZoneVisuals = (group: THREE.Group): ZoneVisualsHandle => {
         for (const part of [dome, dashed, solid]) part.raycast = () => {} // clicks pass through to the things inside
         root.add(dome, dashed, solid, label)
         group.add(root)
-        visuals.set(zone.id, { root, dome, dashed, solid, label, radius, objectIds: zone.objectIds, position: zone.position })
+        visuals.set(zone.id, { root, dome, dashed, solid, label, radius, objectIds: zone.objectIds, zoneIds: zone.zoneIds, position: zone.position })
       }
     },
-    update(now, liveCentre, selectedZoneId, floorY) {
+    update(now, liveCentre, selectedZoneId, floorY, focusZoneIds = []) {
       let popping = false
+      // the selected zone and every zone inside it stay clear, or else the zones around the selected thing; with neither, none fade
+      const clear = new Set<string>(selectedZoneId ? [] : focusZoneIds)
+      const waiting = selectedZoneId ? [selectedZoneId] : []
+      while (waiting.length > 0) {
+        const id = waiting.pop() as string
+        if (clear.has(id)) continue
+        clear.add(id)
+        waiting.push(...(visuals.get(id)?.zoneIds ?? []))
+      }
       for (const [id, visual] of visuals) {
         const t = Math.min(1, (now - (bornAt.get(id) ?? 0)) / POP_MS)
         if (t < 1) popping = true
@@ -171,7 +182,10 @@ export const createZoneVisuals = (group: THREE.Group): ZoneVisualsHandle => {
         visual.dome.scale.y = height / visual.radius // stretches the dome upwards; the floor ring keeps its size
         visual.label.position.y = Math.max(height + 0.12, live ? live.top - floorY + 0.45 : 0) // above the dome, or above the tallest thing and its lock pin
         const selected = id === selectedZoneId
-        visual.dome.material.opacity = selected ? SELECTED_FILL_OPACITY : FILL_OPACITY
+        const fade = clear.size > 0 && !clear.has(id) ? FADED : 1
+        visual.dome.material.opacity = (selected ? SELECTED_FILL_OPACITY : FILL_OPACITY) * fade
+        visual.dashed.material.opacity = 0.9 * fade
+        visual.label.material.opacity = fade
         visual.dashed.visible = !selected
         visual.solid.visible = selected
       }
