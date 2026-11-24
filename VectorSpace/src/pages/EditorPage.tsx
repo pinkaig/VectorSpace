@@ -14,7 +14,7 @@
  */
 /****************************************************************************************************/
 
-import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type DragEvent as ReactDragEvent } from 'react'
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type DragEvent as ReactDragEvent, type ReactNode } from 'react'
 import { Link } from 'react-router'
 import { AlertTriangle, Box, Check, ChevronDown, ChevronLeft, ChevronRight, Circle, Clock, Cylinder, LocateFixed, Lock, LockOpen, MoreHorizontal, Pencil, Music, Palette, Plus, Play, Redo2, Search, Settings, Undo2, X, type LucideIcon } from 'lucide-react'
 import { ProjectData, SceneObject, environmentLibrary, type AssetKind, type EnvironmentDefinition, type RoomCell , type RoomSurfaces, zoneSizeInfo, zoneSizeSteps, type ZoneDefinition, type ZoneSize } from '../project/model'
@@ -33,6 +33,7 @@ import { ObjectPanel, type Vec3 } from '../sections/objectPanel/objectPanel'
 import { findCard, findVideo, saveObjectCard, removeObjectCard, saveObjectVideo, removeObjectVideo, type CardInput } from '../editor/cardEditorOperations'
 import { addLocalMediaFile, addLocalMediaLink, useLocalMediaLibrary, type LocalMediaEntry } from '../content/localMediaLibrary'
 import { buildThingsList, canNestUnder, canPlaceBeside, orderBeside, toggleObjectOwnLock, toggleZoneOwnLock, zoneChangeBlocked, zoneWrapping, type RowDropPlace } from '../editor/thingsList'
+import { buildSceneTree, previousSibling, type SceneTreeRow } from '../editor/sceneTree'
 import { cellBeside, doorsFor, roomAt, ROOM_SIDES, studentRoomEnv } from '../editor/roomLayout'
 import RuntimeView from '../../apps/runtime/src/RuntimeApplication'
 import Viewport, { ViewportHandle, viewportHintText, type ViewportPick, type ViewPreset, type WallCut } from '../viewport/Viewport'
@@ -145,6 +146,8 @@ export default function EditorPage({ start, preview = false }: { start?: Project
   const [selectedId, setSelectedId] = useState<string | null>(null)
   // every thing picked for wrapping in a zone (Shift-click or tick boxes); selectedId is the one the panel shows
   const [pickedIds, setPickedIds] = useState<string[]>([])
+  const [foldedZoneIds, setFoldedZoneIds] = useState<string[]>([]) // zones folded shut in Things in this room
+  const [pickedZoneIds, setPickedZoneIds] = useState<string[]>([]) // zones ticked in Things in this room, to wrap in a bigger zone
   // the zone picked in Things in this room; never at the same time as a thing
   const [selectedZoneId, setSelectedZoneId] = useState<string | null>(null)
   // the step being worked on, shared by the top bar and the object panel's tabs (see EditStep)
@@ -156,6 +159,7 @@ export default function EditorPage({ start, preview = false }: { start?: Project
 
   // a plain click: just this thing, or nothing
   const selectOnly = (id: string | null) => {
+    setPickedZoneIds([]) // a plain click starts a fresh pick
     setPickedIds(id ? [id] : [])
     setSelectedZoneId(null)
     setSelectedId(id)
@@ -172,6 +176,8 @@ export default function EditorPage({ start, preview = false }: { start?: Project
     setSelectedZoneId(null)
     setSelectedId(id)
   }
+  // a zone's tick box: add it to the picks, or take it out again, to wrap it in a bigger zone
+  const togglePickZone = (id: string) => setPickedZoneIds((ids) => ids.includes(id) ? ids.filter((item) => item !== id) : [...ids, id])
   // a zone row: the zone is selected instead of any things
   const selectZone = (id: string) => {
     selectOnly(null)
@@ -738,6 +744,75 @@ export default function EditorPage({ start, preview = false }: { start?: Project
     setMakeFirst({ objectId: thingId, key: makeFirstCount + 1, zoneId: panelZone.id })
   }
 
+  // a thing dragged too far for its zone leaves it (dropStrays in zoneOperations.ts): say so, and how to get it back
+  const lastZonesRef = useRef(scene.zones)
+  useEffect(() => {
+    const before = lastZonesRef.current ?? []
+    lastZonesRef.current = scene.zones
+    const left = new Map<string, string[]>() // thing name → zones it left
+    for (const old of before) {
+      const now = (scene.zones ?? []).find((zone) => zone.id === old.id)
+      if (!now) continue // a deleted zone, or another room
+      for (const id of old.objectIds ?? []) {
+        const thing = scene.objects.find((object) => object.id === id)
+        if (thing && !now.objectIds?.includes(id)) left.set(thing.name, [...(left.get(thing.name) ?? []), now.name])
+      }
+    }
+    if (left.size > 0) showToast(`${[...left].map(([thing, zones]) => `${thing} left ${zones.join(' and ')}`).join(', ')} (too far away). Undo to put it back.`)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [scene.zones])
+
+  // Things in this room: a thing is listed under the smallest zone around it, and a zone under the zone around it, like folders
+  const zoneOfThing = (objectId: string) => (scene.zones ?? []).filter((zone) => zone.objectIds?.includes(objectId)).sort((a, b) => (a.objectIds?.length ?? 0) - (b.objectIds?.length ?? 0))[0]
+  const isInnerZone = (zoneId: string) => (scene.zones ?? []).some((zone) => zone.zoneIds?.includes(zoneId))
+  const toggleZoneFold = (zoneId: string) => setFoldedZoneIds((ids) => ids.includes(zoneId) ? ids.filter((id) => id !== zoneId) : [...ids, zoneId])
+  const thingRows = buildSceneTree(scene.objects)
+  // one thing's row; under a zone it gets the zone's line down its left side, as in the prototype (`zoneDepth`: how many zones it's in)
+  const thingRow = (row: SceneTreeRow, zoneDepth: number) => (
+    <div key={row.object.id} className={[row.object.id === selectedId ? 'tree-item selected' : pickedIds.includes(row.object.id) ? 'tree-item picked' : 'tree-item', zoneDepth > 0 && 'in-zone'].filter(Boolean).join(' ')} style={{ paddingLeft: row.depth * 16, ...inZoneStyle(zoneDepth) }}>
+      <div className="tree-indent-controls">
+        <button className="tree-indent-btn" title="Outdent" disabled={row.object.parentId === undefined} onClick={() => outdentObject(row.object.id)}>⇤</button>
+        <button className="tree-indent-btn" title="Indent under previous sibling" disabled={previousSibling(scene.objects, row.object.id) === null} onClick={() => indentObject(row.object.id)}>⇥</button>
+      </div>
+      {/* tick to pick more than one thing, e.g. to wrap them in one zone */}
+      <input type="checkbox" className="tree-pick" checked={pickedIds.includes(row.object.id)} onChange={() => togglePick(row.object.id)} aria-label={`Pick ${row.object.name}`} title="Pick more than one thing" />
+      <button className="tree-item-select" onClick={(event) => (event.shiftKey ? togglePick(row.object.id) : selectOnly(row.object.id))}>
+        <span className={`object-dot ${row.object.assetKind}`} /><span className="tree-name">{row.object.name}</span>
+        {findCard(project, row.object)
+          ? <span className="info-status done" title="Has a fact card" aria-label="Has a fact card"><Check size={11} strokeWidth={3.5} /></span>
+          : <span className="info-status todo" title="No fact card yet" aria-label="No fact card yet" />}
+        <span className="tree-chevron">›</span>
+      </button>
+    </div>
+  )
+
+  // each zone it's inside moves a row in a little more
+  const inZoneStyle = (zoneDepth: number): CSSProperties => (zoneDepth > 0 ? { marginLeft: zoneDepth * 10, width: `calc(100% - ${zoneDepth * 10}px)` } : {})
+  // a zone's folder row, then (unless folded) the zones inside it and its own things
+  const zoneRow = (zone: ZoneDefinition, zoneDepth: number): ReactNode => {
+    const innerZones = (scene.zones ?? []).filter((item) => zone.zoneIds?.includes(item.id))
+    const things = thingRows.filter((row) => zoneOfThing(row.object.id)?.id === zone.id)
+    const folded = foldedZoneIds.includes(zone.id)
+    const count = innerZones.length + things.length // what's directly inside, as in the prototype
+    return (
+      <Fragment key={zone.id}>
+        <div className={[zone.id === selectedZoneId ? 'tree-item selected' : 'tree-item', zoneDepth > 0 && 'in-zone'].filter(Boolean).join(' ')} style={inZoneStyle(zoneDepth)}>
+          <button className="tree-fold" onClick={() => toggleZoneFold(zone.id)} aria-expanded={!folded} aria-label={folded ? `Open ${zone.name}` : `Fold ${zone.name}`}>{folded ? <ChevronRight size={14} /> : <ChevronDown size={14} />}</button>
+          {/* tick zones (and things) then press Zone to wrap them in a bigger zone */}
+          <input type="checkbox" className="tree-pick" checked={pickedZoneIds.includes(zone.id)} onChange={() => togglePickZone(zone.id)} aria-label={`Pick ${zone.name}`} title="Pick to put inside a bigger zone" />
+          <button className="tree-item-select" onClick={() => selectZone(zone.id)}>
+            <span className="object-dot zone" /><span className="tree-name">{zone.name}</span>
+            <span className="tree-count" title={`${count} inside this zone`}>{count}</span>
+            {zone.locked && <Lock size={11} aria-label="Locked by your teacher" />}
+            <span className="tree-chevron">›</span>
+          </button>
+        </div>
+        {!folded && innerZones.map((inner) => zoneRow(inner, zoneDepth + 1))}
+        {!folded && things.map((row) => thingRow(row, zoneDepth + 1))}
+      </Fragment>
+    )
+  }
+
   // a card the teacher assigned, clicked in the mission brief: go to its thing, on Info
   const openCardTask = (objectId: string) => {
     const room = project.scenes.find((item) => item.objects.some((object) => object.id === objectId))
@@ -773,8 +848,8 @@ export default function EditorPage({ start, preview = false }: { start?: Project
     const roomFloor = viewportRef.current?.floorHeight() ?? 0
     return { ...footprint, height: footprint.centre[1] + footprint.height - roomFloor } // the dome stands on the room's floor, so a raised thing counts from there
   }
-  // wraps these things in a new zone, or selects the zone they already have, without a message; one undo step
-  const wrapThings = (ids: string[]) => {
+  // wraps these things (and these zones) in a new zone, or selects the zone they already have, without a message; one undo step
+  const wrapThings = (ids: string[], zoneIds: string[] = []) => {
     const existing = findZoneWrapping(project, scene.id, ids)
     if (existing) {
       selectZone(existing.id) // already wrapped: just show its zone, no new one
@@ -785,13 +860,15 @@ export default function EditorPage({ start, preview = false }: { start?: Project
       setStepNotice('Wait a moment for everything to finish loading, then press Zone again.')
       return
     }
-    const result = wrapZone(project, { sceneId: scene.id, zoneId: `zone-${Date.now()}`, objectIds: ids, footprint }) // ids made the same way as makeObject's
+    const result = wrapZone(project, { sceneId: scene.id, zoneId: `zone-${Date.now()}`, objectIds: ids, zoneIds, footprint }) // ids made the same way as makeObject's
     commit('Wrap in a zone', result.project)
-    selectZone(result.zone.id)
+    selectZone(result.zone.id) // also clears the picks
   }
   // the Zone button: wraps the picked things, or explains how to pick them
   const wrapInZone = (button: HTMLElement) => {
-    const ids = pickedIds.filter((id) => scene.objects.some((object) => object.id === id)) // only things still in this room
+    const zoneIds = pickedZoneIds.filter((id) => (scene.zones ?? []).some((zone) => zone.id === id)) // only zones still in this room
+    const inPickedZones = (scene.zones ?? []).filter((zone) => zoneIds.includes(zone.id)).flatMap((zone) => zone.objectIds ?? [])
+    const ids = [...new Set([...pickedIds, ...inPickedZones])].filter((id) => scene.objects.some((object) => object.id === id)) // the picked things and every thing in the picked zones, still in this room
     if (ids.length === 0 && selectedZoneId) return // a zone is already showing, so there is nothing new to wrap or explain
     if (ids.length === 0) {
       // the very first press shows the Zones tip; every press after that shows the bubble
@@ -801,7 +878,7 @@ export default function EditorPage({ start, preview = false }: { start?: Project
       return
     }
     setZoneHintAt(null)
-    wrapThings(ids)
+    wrapThings(ids, zoneIds)
   }
   // things in this room that no zone wraps yet
   const unzoned = scene.objects.filter((object) => !(scene.zones ?? []).some((zone) => zone.objectIds?.includes(object.id)))
@@ -1013,6 +1090,7 @@ export default function EditorPage({ start, preview = false }: { start?: Project
               showStats={showStats}
               zones={scene.zones ?? []} // drawn as domes while editing
               selectedZoneId={selectedZoneId} // its dome is drawn stronger
+              focusZoneIds={selectedId ? (scene.zones ?? []).filter((zone) => zone.objectIds?.includes(selectedId)).map((zone) => zone.id) : []} // a selected thing's zones stay clear, the rest fade
               textAssets={project.textAssets ?? []}
               compactOverlays={layoutMode === 'quad'}
               // in the quad layout the View bar sits over another pane, so the main pane's corner is free
@@ -1173,6 +1251,12 @@ export default function EditorPage({ start, preview = false }: { start?: Project
                       </div>
                     )
                   })}
+                Things in this room · {scene.objects.length + (scene.zones ?? []).length}{step === 2 && scene.objects.length > 0 && <em className="things-info-count">{withInfo} with info</em>}{pickedIds.length + pickedZoneIds.length > 1 && <em className="things-picked-count">{pickedIds.length + pickedZoneIds.length} picked</em>}<span>{thingsOpen ? '▾' : '▴'}</span>
+              </button>
+              {thingsOpen && <div className="tree-list">
+                {scene.objects.length === 0 ? <div className="empty-state">Your scene is quiet.<br /><span>Place an asset to begin.</span></div> : thingRows.filter((row) => !zoneOfThing(row.object.id)).map((row) => thingRow(row, 0))}
+                {/* each zone is a folder, with the zones and things inside it under it, as in the prototype */}
+                {(scene.zones ?? []).filter((zone) => !isInnerZone(zone.id)).map((zone) => zoneRow(zone, 0))}
               </div>}
             </div>
           </div>
@@ -1269,7 +1353,10 @@ export default function EditorPage({ start, preview = false }: { start?: Project
             <ZonePanel
               key={`${panelZone.id}:${panelZone.name}`} // a fresh name box after a save or an undo
               name={panelZone.name}
-              around={(panelZone.objectIds ?? []).flatMap((id) => scene.objects.filter((object) => object.id === id).map((object) => ({ id: object.id, name: object.name })))}
+              around={[
+                ...(scene.zones ?? []).filter((zone) => panelZone.zoneIds?.includes(zone.id)).map((zone) => ({ id: zone.id, name: zone.name, isZone: true })), // the zones inside it first, as in the prototype
+                ...(panelZone.objectIds ?? []).flatMap((id) => scene.objects.filter((object) => object.id === id).map((object) => ({ id: object.id, name: object.name }))),
+              ]}
               size={panelZone.size ? zoneSizeInfo(panelZone.size) : null}
               canBigger={zoneSteps.bigger !== null}
               canSmaller={zoneSteps.smaller !== null}
@@ -1281,6 +1368,7 @@ export default function EditorPage({ start, preview = false }: { start?: Project
               onRemove={removeSelectedZone}
               onClose={() => setSelectedZoneId(null)}
               onPickThing={selectOnly}
+              onPickZone={selectZone}
               onMakeSomethingHappen={makeZoneReaction}
             />
           ) : panelObject && (

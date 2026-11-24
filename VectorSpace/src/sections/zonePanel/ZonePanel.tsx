@@ -18,8 +18,8 @@ import { ZoneDomeIcon } from './ZoneDomeIcon'
 import '../objectPanel/objectPanel.css' // the card, header and close button are shared with the object panel
 import './zonePanel.css'
 
-// a thing the zone wraps, as a chip under AROUND
-export type ZonePanelThing = { id: string; name: string }
+// a thing (or a zone inside this one) the zone wraps, as a chip under AROUND
+export type ZonePanelThing = { id: string; name: string; isZone?: boolean }
 
 export type ZonePanelProps = {
   name: string
@@ -35,6 +35,7 @@ export type ZonePanelProps = {
   onRemove: () => void
   onClose: () => void
   onPickThing: (id: string) => void // a chip under AROUND selects that thing
+  onPickZone: (id: string) => void // a zone's chip under AROUND selects that zone
   onMakeSomethingHappen: () => void
 }
 
@@ -112,8 +113,8 @@ export function ZonePanel(props: ZonePanelProps) {
           <>
             <div className="zone-panel-chips">
               {around.map((thing) => (
-                <button key={thing.id} className="zone-panel-chip" onClick={() => props.onPickThing(thing.id)} title={`Select ${thing.name}`}>
-                  <span className="zone-panel-chip-dot" aria-hidden="true" />
+                <button key={thing.id} className="zone-panel-chip" onClick={() => (thing.isZone ? props.onPickZone(thing.id) : props.onPickThing(thing.id))} title={`Select ${thing.name}`}>
+                  <span className={thing.isZone ? 'zone-panel-chip-dot zone' : 'zone-panel-chip-dot'} aria-hidden="true" />
                   {thing.name}
                 </button>
               ))}

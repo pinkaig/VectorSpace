@@ -183,6 +183,7 @@ export interface ZoneDefinition {
   // Absent = an ordinary invisible trigger zone, as in every save before hotspots.
   marker?: 'hotspot'
   objectIds?: string[] // things this zone wsraps; absent = a free zone (older saves, audio demo)
+  zoneIds?: string[] // zones inside this one (its objectIds also lists every thing in them); absent = none
   size?: ZoneSize // Small / Medium / Big / Extra big; shape.radius always matches it
   locked?: boolean // a teacher's zone: students can't rename, resize or delete it
   ownLock?: boolean // locked with its row's padlock by whoever is building; they can unlock it again

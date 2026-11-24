@@ -1177,6 +1177,11 @@ button:disabled {
 .tree-item.selected .tree-chevron { color: var(--White); }
 /* a thing picked with Shift-click or its tick box, besides the selected one */
 .tree-item.picked { background: var(--purple-100); color: var(--ink); }
+.tree-fold { flex: 0 0 auto; display: grid; place-items: center; width: 18px; height: 18px; border: 0; padding: 0; border-radius: 4px; background: transparent; color: inherit; cursor: pointer; } /* a zone's fold arrow */
+.tree-fold:hover { background: var(--amber-50); }
+.tree-count { padding: 0 6px; border: 1px solid var(--amber-200); border-radius: 999px; background: var(--amber-50); color: var(--amber-900); font-size: 10px; font-weight: 800; } /* how many things a zone holds */
+.tree-item.in-zone { border-left: 2px solid var(--amber-200); border-radius: 0 var(--radius) var(--radius) 0; } /* a thing listed under its zone */
+.tree-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } /* long names end in … instead of wrapping */
 .tree-pick { flex: 0 0 auto; width: 14px; height: 14px; margin: 0 2px; accent-color: var(--accent); cursor: pointer; }
 /* "2 picked" on the Things in this room button */
 .things-picked-count { margin-left: 6px; color: var(--purple-600); font-style: normal; font-weight: 800; }
@@ -1680,7 +1685,7 @@ button:disabled {
 }
 /* Bottom-left box: "Things in this room" (button, then its tree) over the room picker. The
    tree scrolls when the room is full so it never runs off the top of the stage. */
-.float-group.things-in-room { flex-direction: column; align-items: stretch; width: 240px; }
+.float-group.things-in-room { flex-direction: column; align-items: stretch; width: 280px; }
 .things-in-room .things-toggle { justify-content: space-between; }
 .things-in-room .tree-list {
   overflow: auto; max-height: min(320px, 40vh); padding: 4px 2px 2px;
