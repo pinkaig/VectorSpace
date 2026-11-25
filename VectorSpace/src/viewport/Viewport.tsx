@@ -126,6 +126,8 @@ interface ViewportProps {
   zones?: readonly ZoneDefinition[]
   /** The zone picked in Things in this room; its dome is drawn stronger. */
   selectedZoneId?: string | null
+  /** The zones around the selected thing; with no zone selected, they stay clear and the other zones fade. */
+  focusZoneIds?: readonly string[]
   /** Authored audio presettings; only read in play mode. */
   audioAssets?: readonly AudioAssetMeta[]
   /** Authored master/channel mix defaults; only read in play mode. */
@@ -318,6 +320,7 @@ const Viewport = forwardRef<ViewportHandle, ViewportProps>(function Viewport(
     rules = [],
     zones = [],
     selectedZoneId = null,
+    focusZoneIds,
     audioAssets = [],
     audioSettings,
     audioMasterVolume,
@@ -348,8 +351,8 @@ const Viewport = forwardRef<ViewportHandle, ViewportProps>(function Viewport(
   // runtimeMode/rules/zones travel through this same ref rather than a second
   // mechanism, so flipping into play mode never re-runs the setup effect and
   // never tears down the WebGL context.
-  const dataRef = useRef({ objects, selectedId, onSelect, onMove, onScale, onRotate, gizmoMode, scaleSpace, rotateSpace, snap, startCamera, cameraMode, orthographic, onOrthographicChange, showOctaOrb, showAxisIndicator, compactOverlays, overlayInsetTop, showStats, syncToken, runtimeMode, rules, zones, selectedZoneId, audioAssets, audioSettings, sceneId, playMove, onPick, doors, onDoor, arriveFrom })
-  dataRef.current = { objects, selectedId, onSelect, onMove, onScale, onRotate, gizmoMode, scaleSpace, rotateSpace, snap, startCamera, cameraMode, orthographic, onOrthographicChange, showOctaOrb, showAxisIndicator, compactOverlays, overlayInsetTop, showStats, syncToken, runtimeMode, rules, zones, selectedZoneId, audioAssets, audioSettings, sceneId, playMove, onPick, doors, onDoor, arriveFrom }
+  const dataRef = useRef({ objects, selectedId, onSelect, onMove, onScale, onRotate, gizmoMode, scaleSpace, rotateSpace, snap, startCamera, cameraMode, orthographic, onOrthographicChange, showOctaOrb, showAxisIndicator, compactOverlays, overlayInsetTop, showStats, syncToken, runtimeMode, rules, zones, selectedZoneId, focusZoneIds, audioAssets, audioSettings, sceneId, playMove, onPick, doors, onDoor, arriveFrom })
+  dataRef.current = { objects, selectedId, onSelect, onMove, onScale, onRotate, gizmoMode, scaleSpace, rotateSpace, snap, startCamera, cameraMode, orthographic, onOrthographicChange, showOctaOrb, showAxisIndicator, compactOverlays, overlayInsetTop, showStats, syncToken, runtimeMode, rules, zones, selectedZoneId, focusZoneIds, audioAssets, audioSettings, sceneId, playMove, onPick, doors, onDoor, arriveFrom }
 
   // One TextSystem for the mounted viewport lifetime, created lazily so React
   // strict/dev re-renders don't build spare instances. TextPanelHost renders
@@ -1133,7 +1136,7 @@ const Viewport = forwardRef<ViewportHandle, ViewportProps>(function Viewport(
 
       // the domes: only while editing, over their things (live while dragging), the selected one stronger
       zoneVisualsGroup.visible = !playing
-      if (zoneVisuals.update(now, liveCentre, dataRef.current.selectedZoneId, grid.position.y)) requestRender() // keeps drawing while a new dome pops in
+      if (zoneVisuals.update(now, liveCentre, dataRef.current.selectedZoneId, grid.position.y, dataRef.current.focusZoneIds ?? [])) requestRender() // keeps drawing while a new dome pops in
 
       if (playing && playRun.isRunning()) {
         // Tier 1 spatial: the visitor's camera is the occupant, diffed against
