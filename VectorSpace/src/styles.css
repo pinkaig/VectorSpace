@@ -1720,10 +1720,25 @@ button:disabled {
 /* the things a zone wraps: no tick box, and an amber guide line down the zone's indent */
 .things-in-room .tree-item.in-zone .tree-pick,
 .things-in-room .tree-item.in-zone .tree-pick-spacer { display: none; }
-.things-in-room .tree-item.in-zone::before {
-  content: ''; position: absolute; left: 7px; top: -2px; bottom: -2px;
-  border-left: 2px solid var(--amber-200);
+/* zones inside zones (PROJ5-228): each zone has a straight amber line down past what it holds,
+   under its fold arrow, drawn a row at a time (renderZoneLines in EditorPage); an inner zone and
+   its things sit inside the outer zone's line, like folders in folders */
+.things-in-room .tree-item.in-zone { border-left: 0; border-radius: var(--radius); } /* the brackets replace the plain border */
+.things-in-room .zone-line { position: absolute; z-index: 1; top: -2px; bottom: -2px; width: 0; pointer-events: none; border-left: 2px solid var(--amber-200); } /* -2px: across the gap between rows */
+.things-in-room .zone-line.start { display: none; } /* the line starts under the zone's row, not beside it */
+/* an inner zone's row: a soft amber highlight with rounded corners, from its own indent onwards,
+   so it reads as a folder in a folder. Drawn as ::after (zone rows never use the drop lines'
+   ::after) behind the row's buttons: isolation keeps z-index -1 inside the row. */
+.things-in-room .tree-item.zone-nested { isolation: isolate; }
+.things-in-room .tree-item.zone-nested:not(.selected):not(.drop-inside),
+.things-in-room .tree-item.zone-nested:not(.selected):not(.drop-inside):hover { background: transparent; }
+.things-in-room .tree-item.zone-nested:not(.selected):not(.drop-inside)::after {
+  content: ''; position: absolute; z-index: -1; pointer-events: none;
+  top: 0; bottom: 0; right: 0; left: var(--row-indent, 0px);
+  border-radius: var(--radius);
+  background: var(--amber-50);
 }
+.things-in-room .tree-item.zone-nested:not(.selected):not(.drop-inside):hover::after { background: var(--purple-50); }
 /* the header's arrow and a zone's fold arrow turn the same way */
 .things-toggle-chevron, .tree-fold { flex: 0 0 auto; color: var(--text-2); transition: transform 0.15s ease; }
 .things-toggle-chevron { transform: rotate(180deg); }
@@ -1759,13 +1774,13 @@ button:disabled {
 .things-in-room .tree-item.drop-before::after { top: -3px; }
 .things-in-room .tree-item.drop-after::after { bottom: -3px; }
 /* (the dot is left off rows in a zone, whose ::before is the amber guide line) */
-.things-in-room .tree-item:not(.in-zone).drop-before::before,
-.things-in-room .tree-item:not(.in-zone).drop-after::before {
+.things-in-room .tree-item.drop-before::before,
+.things-in-room .tree-item.drop-after::before {
   content: ''; position: absolute; z-index: 2; pointer-events: none; left: var(--row-indent, 0px);
   width: 7px; height: 7px; border: 2px solid var(--accent); border-radius: 50%; background: var(--White);
 }
-.things-in-room .tree-item:not(.in-zone).drop-before::before { top: -6px; }
-.things-in-room .tree-item:not(.in-zone).drop-after::before { bottom: -6px; }
+.things-in-room .tree-item.drop-before::before { top: -6px; }
+.things-in-room .tree-item.drop-after::before { bottom: -6px; }
 .floating-controls.bottom-left {
   bottom: var(--float-gap);
   left: var(--float-gap);
