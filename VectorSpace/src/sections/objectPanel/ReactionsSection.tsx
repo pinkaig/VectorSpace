@@ -177,13 +177,14 @@ interface OpenReactionProps {
   onSaved: (ruleId: string) => void // a draft just became a saved reaction
   onClose: () => void
   openWhen?: number // a new number opens the WHEN picker ("Make my first one")
+  onDone?: () => void // Done on a saved reaction: the editor says it was saved
 }
 
 // settings a single pick can change; anything left out keeps its current value
 type SaveOverrides = { sound?: string; colour?: string; words?: string; card?: string | null; zone?: string | null; thenCard?: string | null; thenVideo?: string | null; firstTime?: boolean; wait?: number; autoClose?: boolean; loop?: boolean; whileThere?: boolean; muted?: boolean; volume?: VolumeLevel }
 
 // the one reaction being edited: WHEN and THEN buttons, their follow-ups, and Delete / Try it / Done
-function OpenReaction({ builtIn, num, rule, presetThen, presetZone, cardId, videoId, roomName, roomZones, roomVideos, roomCards, suggestCard, textAssets, onAdd, onUpdate, onRemove, onSaved, onClose, openWhen }: OpenReactionProps) {
+function OpenReaction({ builtIn, num, rule, presetThen, presetZone, cardId, videoId, roomName, roomZones, roomVideos, roomCards, suggestCard, textAssets, onAdd, onUpdate, onRemove, onSaved, onClose, openWhen, onDone }: OpenReactionProps) {
   const initial = rule ? picksFrom(rule, textAssets) : null // fills the pickers for Edit
   const [when, setWhen] = useState<string | null>(initial?.when ?? (presetZone ? 'zoneEnter' : null)) // a zone-panel request starts on walking into that zone
   const [whenCard, setWhenCard] = useState<string | null>(initial?.whenCard ?? null) // the card whose closing starts it
@@ -503,7 +504,7 @@ function OpenReaction({ builtIn, num, rule, presetThen, presetZone, cardId, vide
           <Play size={14} aria-hidden="true" />Try it
         </button>
         <div className="object-panel-spacer" />
-        <button className="react-done" onClick={onClose}>
+        <button className="react-done" onClick={() => { onClose(); if (rule) onDone?.() }}> {/* only a saved reaction says so */}
           <Check size={14} aria-hidden="true" />Done
         </button>
       </div>
@@ -520,7 +521,7 @@ function OpenReaction({ builtIn, num, rule, presetThen, presetZone, cardId, vide
   )
 }
 
-export function ReactionsSection({ rules: savedRules, cardId, videoId, roomName, roomCards = [], roomVideos = [], roomZones = [], textAssets = [], suggest, onDismissSuggest, onAdd, onUpdate, onRemove, makeFirst, makeFirstZone, onMakeFirstHandled }: {
+export function ReactionsSection({ rules: savedRules, cardId, videoId, roomName, roomCards = [], roomVideos = [], roomZones = [], textAssets = [], suggest, onDismissSuggest, onAdd, onUpdate, onRemove, makeFirst, makeFirstZone, onMakeFirstHandled, onDone }: {
   rules: InteractionRule[]
   cardId?: string     // the object's info card attachment, if it has one
   videoId?: string    // the object's video attachment, if it has one
@@ -537,6 +538,7 @@ export function ReactionsSection({ rules: savedRules, cardId, videoId, roomName,
   makeFirst? : number // "Make my first one": a new number opens a draft with WHEN showing
   makeFirstZone?: string // set when the zone panel asked: the new reaction starts on walking into this zone
   onMakeFirstHandled?: () => void // called once the request is used, so a remound does not repeat it
+  onDone?: () => void // Done pressed on a saved reaction
 }) {
   // a fact card always shows when its thing is clicked, so that is the first reaction in the list,
   // until the student changes it and it becomes a saved rule (runtime/builtInInteractions.ts)
@@ -574,7 +576,7 @@ export function ReactionsSection({ rules: savedRules, cardId, videoId, roomName,
     onDismissSuggest?.()
   }
 
-  const shared = { cardId, videoId, roomName, roomCards, roomVideos, roomZones, textAssets, onAdd, onUpdate, onRemove, onClose: () => setOpenId(null) }
+  const shared = { cardId, videoId, roomName, roomCards, roomVideos, roomZones, textAssets, onAdd, onUpdate, onRemove, onDone, onClose: () => setOpenId(null) }
   const ownCard = roomCards.find((card) => card.id === cardId)
   // suggest "closes a card" when some OTHER reaction on this object shows its card
   const suggestFor = (ruleId?: string) =>

@@ -29,17 +29,22 @@ import { createCommandTimeline, executeCommand } from '@vectorspace/authoring-en
 import { createLogger } from '../../../packages/debugging/src/index'
 import type { ProjectData } from '../../project/model'
 import type { EditorCommandBuilder } from '../editorOperations'
+import { describeChange } from '../describeChange'
 
 const logger = createLogger('editor.commands')
 
 // finalize: a last fix-up every edit passes through before it reaches history (EditorPage keeps zones over their things)
-export function useEditorHistory(initialProject: ProjectData, bumpSync: () => void, finalize: (next: ProjectData) => ProjectData = (next) => next) {
+// onMessage: a short line for each edit, undo and redo ("Moved Pedestal", "Undid: Moved Pedestal"), shown above the bottom bar
+export function useEditorHistory(initialProject: ProjectData, bumpSync: () => void, finalize: (next: ProjectData) => ProjectData = (next) => next, onMessage: (text: string) => void = () => {}) {
   const [project, setProject] = useState<ProjectData>(initialProject)
   const timelineRef = useRef(createCommandTimeline(initialProject, (state) => JSON.parse(JSON.stringify(state)) as ProjectData))
 
   const commit = (label: string, next: ProjectData) => {
-    timelineRef.current.commit(label, finalize(next)) // e.g. a deleted thing's zone moves over what is left
+    const fixed = finalize(next) // e.g. a deleted thing's zone moves over what is left
+    const message = describeChange(timelineRef.current.current, fixed, label) // the step is named by what it did, so Undo can say it too
+    timelineRef.current.commit(message, fixed)
     setProject(timelineRef.current.current)
+    onMessage(message)
   }
   /**
    * The single entry point for transform edits. The command service owns whether
@@ -55,12 +60,12 @@ export function useEditorHistory(initialProject: ProjectData, bumpSync: () => vo
     if (result.status === 'committed') {
       const landed = timelineRef.current.current
       const fixed = finalize(landed)
-      if (fixed !== landed) {
-        // a wrapped thing moved: swap the step for one with its zones moved too, so one undo takes back both
-        timelineRef.current.undo()
-        timelineRef.current.commit('Transform object', fixed)
-      }
+      const message = describeChange(project, fixed, 'Changed it')
+      // swap the step for one named by what it did, with any zones moved too, so one undo takes back both
+      timelineRef.current.undo()
+      timelineRef.current.commit(message, fixed)
       setProject(timelineRef.current.current)
+      onMessage(message)
     }
     if (result.status === 'rejected') {
       logger.warn('Transform rejected; no history entry was created', { error: result.error })
@@ -74,13 +79,17 @@ export function useEditorHistory(initialProject: ProjectData, bumpSync: () => vo
   }
   const undo = () => {
     if (!timelineRef.current.canUndo) return
+    const label = timelineRef.current.past.at(-1)?.label // the step about to be undone
     timelineRef.current.undo()
     setProject(timelineRef.current.current)
+    if (label) onMessage(`Undid: ${label}`)
   }
   const redo = () => {
     if (!timelineRef.current.canRedo) return
+    const label = timelineRef.current.future.at(-1)?.label // the step about to be redone
     timelineRef.current.redo()
     setProject(timelineRef.current.current)
+    if (label) onMessage(`Redid: ${label}`)
   }
 
   return { project, timelineRef, commit, runCommand, resetTimeline, undo, redo }
