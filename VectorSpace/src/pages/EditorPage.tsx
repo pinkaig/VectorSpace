@@ -32,7 +32,7 @@ import { reparentEditorObject, selectEditorScene } from '../editor/editorOperati
 import { ObjectPanel, type Vec3 } from '../sections/objectPanel/objectPanel'
 import { findCard, findVideo, saveObjectCard, removeObjectCard, saveObjectVideo, removeObjectVideo, type CardInput } from '../editor/cardEditorOperations'
 import { addLocalMediaFile, addLocalMediaLink, useLocalMediaLibrary, type LocalMediaEntry } from '../content/localMediaLibrary'
-import { buildThingsList, canNestUnder, canPlaceBeside, orderBeside, toggleObjectOwnLock, toggleZoneOwnLock, zoneChangeBlocked, zoneMoves, zoneWrapping, type RowDropPlace, type ZoneLine } from '../editor/thingsList'
+import { buildThingsList, canNestUnder, canPlaceBeside, orderBeside, toggleObjectOwnLock, toggleZoneOwnLock, zoneChangeBlocked, zoneMoves, zoneNesting, zoneWrapping, type RowDropPlace, type ZoneLine } from '../editor/thingsList'
 import { cellBeside, doorsFor, roomAt, ROOM_SIDES, studentRoomEnv } from '../editor/roomLayout'
 import RuntimeView from '../../apps/runtime/src/RuntimeApplication'
 import Viewport, { ViewportHandle, viewportHintText, type ViewportPick, type ViewPreset, type WallCut } from '../viewport/Viewport'
@@ -398,11 +398,11 @@ export default function EditorPage({ start, preview = false }: { start?: Project
       // reparentObject keeps it where it is in the room, recomputing its local position
       let next = (moved.parentId ?? null) === newParent ? project : reparentEditorObject(project, scene.id, movedId, newParent).project
       if (target.kind === 'object' && target.place !== 'inside') next = reorder(next, target.id, target.place)
-      const oldZone = zoneWrapping(zones, movedId)
+      const oldZone = zoneWrapping(scene.objects, zones, movedId)
       const newZone = zones.find((zone) => zone.id === target.zoneId)
       if (oldZone?.id !== newZone?.id) {
         // zones inside zones: leave every zone it is no longer in, join every zone it is now in
-        const { leave, join } = zoneMoves(zones, movedId, newZone?.id ?? null)
+        const { leave, join } = zoneMoves(scene.objects, zones, movedId, newZone?.id ?? null)
         for (const zone of leave) next = takeOutOfZone(next, scene.id, zone.id, movedId).project
         for (const zone of join) {
           // measured where things stand now; moving parent doesn't move it in the room
@@ -1135,8 +1135,8 @@ export default function EditorPage({ start, preview = false }: { start?: Project
                           style={{ paddingLeft: row.depth * 14, '--row-indent': `${row.depth * 14}px` } as CSSProperties}
                           // a thing dragged onto a zone's row goes into that zone
                           onDragOver={(event) => {
-                            if (!draggedId || zoneWrapping(scene.zones ?? [], draggedId)?.id === zone.id) return // already in it (an outer zone can still take a thing out of an inner one)
-                            if (zoneChangeBlocked(scene.zones ?? [], draggedId, zone.id, zoneLockedForMe)) { if (dropTarget?.id === zone.id) setDropTarget(null); return }
+                            if (!draggedId || zoneWrapping(scene.objects, scene.zones ?? [], draggedId)?.id === zone.id) return // already in it (an outer zone can still take a thing out of an inner one)
+                            if (zoneChangeBlocked(scene.objects, scene.zones ?? [], draggedId, zone.id, zoneLockedForMe)) { if (dropTarget?.id === zone.id) setDropTarget(null); return }
                             event.preventDefault()
                             event.dataTransfer.dropEffect = 'move'
                             if (dropTarget?.id !== zone.id) setDropTarget({ kind: 'zone', id: zone.id, place: 'inside', zoneId: zone.id })
@@ -1193,7 +1193,7 @@ export default function EditorPage({ start, preview = false }: { start?: Project
                           // the zone it would end up in: beside one of a zone's own things = that zone; inside a thing or anywhere else = none
                           const zoneFor = (place: RowDropPlace) => (place !== 'inside' && object.parentId === undefined && row.zoneId ? row.zoneId : null)
                           const ok = (place: RowDropPlace) => (place === 'inside' ? canNestUnder(scene.objects, draggedId, object.id) : canPlaceBeside(scene.objects, draggedId, object.id))
-                            && zoneChangeBlocked(zones, draggedId, zoneFor(place), zoneLockedForMe) === null
+                            && zoneChangeBlocked(scene.objects, zones, draggedId, zoneFor(place), zoneLockedForMe) === null
                           const wanted: RowDropPlace = y < 0.3 ? 'before' : y > 0.7 ? 'after' : 'inside'
                           // not allowed where the pointer is: try the other kind (e.g. over its own parent: only the lines)
                           const fallback: RowDropPlace = wanted === 'inside' ? (y < 0.5 ? 'before' : 'after') : 'inside'
@@ -1326,10 +1326,16 @@ export default function EditorPage({ start, preview = false }: { start?: Project
             <ZonePanel
               key={`${panelZone.id}:${panelZone.name}`} // a fresh name box after a save or an undo
               name={panelZone.name}
-              around={[
-                ...(scene.zones ?? []).filter((zone) => panelZone.zoneIds?.includes(zone.id)).map((zone) => ({ id: zone.id, name: zone.name, isZone: true })), // the zones inside it first, as in the prototype
-                ...(panelZone.objectIds ?? []).flatMap((id) => scene.objects.filter((object) => object.id === id).map((object) => ({ id: object.id, name: object.name }))),
-              ]}
+              around={(() => {
+                // what it holds, as the list shows it (zoneNesting): the zones inside it first, as in
+                // the prototype, then every thing in it, children of its things included
+                const nesting = zoneNesting(scene.objects, scene.zones ?? [])
+                const held = nesting.holds(panelZone)
+                return [
+                  ...nesting.innerOf(panelZone.id).map((zone) => ({ id: zone.id, name: zone.name, isZone: true })),
+                  ...scene.objects.filter((object) => held.has(object.id)).map((object) => ({ id: object.id, name: object.name })),
+                ]
+              })()}
               size={panelZone.size ? zoneSizeInfo(panelZone.size) : null}
               canBigger={zoneSteps.bigger !== null}
               canSmaller={zoneSteps.smaller !== null}

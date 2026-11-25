@@ -36,38 +36,84 @@ export type ThingsRow =
 const mids = (steps: readonly number[]): ZoneLine[] => steps.map((step) => ({ step, edge: 'mid' }))
 
 /**
- * The zone a thing is listed under: the smallest zone that wraps it. A zone inside another zone
- * (PROJ5-228) means the outer zone's objectIds also lists every thing in the inner one, so the
- * first zone found is not always the right one.
+ * How a room's zones sit in each other and what each one holds, worked out from what the zones
+ * wrap rather than only from `zoneIds`:
+ * - a zone holds the things it wraps and every thing under them (children move with their parent);
+ * - a zone sits inside the zone it was put in (`zoneIds`), or else inside the smallest zone that
+ *   holds everything it holds and more (a zone made around things already in a zone);
+ * - a thing is in the smallest zone that holds it.
+ * So the list and the zone panel show a zone inside a zone however it was made.
  */
-export const zoneWrapping = (zones: readonly ZoneDefinition[], objectId: string): ZoneDefinition | undefined =>
-  zones
-    .filter((zone) => zone.objectIds?.includes(objectId))
-    .sort((a, b) => (a.objectIds?.length ?? 0) - (b.objectIds?.length ?? 0))[0]
-
-/** The zone a zone sits inside, if any. */
-export const outerZoneOf = (zones: readonly ZoneDefinition[], zoneId: string): ZoneDefinition | undefined =>
-  zones.find((zone) => zone.zoneIds?.includes(zoneId))
-
-/** A zone and every zone around it, innermost first. Empty for null (no zone). */
-export const zoneChain = (zones: readonly ZoneDefinition[], zoneId: string | null): ZoneDefinition[] => {
-  const chain: ZoneDefinition[] = []
-  let zone = zoneId === null ? undefined : zones.find((item) => item.id === zoneId)
-  while (zone && !chain.includes(zone)) { // the includes guards against a broken save looping forever
-    chain.push(zone)
-    zone = outerZoneOf(zones, zone.id)
+export const zoneNesting = (objects: readonly SceneObject[], zones: readonly ZoneDefinition[]) => {
+  const children = new Map<string, string[]>()
+  for (const object of objects) {
+    if (object.parentId === undefined) continue
+    const list = children.get(object.parentId)
+    if (list) list.push(object.id)
+    else children.set(object.parentId, [object.id])
   }
-  return chain
+  const holds = new Map<string, Set<string>>()
+  for (const zone of zones) {
+    const held = new Set<string>()
+    const add = (id: string) => {
+      if (held.has(id)) return // guards against a parent loop in a broken save
+      held.add(id)
+      for (const child of children.get(id) ?? []) add(child)
+    }
+    for (const id of zone.objectIds ?? []) if (objects.some((object) => object.id === id)) add(id)
+    holds.set(zone.id, held)
+  }
+  const heldBy = (zone: ZoneDefinition) => holds.get(zone.id) ?? new Set<string>()
+  const smallestFirst = (list: ZoneDefinition[]) => list.sort((a, b) => heldBy(a).size - heldBy(b).size)
+
+  const outer = new Map<string, ZoneDefinition>()
+  for (const zone of zones) {
+    const put = zones.find((other) => other !== zone && other.zoneIds?.includes(zone.id))
+    if (put) { outer.set(zone.id, put); continue }
+    const mine = heldBy(zone)
+    if (mine.size === 0) continue // a free zone wraps nothing: it sits on its own
+    const around = smallestFirst(zones.filter((other) => {
+      const theirs = heldBy(other)
+      return other !== zone && theirs.size > mine.size && [...mine].every((id) => theirs.has(id))
+    }))[0]
+    if (around) outer.set(zone.id, around)
+  }
+  const chain = (zoneId: string | null): ZoneDefinition[] => {
+    const list: ZoneDefinition[] = []
+    let zone = zoneId === null ? undefined : zones.find((item) => item.id === zoneId)
+    while (zone && !list.includes(zone)) { // the includes guards against a loop in a broken save
+      list.push(zone)
+      zone = outer.get(zone.id)
+    }
+    return list
+  }
+  return {
+    /** the things a zone holds, its own and the ones under them */
+    holds: (zone: ZoneDefinition) => heldBy(zone),
+    /** the zone a zone sits inside, if any */
+    outerOf: (zoneId: string) => outer.get(zoneId),
+    /** the zones sitting directly inside a zone, in the room's zone order */
+    innerOf: (zoneId: string) => zones.filter((zone) => outer.get(zone.id)?.id === zoneId),
+    /** the smallest zone a thing is in, if any */
+    zoneOf: (objectId: string) => smallestFirst(zones.filter((zone) => heldBy(zone).has(objectId)))[0],
+    /** a zone and every zone around it, innermost first; empty for null (no zone) */
+    chain,
+  }
 }
+
+/** The zone a thing is listed under: the smallest zone that holds it (see zoneNesting). */
+export const zoneWrapping = (objects: readonly SceneObject[], zones: readonly ZoneDefinition[], objectId: string): ZoneDefinition | undefined =>
+  zoneNesting(objects, zones).zoneOf(objectId)
 
 /**
  * Moving a thing from its zone to `newZoneId` (null = no zone): the zones it has to leave and
  * the zones it has to join. Moving from an inner zone to the zone around it only leaves the
  * inner one; moving into an inner zone also joins every zone around it.
  */
-export const zoneMoves = (zones: readonly ZoneDefinition[], movedId: string, newZoneId: string | null) => {
-  const from = zoneChain(zones, zoneWrapping(zones, movedId)?.id ?? null)
-  const to = zoneChain(zones, newZoneId)
+export const zoneMoves = (objects: readonly SceneObject[], zones: readonly ZoneDefinition[], movedId: string, newZoneId: string | null) => {
+  const nesting = zoneNesting(objects, zones)
+  const from = nesting.chain(nesting.zoneOf(movedId)?.id ?? null)
+  const to = nesting.chain(newZoneId)
   return {
     leave: from.filter((zone) => !to.includes(zone)),
     join: to.filter((zone) => !from.includes(zone)).reverse(), // outermost first, so each zone grows before the one inside it
@@ -96,9 +142,10 @@ export const buildThingsList = (
     if (list) list.push(object)
     else children.set(object.parentId, [object])
   }
-  const own = new Map(order.map((object) => [object.id, zoneWrapping(zones, object.id)]))
-  const chainOf = (object: SceneObject) => zoneChain(zones, own.get(object.id)?.id ?? null)
-  const inZone = (object: SceneObject, zone: ZoneDefinition) => chainOf(object).includes(zone)
+  const nesting = zoneNesting(objects, zones)
+  const own = new Map(order.map((object) => [object.id, nesting.zoneOf(object.id)]))
+  const chainOf = (object: SceneObject) => nesting.chain(own.get(object.id)?.id ?? null)
+  const inZone = (object: SceneObject, zone: ZoneDefinition) => nesting.holds(zone).has(object.id)
   const hidden = (object: SceneObject) => chainOf(object).some((zone) => collapsedZoneIds.has(zone.id))
 
   const rows: ThingsRow[] = []
@@ -117,7 +164,7 @@ export const buildThingsList = (
     const zone = own.get(object.id)
     if (zone && zone !== context) {
       // its zone (and any zone around that one, up to the one being listed) opens here
-      const chain = zoneChain(zones, zone.id)
+      const chain = nesting.chain(zone.id)
       const stop = context ? chain.indexOf(context) : -1
       const outward = stop >= 0 ? chain.slice(0, stop) : chain
       const top = outward[outward.length - 1] ?? zone
@@ -136,7 +183,7 @@ export const buildThingsList = (
   const pushZone = (zone: ZoneDefinition, depth: number, lines: readonly number[]) => {
     if (shown.has(zone.id)) return
     shown.add(zone.id)
-    const innerZones = zones.filter((item) => zone.zoneIds?.includes(item.id))
+    const innerZones = nesting.innerOf(zone.id)
     // its "top" things: in it, but not under a parent that is also in it (those come with their parent)
     const tops = order.filter((object) => {
       if (!inZone(object, zone)) return false
@@ -167,13 +214,13 @@ export const buildThingsList = (
     for (const zone of list) {
       if (shown.has(zone.id)) continue
       shown.add(zone.id)
-      markShown(zones.filter((item) => zone.zoneIds?.includes(item.id)))
+      markShown(nesting.innerOf(zone.id))
     }
   }
 
   for (const object of order) if (object.parentId === undefined) pushThing(object, 0, null, [])
   // zones with nothing listed in them, then (a broken save) anything still missing
-  for (const zone of zones) if (!outerZoneOf(zones, zone.id) && !keptOut(zone)) pushZone(zone, 0, [])
+  for (const zone of zones) if (!nesting.outerOf(zone.id) && !keptOut(zone)) pushZone(zone, 0, [])
   for (const zone of zones) if (!keptOut(zone)) pushZone(zone, 0, [])
   for (const object of order) {
     if (listed.has(object.id) || hidden(object) || foldedAway.has(object.id)) continue
@@ -240,6 +287,7 @@ export const orderBeside = <T extends { id: string }>(objects: readonly T[], dra
  * the person dragging (the teacher's lock, or its row padlock).
  */
 export const zoneChangeBlocked = (
+  objects: readonly SceneObject[],
   zones: readonly ZoneDefinition[],
   movedId: string,
   newZoneId: string | null,
@@ -249,10 +297,11 @@ export const zoneChangeBlocked = (
     const target = zones.find((zone) => zone.id === newZoneId)
     if (!target?.objectIds) return 'That zone doesn\'t hold things'
   }
-  const { leave, join } = zoneMoves(zones, movedId, newZoneId)
+  const { leave, join } = zoneMoves(objects, zones, movedId, newZoneId)
   for (const old of leave) {
     if (isLocked(old)) return `${old.name} is locked`
-    if (old.objectIds?.length === 1 && !old.locked) return `${old.name} needs at least one thing in it. Delete the zone instead.`
+    // only a zone that wraps this very thing (not just its parent) can be left with nothing
+    if (old.objectIds?.length === 1 && old.objectIds[0] === movedId && !old.locked) return `${old.name} needs at least one thing in it. Delete the zone instead.`
   }
   for (const zone of join) {
     if (!zone.objectIds) return 'That zone doesn\'t hold things'
