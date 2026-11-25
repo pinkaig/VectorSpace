@@ -8,7 +8,8 @@
  * @responsibility
  * Selects the active scene and mounts a read-only Viewport in play mode, with the
  * visitor's controls over it: Back to building, the room name, and the three ways to
- * move (Tap to go, Walk with a joystick or WASD, Tour spots).
+ * move (Tap to go, Walk with a joystick or WASD, Tour spots). A hotspot floats over every
+ * thing that does something (a card, a video or a reaction); clicking it clicks the thing.
  *
  * @inputs
  * RuntimeViewProps: ProjectData and an exit callback.
@@ -29,8 +30,10 @@ import AudioControls from "./AudioControls";
 import Viewport, { type PlayMove, type ViewportHandle } from "../viewport/Viewport";
 import { ProjectData, type CameraPose, type InteractionRule } from "../project/model";
 import { AssetGate } from "../content/AssetGate";
+// import { interactiveObjects } from "./builtInInteractions"; // for the switched-off hotspot keyboard buttons
 import { isTypingTarget } from "../viewport/viewportTypes";
 import { doorsFor, OPPOSITE_SIDE, type RoomSide } from "../editor/roomLayout";
+import { tourStopsFor } from "../editor/tourStops";
 
 interface RuntimeViewProps {
   project: ProjectData;
@@ -44,11 +47,21 @@ interface RuntimeViewProps {
   escapeExits?: boolean;
   // Try it: only this reaction runs, straight away, seen from in front of its thing; no moving around
   tryIt?: { objectId: string; rule: InteractionRule; shows: readonly string[]; pose?: CameraPose; cover?: string };
+  // the editor's Play: a door was walked through, so the editor opens that room too (its
+  // header and "Your rooms" follow the visitor); left out on the visitor's page
+  onRoomChange?: (sceneId: string) => void;
 }
 
 // Try it shows a reaction's result waiting for its WHEN, so it runs as if the room just started
 // (Wait stil first applies); its zone and card follow-up only matter for the real WHEN
 const asTried = (rule: InteractionRule): InteractionRule => ({...rule, triggers: ["sceneStart"], triggerParams: undefined, zoneId: undefined });
+
+// Tour spots' door labels at the screen's edge: a door more than this far round (radians) is
+// behind you; how far in from the edge (px), above the bottom (clear of the tour bar), and apart.
+const DOOR_BEHIND = (Math.PI * 3) / 4;
+const DOOR_CHIP_MARGIN = 16;
+const DOOR_CHIP_BOTTOM = 112;
+const DOOR_CHIP_STACK = 52;
 
 const VOLUME_KEY = "vectorspace-visitor-volume";
 const MUTED_KEY = "vectorspace-visitor-muted";
@@ -75,8 +88,8 @@ const MOVE_MODES: { mode: PlayMove; label: string }[] = [
   { mode: "tour", label: "Tour spots" },
 ];
 
-// null is the entrance (the scene's start view)
-type TourSpot = { objectId: string | null; name: string };
+// a stop on the tour: an exhibit in the room
+type TourSpot = { objectId: string; name: string };
 
 // How far the knob travels from the centre, in px.
 const JOYSTICK_REACH = 36;
@@ -121,11 +134,13 @@ function Joystick({ onChange }: { onChange: (x: number, z: number) => void }) {
   );
 }
 
-export default function RuntimeView({ project, onExit, title, exitLabel = "Back to building", escapeExits = true, tryIt }: RuntimeViewProps) {
+export default function RuntimeView({ project, onExit, title, exitLabel = "Back to building", escapeExits = true, onRoomChange, tryIt }: RuntimeViewProps) {
   // the room the visitor is in: it starts as the project's open room, and a door leads to the
   // next. arrivedFrom is the side of this room they came in through (null: they started here).
   const [room, setRoom] = useState<{ id: string; arrivedFrom: RoomSide | null }>({ id: project.activeSceneId, arrivedFrom: null });
-  useEffect(() => setRoom({ id: project.activeSceneId, arrivedFrom: null }), [project.activeSceneId]);
+  // the editor opened another room (from "Your rooms"): go there. When it is the room just
+  // walked into (onRoomChange), keep the door the visitor came in by.
+  useEffect(() => setRoom((current) => (current.id === project.activeSceneId ? current : { id: project.activeSceneId, arrivedFrom: null })), [project.activeSceneId]);
   const scene =
     project.scenes.find((item) => item.id === room.id) ??
     project.scenes[0];
@@ -136,6 +151,7 @@ export default function RuntimeView({ project, onExit, title, exitLabel = "Back 
     if (door) {
       viewportRef.current?.exitRoom(); // end this room's run while its objects are still loaded (PROJ5-218)
       setRoom({ id: sceneId, arrivedFrom: OPPOSITE_SIDE[door.side] });
+      onRoomChange?.(sceneId);
     }
   };
   const roomNumber = project.scenes.indexOf(scene) + 1;
@@ -149,38 +165,76 @@ export default function RuntimeView({ project, onExit, title, exitLabel = "Back 
   useEffect(() => writeStored(VOLUME_KEY, String(volume)), [volume]);
   useEffect(() => writeStored(MUTED_KEY, String(muted)), [muted]);
   const [moveBy, setMoveBy] = useState<PlayMove>("tap");
-  const [spotIndex, setSpotIndex] = useState(0);
+  // the tour spot the visitor is at; -1 = not at one yet (just arrived in the room, or restarted)
+  const [spotIndex, setSpotIndex] = useState(-1);
+  const moveByRef = useRef(moveBy);
+  moveByRef.current = moveBy;
   // A mouse (PC) gets first-person Walk and no joystick; touch screens drag and use the stick.
   const [hasMouse] = useState(() => window.matchMedia("(pointer: fine)").matches);
   // True while Walk holds the mouse for first-person look.
   const [mouseHeld, setMouseHeld] = useState(false);
 
-  // The entrance, then the exhibits: objects with something to explore (a rule or an
-  // attachment). A room with none of those tours every top-level object instead.
-  const spots = useMemo<TourSpot[]>(() => {
-    const rules = project.rules ?? [];
-    const shown = scene.objects.filter((object) => !object.parentId && object.visible && object.enabled);
-    const exhibits = shown.filter((object) => object.attachments?.length || rules.some((rule) => rule.objectId === object.id));
-    return [
-      { objectId: null, name: "Entrance" },
-      ...(exhibits.length > 0 ? exhibits : shown).map((object) => ({ objectId: object.id, name: object.name })),
-    ];
-  }, [scene, project.rules]);
+  // The exhibits switched on in "Your rooms" > Tour, in that order (editor/tourStops.ts; signs
+  // and other non-exhibits are never stops). Spot 1 is the first of them.
+  const spots = useMemo<TourSpot[]>(
+    () => tourStopsFor(project, scene).filter((stop) => stop.on).map(({ object }) => ({ objectId: object.id, name: object.name })),
+    [scene, project],
+  );
 
+  // The exhibit the visitor is at (or walking to), so editing the tour mid-Play (Your rooms >
+  // Tour) keeps them with it: its number follows the new order (see below).
+  const atSpotRef = useRef<{ sceneId: string; objectId: string } | null>(null);
   const goToSpot = (index: number) => {
+    if (spots.length === 0) return;
     const next = Math.max(0, Math.min(spots.length - 1, index));
     setSpotIndex(next);
+    atSpotRef.current = { sceneId: scene.id, objectId: spots[next].objectId };
     viewportRef.current?.goToSpot(spots[next].objectId);
   };
+  const leaveSpot = () => {
+    setSpotIndex(-1);
+    atSpotRef.current = null;
+  };
+
+  // The tour was edited (reordered, or a stop switched on or off): the visitor stays at their
+  // exhibit under its new number; if it was switched off, Tour spots goes on to the stop now in
+  // its place (the other ways of moving just leave the tour).
+  useEffect(() => {
+    const at = atSpotRef.current;
+    if (!at || at.sceneId !== scene.id) return; // a new room: handled below
+    const index = spots.findIndex((item) => item.objectId === at.objectId);
+    if (index >= 0) setSpotIndex(index);
+    else if (moveByRef.current === "tour" && spots.length > 0) goToSpot(Math.min(spotIndex, spots.length - 1));
+    else leaveSpot();
+    // only when the stops change
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [spots]);
 
   const chooseMove = (mode: PlayMove) => {
     setMoveBy(mode);
-    // a tour starts at the entrance
+    // a tour starts by walking to spot 1, the first exhibit
     if (mode === "tour") goToSpot(0);
   };
 
-  // a new room starts its tour from the top
-  useEffect(() => setSpotIndex(0), [scene.id]);
+  // OPTIMISE #9a (see playMovement.ts): start working out the room's tour spots as soon as it
+  // opens, so they're ready by the time Tour spots is pressed.
+  // The room's tour spots are worked out in the background as soon as it opens, whichever way
+  // the visitor moves, so pressing Tour spots doesn't wait on them.
+  // (not in Try it: it has no tour, and the room's other exhibits are hidden)
+  useEffect(() => {
+    if (tryIt) return;
+    viewportRef.current?.prepareSpots(spots.map((item) => item.objectId));
+  }, [spots, tryIt]);
+
+  // In a new room: Tour spots (which can't turn to look round) goes straight to spot 1; the
+  // other ways of moving start at the door until the visitor goes to spot 1 themselves.
+  // (goToSpot waits for the room's exhibits to load.)
+  useEffect(() => {
+    if (moveByRef.current === "tour" && spots.length > 0) goToSpot(0);
+    else leaveSpot();
+    // only when the room changes, not when its spots do
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [scene.id]);
 
   useEffect(() => {
     // Esc while the mouse is held only frees the mouse (the browser does that); it takes a
@@ -200,7 +254,7 @@ export default function RuntimeView({ project, onExit, title, exitLabel = "Back 
       else if (event.code === "KeyM") setMuted((current) => !current);
       else if (event.code === "KeyR") {
         viewportRef.current?.restartRuntime();
-        setSpotIndex(0);
+        leaveSpot();
       }
     };
     window.addEventListener("keydown", onKeyDown);
@@ -214,11 +268,43 @@ export default function RuntimeView({ project, onExit, title, exitLabel = "Back 
   // Tour markers sit on the floor, so they're re-placed every frame as the visitor moves
   // and looks; hidden while behind the visitor.
   const markerRefs = useRef<(HTMLButtonElement | null)[]>([]);
+  // Tour spots can't turn to look, so a door out of view has its label pinned to the edge of
+  // the screen on its side: behind you at the bottom, else left or right. In view, the door's
+  // own label shows (and is clickable) instead.
+  const doorChipRefs = useRef<(HTMLButtonElement | null)[]>([]);
   useEffect(() => {
     if (moveBy !== "tour") return;
     let frame = 0;
     const place = () => {
       frame = requestAnimationFrame(place);
+      const stage = doorChipRefs.current.find(Boolean)?.parentElement;
+      const width = stage?.clientWidth ?? 0;
+      const height = stage?.clientHeight ?? 0;
+      const stacked = { left: 0, right: 0, bottom: 0 };
+      doors.forEach((door, index) => {
+        const chip = doorChipRefs.current[index];
+        if (!chip) return;
+        const point = viewportRef.current?.doorScreenPoint(door.sceneId) ?? null;
+        if (!point || point.inView || width === 0) {
+          chip.style.display = "none";
+          return;
+        }
+        chip.style.display = "";
+        const turn = point.turn;
+        const edge = Math.abs(turn) > DOOR_BEHIND ? "bottom" : turn > 0 ? "right" : "left";
+        chip.dataset.edge = edge;
+        const nth = stacked[edge]++;
+        if (edge === "bottom") {
+          // behind and a little to the right sits right of the middle, and so on
+          const lean = Math.sign(turn) * ((Math.PI - Math.abs(turn)) / (Math.PI - DOOR_BEHIND));
+          const x = width / 2 + lean * (width / 2 - DOOR_CHIP_MARGIN * 6);
+          chip.style.transform = `translate(${x}px, ${height - DOOR_CHIP_BOTTOM - nth * DOOR_CHIP_STACK}px) translate(-50%, -100%)`;
+        } else {
+          const x = edge === "right" ? width - DOOR_CHIP_MARGIN : DOOR_CHIP_MARGIN;
+          const y = height * 0.45 + nth * DOOR_CHIP_STACK;
+          chip.style.transform = `translate(${x}px, ${y}px) translate(${edge === "right" ? "-100%" : "0"}, -50%)`;
+        }
+      });
       spots.forEach((spot, index) => {
         const marker = markerRefs.current[index];
         if (!marker) return;
@@ -229,9 +315,15 @@ export default function RuntimeView({ project, onExit, title, exitLabel = "Back 
     };
     place();
     return () => cancelAnimationFrame(frame);
-  }, [moveBy, spots]);
+  }, [moveBy, spots, doors]);
 
-  const spot = spots[Math.min(spotIndex, spots.length - 1)];
+  // Hotspots: the Viewport draws a dot inside the room over every thing that does something
+  // (playHotspots.ts). The keyboard buttons below that used this list are switched off.
+  // const hotspots = useMemo(() => interactiveObjects(scene.objects, project.rules ?? []), [scene, project.rules]);
+
+  // the spot shown in the tour bar: where the visitor is, or spot 1 when they are not at one yet
+  const atSpot = spotIndex >= 0 && spotIndex < spots.length;
+  const spot = spots[atSpot ? spotIndex : 0];
 
   // Try it plays a zone reaction straight away, so the hint says what it stands in for
   const triedAs = tryIt?.rule.triggers.includes("zoneEnter") ? "walked in" : tryIt?.rule.triggers.includes("zoneExit") ? "walked out" : null;
@@ -282,9 +374,29 @@ export default function RuntimeView({ project, onExit, title, exitLabel = "Back 
         arriveFrom={room.arrivedFrom}
         startAt={tryIt?.shows} // Try it shows only these things
         startPose={tryIt?.pose} // and opens on the editor's view of them
+        tourFocusId={moveBy === "tour" && atSpot ? spots[spotIndex].objectId : null}
       />
       </AssetGate>
       {covered && tryIt?.cover && <img className="try-it-cover" src={tryIt.cover} alt="" />}
+
+      {/* Keyboard buttons for the hotspots, switched off: surfacing them is not in our use case.
+          The dots themselves are drawn in the 3D room (viewport/playHotspots.ts); to bring these back,
+          also uncomment `hotspots` above and the .play-hotspot-key styles.
+      <div className="play-hotspot-keys">
+        {hotspots.map((object) => (
+          <button
+            key={object.id}
+            type="button"
+            className="play-hotspot-key"
+            onClick={() => viewportRef.current?.clickObject(object.id)}
+            onFocus={() => viewportRef.current?.focusHotspot(object.id)}
+            onBlur={() => viewportRef.current?.focusHotspot(null)}
+          >
+            Explore {object.name}
+          </button>
+        ))}
+      </div>
+      */}
 
       <div className="play-top">
         <div className="play-banner">
@@ -342,9 +454,22 @@ export default function RuntimeView({ project, onExit, title, exitLabel = "Back 
       {moveBy === "tour" && (
         <>
           <div className="play-spot-layer">
+            {doors.map((door, index) => (
+              <button
+                key={door.sceneId}
+                ref={(element) => { doorChipRefs.current[index] = element; }}
+                className="play-door-chip"
+                style={{ display: "none" }}
+                onClick={() => goThrough(door.sceneId)}
+                title={`Go to ${door.label}`}
+                aria-label={`Go to ${door.label}`}
+              >
+                {door.label}
+              </button>
+            ))}
             {spots.map((item, index) => (
               <button
-                key={item.objectId ?? "entrance"}
+                key={item.objectId}
                 ref={(element) => { markerRefs.current[index] = element; }}
                 className={index === spotIndex ? "play-spot-marker active" : "play-spot-marker"}
                 onClick={() => goToSpot(index)}
@@ -356,14 +481,23 @@ export default function RuntimeView({ project, onExit, title, exitLabel = "Back 
             ))}
           </div>
           <div className="play-tour-nav">
-            <button className="play-tour-prev" onClick={() => goToSpot(spotIndex - 1)} disabled={spotIndex === 0} aria-label="Previous spot">
+            <button className="play-tour-prev" onClick={() => goToSpot(spotIndex - 1)} disabled={!atSpot || spotIndex === 0} aria-label="Previous spot">
               <ChevronLeft size={20} />
             </button>
             <div className="play-tour-spot">
-              <span>Spot {spotIndex + 1} of {spots.length}</span>
-              <strong>{spot.name}</strong>
+              {spot ? (
+                <>
+                  <span>{atSpot ? `Spot ${spotIndex + 1} of ${spots.length}` : `Up next · spot 1 of ${spots.length}`}</span>
+                  <strong>{spot.name}</strong>
+                </>
+              ) : (
+                <>
+                  <span>Tour spots</span>
+                  <strong>No spots in this room</strong>
+                </>
+              )}
             </div>
-            <button className="play-tour-next" onClick={() => goToSpot(spotIndex + 1)} disabled={spotIndex === spots.length - 1} aria-label="Next spot">
+            <button className="play-tour-next" onClick={() => goToSpot(atSpot ? spotIndex + 1 : 0)} disabled={spots.length === 0 || (atSpot && spotIndex === spots.length - 1)} aria-label="Next spot">
               <ChevronRight size={20} />
             </button>
           </div>

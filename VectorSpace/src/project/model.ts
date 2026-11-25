@@ -83,6 +83,7 @@ export type {
   SceneData,
   SceneObject,
   SuggestedSpot,
+  TourStopSetting,
   TextAssetMeta,
   TextAttachment,
   TextFormat,

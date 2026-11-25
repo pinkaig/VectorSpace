@@ -131,7 +131,7 @@ const makePlane = (width: number, height: number, texture: THREE.Texture | null)
   return mesh
 }
 
-const findCardOn = (object: SceneObject) =>
+export const findCardOn = (object: SceneObject) =>
   object.attachments?.find((item): item is TextAttachment => item.kind === 'text' && item.presentation.mode === 'card' && item.presentation.inRoom === true)
 
 export interface InRoomMedia {

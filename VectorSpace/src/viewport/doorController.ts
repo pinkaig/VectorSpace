@@ -59,7 +59,7 @@ export const createDoorController = ({
   showNotice,
   requestRender,
 }: DoorControllerInput) => {
-  const layer = createRoomDoors(scene)
+  const layer = createRoomDoors(scene, requestRender)
 
   // the room's outline: its environment's bounds, or the floor grid's for an empty room
   const roomBox = () => {
@@ -88,7 +88,7 @@ export const createDoorController = ({
   }
 
   /**
-   * Where Play starts (and the tour's Entrance spot): in front of the door you came through,
+   * Where Play starts: in front of the door you came through,
    * else the middle of the room. The editor keeps the start view.
    */
   const startPose = (): CameraPose => {
@@ -99,16 +99,18 @@ export const createDoorController = ({
   }
 
   /**
-   * A click that may have landed on a door (or its label). In Play the visitor has to be at
+   * A click that may have landed on a door (or its label; in the editor, only its label). In Play the visitor has to be at
    * the door first: from further off, Tap to go walks up to it and Walk says to come closer.
    * Returns true when the click was a door's, so nothing else should handle it.
    */
   const handleClick = (picker: THREE.Raycaster, eye: THREE.Vector3, onDoor: (sceneId: string) => void): boolean => {
-    const sceneId = layer.pickDoor(picker)
-    if (!sceneId) return false
     const state = getState()
+    // in the editor only the label goes to the room; a click on the door does nothing
+    const sceneId = layer.pickDoor(picker, state.runtimeMode !== 'play')
+    if (!sceneId) return false
     const door = (state.doors ?? []).find((item) => item.sceneId === sceneId)
-    const doorway = door && state.runtimeMode === 'play' ? doorwayOn(door.side) : null
+    // Tour spots never walks: a door click goes straight to its room
+    const doorway = door && state.runtimeMode === 'play' && state.playMove !== 'tour' ? doorwayOn(door.side) : null
     const away = doorway ? Math.hypot(eye.x - doorway.point.x, eye.z - doorway.point.z) : 0
     if (door && doorway && away > DOOR_REACH) {
       if (state.playMove !== 'walk') {
@@ -123,7 +125,18 @@ export const createDoorController = ({
     return true
   }
 
-  return { refresh, entrancePose: startPose, handleClick, dispose: layer.dispose }
+  /**
+   * The pointer moved: the door (or label) under it shows as hovered. In the editor only a
+   * label opens a door, so only a label reacts. Returns whether something is hovered, and
+   * whether the look changed (so the frame should be drawn).
+   */
+  const handleHover = (picker: THREE.Raycaster | null) => {
+    const play = getState().runtimeMode === 'play'
+    const sceneId = picker ? layer.pickDoor(picker, !play) : null
+    return { over: sceneId !== null, changed: layer.setHovered(sceneId, play) }
+  }
+
+  return { refresh, entrancePose: startPose, handleClick, handleHover, labelPoint: layer.labelPoint, dispose: layer.dispose }
 }
 
 export type DoorController = ReturnType<typeof createDoorController>

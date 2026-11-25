@@ -80,15 +80,16 @@ const newMessageId = () => `${MESSAGE_ASSET_PREFIX}${crypto.randomUUID()}`
 
 // builds a "when <trigger>, do the chosen action" rule for one object and adds it to a copy of the project
 // a "show text" choice also saves its message as a new text asset in the same copy, so one undo removes both
-export const addEditorRule = (project: ProjectData, sceneId: string, objectId: string, when: ReactionWhen, choice: ReactionChoice): RuleOperationResult => {
+export const addEditorRule = (project: ProjectData, sceneId: string, objectId: string, when: ReactionWhen, choice: ReactionChoice, ruleId: string = crypto.randomUUID()): RuleOperationResult => {
   const textAssetId = newMessageId()
   let base = project
   if (choice.action === 'showText') {
     base = cloneProject(project) // copy first, because the message asset is added before the rule
     base.textAssets = [...(base.textAssets ?? []), { assetId: textAssetId, name: 'Message', format: 'plain', lang: 'en', content: choice.message }]
   }
-  // a random id so no two rules share one, because loading rejects duplicate ids
-  return addObjectRule(base, { sceneId, objectId, rule: buildRule(crypto.randomUUID(), objectId, when, choice, textAssetId) })
+  // a random id so no two rules share one, because loading rejects duplicate ids; only a card's
+  // own reaction passes one in (cardReactionId), which is unique to that card
+  return addObjectRule(base, { sceneId, objectId, rule: buildRule(ruleId, objectId, when, choice, textAssetId) })
 }
 
 // the old click-only entry point, kept so current callers work until the Reactions tab moves to addEditorRule

@@ -505,14 +505,7 @@ button:disabled {
 .room-slot.south { grid-area: south; }
 .room-slot.current { grid-area: current; background: #5b4bd6; color: #fff; }
 .room-slot.current { position: relative; }
-.room-rename {
-  position: absolute; top: 4px; right: 4px; width: 22px; height: 22px;
-  display: grid; place-items: center; padding: 0;
-  border: none; border-radius: 6px; background: rgba(255, 255, 255, 0.15); color: #fff; cursor: pointer;
-}
-.room-rename:hover { background: rgba(255, 255, 255, 0.3); }
 .room-slot.current.editing { display: flex; flex-direction: column; justify-content: center; gap: 3px; }
-.room-rename-prefix { font-size: 11px; opacity: 0.8; }
 .room-slot.current.editing input {
   width: 100%; min-width: 0; height: 26px; padding: 0 6px;
   border: none; border-radius: 6px; background: #fff; color: var(--text-main);
@@ -522,49 +515,6 @@ button:disabled {
   border: 2px solid #3aa676; background: #e3f4ec; color: #1f5f43; cursor: pointer;
 }
 .room-slot.neighbour:hover { background: #d3eee1; }
-
-/* Visit order: numbered room chips, then arrows that move the current room */
-.room-order { display: flex; align-items: center; gap: 8px; }
-.room-order-label { flex: 0 0 auto; font-size: 13px; font-weight: 800; color: var(--text-main); }
-.room-order .room-list { flex: 1; min-width: 0; flex-wrap: nowrap; overflow-x: auto; scrollbar-width: thin; }
-.room-order-move {
-  flex: 0 0 auto; width: 36px; height: 36px; display: grid; place-items: center;
-  border: 1px solid var(--border); border-radius: 10px; background: #fff; color: #5b4bd6; cursor: pointer;
-}
-.room-order-move:disabled { color: var(--text-2); background: #f6f5fb; opacity: 0.5; cursor: default; }
-.room-chip-name { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
-.room-chip-number {
-  width: 22px; height: 22px; display: grid; place-items: center; flex: 0 0 auto;
-  border-radius: 50%; background: #f1effa; color: var(--text-main); font-size: 11px; font-weight: 800;
-}
-.room-chip.is-selected .room-chip-number { background: #3aa676; color: #fff; }
-
-.room-list { display: flex; flex-wrap: wrap; gap: 6px; }
-.room-chip {
-  display: inline-flex; align-items: center; gap: 2px;
-  padding: 2px 4px 2px 2px; border: 1px solid var(--border); border-radius: 999px;
-  background: #fff; color: var(--text-2); font-size: 12px; font-weight: 700;
-}
-.room-chip button {
-  border: none; background: transparent; color: inherit; font: inherit; cursor: pointer;
-}
-.room-chip-name { padding: 4px 8px; border-radius: 999px; }
-.room-chip-delete {
-  width: 22px; height: 22px; display: grid; place-items: center; padding: 0;
-  border-radius: 50%; opacity: 0.6;
-}
-.room-chip-delete:hover { opacity: 1; background: #fbe0e6; color: #b42335; }
-.room-chip.is-selected { background: #5b4bd6; border-color: #5b4bd6; color: #fff; }
-.room-chip.is-selected .room-chip-delete:hover { background: rgba(255, 255, 255, 0.2); color: #fff; }
-.room-chip.confirm { gap: 6px; padding: 2px 4px 2px 10px; border-color: #e5a3ae; background: #fff5f6; color: #8a1c2b; }
-.room-chip.confirm button { padding: 4px 10px; border-radius: 999px; }
-.room-chip .room-chip-yes { background: #c62f43; color: #fff; }
-.room-chip .room-chip-no { background: #fff; border: 1px solid var(--border); }
-
-.room-popup-note {
-  margin: 0; padding: 12px 14px; border-radius: 10px;
-  background: #e3f4ec; color: var(--text-main); font-size: 13px;
-}
 
 .rooms-home:hover {
   background: var(--purple-600);
@@ -600,8 +550,8 @@ button:disabled {
   flex-direction: column;
   gap: 12px;
   box-sizing: border-box;
-  width: min(440px, calc(100vw - 32px));
-  padding: 16px;
+  width: min(480px, calc(100vw - 32px));
+  padding: 18px;
   border: 2px solid var(--purple-500);
   border-radius: 20px;
   background: var(--surface);
@@ -641,81 +591,155 @@ button:disabled {
   cursor: pointer;
 }
 
-/* ── The grid of rooms ────────────────────────────────────────────────── */
+/* ── "Your rooms": tabs ───────────────────────────────────────────────── */
+.rooms-tabs {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 4px;
+  padding: 4px;
+  border-radius: 14px;
+  background: var(--bg-app);
+}
+.rooms-tab {
+  min-height: 40px;
+  border: 1px solid transparent;
+  border-radius: 10px;
+  background: transparent;
+  color: var(--text-muted);
+  font-family: var(--font-body);
+  font-size: 15px;
+  font-weight: 700;
+  cursor: pointer;
+}
+.rooms-tab:hover { color: var(--ink); }
+.rooms-tab.is-on {
+  border-color: var(--border);
+  background: var(--surface);
+  color: var(--ink);
+  box-shadow: 0 1px 3px rgba(31, 27, 58, 0.08);
+}
+
+/* ── The rooms map: a plus of five cells, the lobby in the middle ─────── */
 .rooms-grid {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
-  grid-template-rows: repeat(3, 56px);
-  gap: 6px;
+  grid-template-rows: repeat(3, 66px);
+  gap: 8px;
+  touch-action: none; /* a drag moves the room, not the page */
 }
-
 .rooms-cell {
-  display: grid;
-  place-items: center;
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
   box-sizing: border-box;
   min-height: 0;
   padding: 4px 8px;
   border-radius: var(--radius-btn);
   font-family: var(--font-body);
-  font-size: 13px;
+  font-size: 14px;
   font-weight: 800;
-  line-height: 1.25;
+  line-height: 1.2;
   text-align: center;
 }
+.rooms-cell-name { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
-/* the room being edited */
-.rooms-cell-current {
-  border: 2px solid var(--purple-500);
+/* a room: white, tap to go there, drag to move it */
+.rooms-cell-room {
+  border: 2px solid var(--purple-300);
+  background: var(--surface);
+  color: var(--ink);
+  cursor: grab;
+  user-select: none;
+}
+.rooms-cell-room:hover { border-color: var(--purple-500); }
+/* the lobby: amber */
+.rooms-cell-room.is-lobby { border-color: var(--amber-500); background: var(--amber-50); color: var(--amber-900); }
+/* the room you are in: a thick purple ring */
+.rooms-cell-room.is-here { border-color: var(--purple-500); box-shadow: inset 0 0 0 2px var(--surface), inset 0 0 0 4px var(--purple-300); cursor: default; }
+.rooms-cell-room.is-here.is-lobby { box-shadow: inset 0 0 0 2px var(--surface), inset 0 0 0 4px var(--amber-200); }
+.rooms-cell-room.is-dragging { z-index: 2; opacity: 0.85; box-shadow: var(--shadow-popup); cursor: grabbing; pointer-events: none; }
+.rooms-grid.is-dragging .rooms-cell { transition: background 0.1s, border-color 0.1s; }
+.rooms-cell.is-drop-target { border-style: solid; border-color: var(--purple-500); background: var(--purple-100); }
+
+.rooms-lobby-badge {
+  padding: 1px 8px;
+  border-radius: 6px;
+  background: var(--amber-500);
+  color: var(--surface);
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+.rooms-here-badge,
+.rooms-legend-here {
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
   background: var(--purple-500);
   color: var(--surface);
-  cursor: default;
 }
+.rooms-here-badge { position: absolute; top: -9px; left: -9px; width: 20px; height: 20px; border: 2px solid var(--surface); }
 
-/* another room: green, click to go there */
-.rooms-cell-other {
-  border: 2px solid var(--green-500);
-  background: var(--green-50);
-  color: var(--green-800);
-  cursor: pointer;
-}
-
-.rooms-cell-other:hover {
-  background: var(--green-200);
-}
-
-/* a free side: dashed "+" */
+/* a free cell: dashed "+" */
 .rooms-cell-add {
   border: 2px dashed var(--purple-300);
   background: var(--purple-50);
   color: var(--purple-500);
   cursor: pointer;
 }
+.rooms-cell-add:hover:not(:disabled) { background: var(--purple-100); }
+.rooms-cell-add:disabled { opacity: 0.45; cursor: default; }
+.rooms-cell-add.picking { border-style: solid; border-color: var(--purple-500); background: var(--purple-100); }
 
-.rooms-cell-add:hover {
-  background: var(--purple-100);
-}
+/* "You're here · Lobby: visitors start here · 2 of 5 rooms" */
+.rooms-legend { display: flex; align-items: center; gap: 16px; font-size: 13px; color: var(--ink-2); }
+.rooms-legend > span { display: inline-flex; align-items: center; gap: 6px; }
+.rooms-legend-here { width: 18px; height: 18px; }
+.rooms-legend-lobby { width: 14px; height: 14px; border: 2px solid var(--amber-500); border-radius: 4px; background: var(--amber-50); box-sizing: border-box; }
+.rooms-legend .rooms-legend-count { margin-left: auto; }
 
-/* the room being edited can be renamed in place: a pencil in its corner, then an input */
-.rooms-cell-renamable { position: relative; padding-right: 28px; }
-.rooms-cell-editing { display: flex; flex-direction: column; justify-content: center; gap: 3px; }
-.rooms-cell-editing input {
-  width: 100%; min-width: 0; height: 24px; padding: 0 6px; box-sizing: border-box;
-  border: none; border-radius: 6px; background: var(--surface); color: var(--ink);
-  font: inherit; font-size: 13px; font-weight: 700; text-align: center;
+/* "ENTRANCE HALL IS ON THE" North / West / East / South · Make it the lobby */
+.rooms-where { display: flex; flex-direction: column; gap: 8px; }
+.rooms-where-label { font-size: 13px; font-weight: 800; letter-spacing: 0.06em; text-transform: uppercase; color: var(--text-muted); }
+.rooms-where-row { display: flex; gap: 8px; }
+.rooms-sides { display: grid; flex: 1; grid-template-columns: repeat(4, 1fr); gap: 4px; padding: 4px; border-radius: var(--radius-btn); background: var(--bg-app); }
+.rooms-side {
+  min-height: 36px; border: 0; border-radius: 8px; background: transparent;
+  color: var(--ink-2); font-family: var(--font-body); font-size: 14px; font-weight: 700; cursor: pointer;
 }
+.rooms-side:hover { background: var(--purple-100); }
+.rooms-side.is-on { background: var(--purple-500); color: var(--surface); }
+.rooms-make-lobby,
+.rooms-remove {
+  flex-shrink: 0; padding: 0 14px; border: 1px solid var(--border); border-radius: var(--radius-btn);
+  background: var(--surface); color: var(--ink); font-family: var(--font-body); font-size: 14px; font-weight: 700; cursor: pointer;
+}
+.rooms-make-lobby:hover,
+.rooms-remove:hover:not(:disabled) { border-color: var(--purple-300); background: var(--purple-50); }
+.rooms-remove:disabled { background: var(--bg-app); color: var(--purple-300); cursor: default; }
+
+/* the room's name, and Remove room */
+.rooms-name-row { display: flex; gap: 8px; }
+.rooms-name {
+  flex: 1; min-width: 0; height: 44px; padding: 0 14px; box-sizing: border-box;
+  border: 1px solid var(--border); border-radius: var(--radius-btn); background: var(--surface);
+  color: var(--ink); font-family: var(--font-body); font-size: 15px; font-weight: 700;
+}
+.rooms-name:focus { outline: 2px solid var(--purple-500); outline-offset: 0; border-color: transparent; }
 
 .rooms-note {
   margin: 0;
-  padding: 10px 12px;
+  padding: 10px 14px;
   border-radius: var(--radius-btn);
   background: var(--green-50);
   color: var(--ink-2);
   font-size: 14px;
   line-height: 1.45;
 }
-
-/* the "+" whose room kind is being picked */
-.rooms-cell-add.picking { border-style: solid; border-color: var(--purple-500); background: var(--purple-100); }
 
 /* "What kind of room?": the kinds on offer after a "+" */
 .rooms-kinds { display: flex; flex-direction: column; gap: 10px; padding: 12px; border-radius: 14px; background: var(--purple-50); }
@@ -743,101 +767,136 @@ button:disabled {
 .rooms-kind-swatch.tone-sky { background: #B5E6EC; }
 .rooms-kinds-note { margin: 0; font-size: 13px; color: var(--ink-2); }
 
-/* ── Background music ─────────────────────────────────────────────────── */
-.rooms-music,
-.rooms-material {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  padding-top: 12px;
-  border-top: 1px solid var(--border);
-}
+/* ── Style / Music / Tour tabs ────────────────────────────────────────── */
+.rooms-section { display: flex; flex-direction: column; gap: 10px; }
+.rooms-section-head { display: flex; align-items: center; gap: 8px; color: var(--purple-500); }
+.rooms-section-head h3 { margin: 0; font-family: var(--font-body); font-size: 16px; font-weight: 800; color: var(--ink); }
 
-.rooms-music-head,
-.rooms-material-head {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  color: var(--purple-500);
-}
-
-.rooms-music-head h3,
-.rooms-material-head h3 {
-  margin: 0;
-  font-family: var(--font-body);
-  font-size: 15px;
-  font-weight: 800;
-  color: var(--ink);
-}
-
-.rooms-music .rooms-sub {
-  margin-top: -4px;
-}
-
-.rooms-choice {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-}
-
-.rooms-choice-label {
-  flex: 0 0 74px;
-  font-size: 13px;
-  font-weight: 800;
-  color: var(--ink-2);
-}
-
-.rooms-choice-options {
-  display: flex;
-  flex: 1;
-  gap: 6px;
-}
-
+.rooms-choice { display: flex; align-items: center; gap: 10px; }
+.rooms-choice-label { flex: 0 0 74px; font-size: 14px; font-weight: 800; color: var(--ink-2); }
+.rooms-choice-options { display: flex; flex: 1; gap: 6px; }
 .rooms-choice-option {
-  flex: 1;
-  min-height: 40px;
-  padding: 0 8px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-btn);
-  background: var(--surface);
-  color: var(--ink-2);
-  font-family: var(--font-body);
-  font-size: 14px;
-  font-weight: 800;
-  cursor: pointer;
+  flex: 1; min-height: 40px; padding: 0 8px;
+  border: 1px solid var(--border); border-radius: var(--radius-btn); background: var(--surface);
+  color: var(--ink-2); font-family: var(--font-body); font-size: 14px; font-weight: 800; cursor: pointer;
 }
+.rooms-choice-on { border-color: var(--purple-500); background: var(--purple-500); color: var(--surface); }
 
-.rooms-choice-on {
-  border-color: var(--purple-500);
-  background: var(--purple-500);
-  color: var(--surface);
+/* Style: a swatch button per wall / floor look */
+.rooms-style-row { display: flex; align-items: center; gap: 10px; }
+.rooms-style-options { display: grid; flex: 1; grid-template-columns: repeat(4, 1fr); gap: 8px; }
+.rooms-style {
+  display: flex; flex-direction: column; align-items: center; gap: 4px;
+  padding: 8px 4px 6px; border: 1px solid var(--border); border-radius: var(--radius-btn); background: var(--surface);
+  color: var(--ink-2); font-family: var(--font-body); font-size: 13px; font-weight: 700; cursor: pointer;
 }
+.rooms-style:hover { border-color: var(--purple-300); }
+.rooms-style.is-on { border: 2px solid var(--purple-500); padding: 7px 3px 5px; background: var(--purple-50); color: var(--ink); }
+.rooms-swatch { width: 26px; height: 26px; border: 1px solid rgba(31, 27, 58, 0.15); border-radius: 6px; box-sizing: border-box; }
+.rooms-swatch-lilac { background: repeating-linear-gradient(90deg, #d9cff5 0 4px, #ece6fb 4px 8px); }
+.rooms-swatch-stone { background: linear-gradient(#a9a196 0 0) 0 50% / 100% 1px no-repeat, linear-gradient(90deg, transparent 49%, #a9a196 49% 53%, transparent 53%), #e4ded3; }
+.rooms-swatch-wood { background: repeating-linear-gradient(90deg, #e9c48f 0 5px, #d7ab73 5px 6px); }
+.rooms-swatch-mint { background: radial-gradient(#9fd6ba 1.5px, transparent 1.6px) 0 0 / 7px 7px, #d8f1e5; }
+.rooms-swatch-grass { background: radial-gradient(#6cb34f 1.5px, transparent 1.6px) 0 0 / 7px 7px, #b9e09a; }
+.rooms-swatch-tiles { background: linear-gradient(#b8c4d4 1px, transparent 1px) 0 0 / 12px 12px, linear-gradient(90deg, #b8c4d4 1px, transparent 1px) 0 0 / 12px 12px, #eef2f7; }
+.rooms-swatch-planks { background: repeating-linear-gradient(0deg, #e2b884 0 7px, #c99a60 7px 8px); }
+.rooms-swatch-sand { background: radial-gradient(#d9b56a 1.2px, transparent 1.3px) 0 0 / 6px 6px, #f6e2ae; }
+
+/* on/off switch (Music: same music everywhere; Tour: a stop on or off) */
+.rooms-switch-row {
+  display: flex; align-items: center; justify-content: space-between; gap: 12px;
+  padding: 10px 14px; border-radius: var(--radius-btn); background: var(--bg-app);
+  font-size: 15px; font-weight: 700; color: var(--ink);
+}
+.rooms-switch {
+  position: relative; flex-shrink: 0; width: 44px; height: 26px; padding: 0;
+  border: 0; border-radius: 999px; background: #aaa5bd; cursor: pointer; transition: background 0.15s;
+}
+.rooms-switch span {
+  position: absolute; top: 3px; left: 3px; width: 20px; height: 20px;
+  border-radius: 50%; background: var(--surface); box-shadow: 0 1px 2px rgba(0, 0, 0, 0.2); transition: transform 0.15s;
+}
+.rooms-switch.is-on { background: var(--green-500); }
+.rooms-switch.is-on span { transform: translateX(18px); }
+
+/* Music: mood filter, tracks, volume */
+.rooms-moods { display: flex; flex-wrap: wrap; gap: 6px; }
+.rooms-mood {
+  padding: 6px 12px; border: 1px solid var(--border); border-radius: 999px; background: var(--surface);
+  color: var(--ink-2); font-family: var(--font-body); font-size: 14px; font-weight: 700; cursor: pointer;
+}
+.rooms-mood:hover { border-color: var(--purple-300); }
+.rooms-mood.is-on { border-color: var(--purple-500); background: var(--purple-500); color: var(--surface); }
+.rooms-tracks { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; max-height: 236px; overflow-y: auto; }
+.rooms-track {
+  display: flex; align-items: center; gap: 10px; padding: 8px 10px; text-align: left;
+  border: 1px solid var(--border); border-radius: var(--radius-btn); background: var(--surface);
+  font-family: var(--font-body); cursor: pointer;
+}
+.rooms-track:hover { border-color: var(--purple-300); }
+.rooms-track.is-on { border: 2px solid var(--purple-500); padding: 7px 9px; background: var(--purple-100); }
+.rooms-track strong { display: block; font-size: 14px; color: var(--ink); }
+.rooms-track small { font-size: 12px; color: var(--text-muted); }
+.rooms-track-dot {
+  display: grid; place-items: center; flex-shrink: 0; width: 30px; height: 30px;
+  border-radius: 50%; background: var(--purple-500); color: var(--surface);
+}
+.rooms-track-dot.is-silent { background: #d9d2f3; }
+.rooms-foot { margin: 0; font-size: 13px; color: var(--text-muted); }
+
+/* Tour: the room's stops, in order */
+.rooms-stops { display: flex; flex-direction: column; gap: 8px; margin: 0; padding: 0; list-style: none; max-height: 320px; overflow-y: auto; }
+.rooms-stop {
+  display: flex; align-items: center; gap: 8px; padding: 10px 12px;
+  border: 1px solid var(--border); border-radius: var(--radius-btn); background: var(--surface);
+}
+.rooms-stop.is-off { border-style: dashed; background: var(--purple-50); }
+.rooms-stop-number {
+  display: grid; place-items: center; flex-shrink: 0; width: 26px; height: 26px;
+  border-radius: 50%; background: #2f6fd6; color: var(--surface); font-size: 13px; font-weight: 800;
+}
+.rooms-stop.is-off .rooms-stop-number { background: var(--bg-app); color: var(--text-muted); }
+.rooms-stop-text { flex: 1; min-width: 0; }
+.rooms-stop-text strong { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 15px; color: var(--ink); }
+.rooms-stop-text small { font-size: 13px; color: var(--text-muted); }
+.rooms-stop.is-off .rooms-stop-text strong { color: var(--text-muted); }
+.rooms-stop-move {
+  display: grid; place-items: center; flex-shrink: 0; width: 32px; height: 32px; padding: 0;
+  border: 1px solid var(--border); border-radius: 8px; background: var(--surface); color: var(--ink-2); cursor: pointer;
+}
+.rooms-stop-move:hover:not(:disabled) { border-color: var(--purple-300); background: var(--purple-50); }
+.rooms-stop-move:disabled { border-color: transparent; background: transparent; color: var(--purple-300); cursor: default; }
 
 .rooms-home:focus-visible,
 .rooms-trigger:focus-visible,
 .rooms-close:focus-visible,
 .rooms-cell:focus-visible,
-.rooms-choice-option:focus-visible {
+.rooms-choice-option:focus-visible,
+.rooms-tab:focus-visible,
+.rooms-side:focus-visible,
+.rooms-make-lobby:focus-visible,
+.rooms-remove:focus-visible,
+.rooms-style:focus-visible,
+.rooms-switch:focus-visible,
+.rooms-mood:focus-visible,
+.rooms-track:focus-visible,
+.rooms-stop-move:focus-visible {
   outline: 2px solid var(--purple-500);
   outline-offset: 2px;
 }
 
-/* "Delete Room 2 · ..." under the grid, then its "Delete?" check (Delete / Keep) */
+/* Remove room's "Remove?" check (Remove / Keep) */
 .rooms-delete { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; font-size: 13px; }
 .rooms-delete.confirm { padding: 10px 12px; border-radius: 10px; background: #fdecec; }
 .rooms-delete.confirm span { flex: 1 1 auto; font-weight: 700; }
-.rooms-delete-ask,
 .rooms-delete-yes,
 .rooms-delete-no {
   display: inline-flex; align-items: center; gap: 4px;
   padding: 6px 10px; border-radius: var(--radius-btn); border: 1px solid transparent;
   font: inherit; font-weight: 700; cursor: pointer;
 }
-.rooms-delete-ask { background: transparent; color: #b42318; }
-.rooms-delete-ask:hover { background: #fdecec; }
 .rooms-delete-yes { background: #b42318; color: #fff; }
 .rooms-delete-no { background: #fff; border-color: var(--border); color: var(--ink); }
-.rooms-delete-ask:focus-visible,
 .rooms-delete-yes:focus-visible,
 .rooms-delete-no:focus-visible { outline: 2px solid var(--purple-500); outline-offset: 2px; }
 /*styles for the popup concerning the room*/
@@ -1176,6 +1235,11 @@ button:disabled {
 .tree-item.selected .tree-chevron { color: var(--White); }
 /* a thing picked with Shift-click or its tick box, besides the selected one */
 .tree-item.picked { background: var(--purple-100); color: var(--ink); }
+.tree-fold { flex: 0 0 auto; display: grid; place-items: center; width: 18px; height: 18px; border: 0; padding: 0; border-radius: 4px; background: transparent; color: inherit; cursor: pointer; } /* a zone's fold arrow */
+.tree-fold:hover { background: var(--amber-50); }
+.tree-count { padding: 0 6px; border: 1px solid var(--amber-200); border-radius: 999px; background: var(--amber-50); color: var(--amber-900); font-size: 10px; font-weight: 800; } /* how many things a zone holds */
+.tree-item.in-zone { border-left: 2px solid var(--amber-200); border-radius: 0 var(--radius) var(--radius) 0; } /* a thing listed under its zone */
+.tree-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } /* long names end in … instead of wrapping */
 .tree-pick { flex: 0 0 auto; width: 14px; height: 14px; margin: 0 2px; accent-color: var(--accent); cursor: pointer; }
 /* "2 picked" on the Things in this room button */
 .things-picked-count { margin-left: 6px; color: var(--purple-600); font-style: normal; font-weight: 800; }
@@ -1679,7 +1743,7 @@ button:disabled {
 }
 /* Bottom-left box: "Things in this room" (button, then its tree) over the room picker. The
    tree scrolls when the room is full so it never runs off the top of the stage. */
-.float-group.things-in-room { flex-direction: column; align-items: stretch; width: 240px; }
+.float-group.things-in-room { flex-direction: column; align-items: stretch; width: 280px; }
 .things-in-room .things-toggle { justify-content: space-between; }
 .things-in-room .tree-list { overflow-y: auto; max-height: min(320px, 40vh); }
 .floating-controls.bottom-left {
@@ -2463,15 +2527,140 @@ button:disabled {
 /* Info card (mode 'card'): a softer, rounder panel with its media under the title.
    Long text scrolls inside .text-panel-body, so the title and media stay in view. */
 .text-panel.text-card {
-  width: min(480px, 100%);
-  border-radius: var(--radius);
+  width: min(400px, 100%);
+  border-color: transparent;
+  border-radius: var(--radius-popup);
+  box-shadow: 0 12px 36px rgba(31, 27, 58, 0.22);
+}
+.text-panel.text-card:focus {
+  outline: none;
 }
 .text-card .text-panel-header {
+  align-items: center;
+  padding: 20px 20px 14px;
   border-bottom: none;
 }
 .text-card .text-panel-header h2 {
-  font-size: 18px;
+  min-width: 0;
+  font-family: var(--font-heading);
+  font-size: 24px;
+  font-weight: 600;
+  line-height: 1.15;
+  color: var(--ink);
+  overflow-wrap: anywhere;
 }
+.text-card .text-panel-close {
+  width: 44px;
+  height: 44px;
+  border-radius: var(--radius-btn-lg);
+  background: var(--bg-app);
+  color: var(--ink);
+  cursor: pointer;
+}
+.text-card .media-view {
+  margin: 0 20px;
+}
+.text-card .media-view-image,
+.text-card .media-view-video,
+.text-card .media-view-embed,
+.text-card .media-view-loading,
+.text-card .media-view-fallback {
+  border-radius: var(--radius-box);
+}
+.text-card .media-view-image {
+  background: #FDE8D2;
+}
+.text-card .text-panel-body {
+  padding: 14px 20px 20px;
+  font-size: 16px;
+  font-weight: 600;
+  line-height: 1.5;
+  color: var(--ink-2);
+}
+.text-card .text-panel-body:empty {
+  padding: 0 0 6px;
+}
+.text-card-closer {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  height: 48px;
+  margin: 0 20px 20px;
+  border: 1px solid #B9D3F2;
+  border-radius: var(--radius-btn-lg);
+  background: #EAF3FE;
+  color: #1B4A91;
+  font-family: var(--font-body);
+  font-size: 16px;
+  font-weight: 800;
+  cursor: pointer;
+}
+.text-card-closer:hover {
+  background: #DCEBFC;
+}
+/* beside its thing, with a pointer toward it; useBesideThing sets the place */
+.text-panel.text-card[data-side] {
+  position: fixed;
+  top: 0;
+  left: 0;
+  margin: 0;
+}
+.text-card[data-side]::before {
+  content: '';
+  position: absolute;
+  top: var(--pointer-y, 50%);
+  width: 18px;
+  height: 18px;
+  background: var(--White);
+  transform: translateY(-50%) rotate(45deg);
+}
+.text-card[data-side='right']::before { left: -9px; }
+.text-card[data-side='left']::before { right: -9px; }
+/* its thing is out of sight: the card waits at the screen edge with nothing to point at */
+.text-card[data-side][data-away]::before { display: none; }
+/* phones: a sheet at the bottom, so the thing stays in view above it */
+@media (max-width: 719px) {
+  .text-panel.text-card {
+    align-self: end;
+    max-height: 52vh;
+  }
+}
+/* Hotspots: the dots are drawn in the 3D room (viewport/playHotspots.ts). The keyboard buttons
+   these styles were for are switched off in RuntimeView.tsx; kept here to bring back with them.
+.play-hotspot-keys {
+  position: absolute;
+  left: 50%;
+  bottom: 96px;
+  z-index: 3;
+  transform: translateX(-50%);
+}
+.play-hotspot-key:not(:focus) {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+.play-hotspot-key:focus {
+  padding: 10px 18px;
+  border: 3px solid var(--White);
+  border-radius: 999px;
+  background: #E0436B;
+  color: var(--White);
+  font: inherit;
+  font-weight: 700;
+  white-space: nowrap;
+  box-shadow: 0 2px 8px rgba(31, 27, 58, 0.25);
+  cursor: pointer;
+}
+.play-hotspot-key:focus-visible {
+  outline: 3px solid var(--accent);
+  outline-offset: 3px;
+}
+*/
 /* MediaView: the media slot and its caption (placeholder box until the media track lands) */
 .media-view {
   flex: none;
@@ -2897,6 +3086,29 @@ button:disabled {
   pointer-events: auto;
   cursor: pointer;
 }
+/* Tour spots: the label of a door out of view, pinned to the screen's edge on its side */
+.play-door-chip {
+  position: absolute;
+  left: 0;
+  top: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 16px;
+  border: 2.5px solid #2e8b57; /* the 3D door labels' green (roomDoors.ts) */
+  border-radius: 999px;
+  background: var(--White);
+  color: var(--ink);
+  font-family: var(--font-body);
+  font-size: 16px;
+  font-weight: 700;
+  white-space: nowrap;
+  box-shadow: 0 2px 8px rgba(28, 26, 58, 0.2);
+  pointer-events: auto;
+  cursor: pointer;
+}
+.play-door-chip:hover { background: #eaf7ef; }
+.play-door-chip:focus-visible { outline: 3px solid var(--purple-500); outline-offset: 2px; }
 .play-spot-marker.active { width: 54px; height: 54px; font-size: 22px; background: #2f5fd0; }
 .play-tour-nav {
   bottom: 16px;
@@ -3039,27 +3251,6 @@ button:disabled {
   .save-toast { animation: none; }
 }
 
-/* step 2, per thing: a green tick once it has a fact card, an open amber ring until then */
-.info-status {
-  flex: 0 0 auto;
-  display: inline-grid;
-  place-items: center;
-  width: 16px;
-  height: 16px;
-  margin-left: 6px;
-  border-radius: 50%;
-  box-sizing: border-box;
-}
-
-.info-status.done {
-  background: #2E9E6A;
-  color: #FFFFFF;
-}
-
-.info-status.todo {
-  border: 2px solid #E3A93B;
-}
-
 .things-info-count {
   margin-left: 6px;
   color: #165E3D;
@@ -3092,15 +3283,46 @@ button:disabled {
   min-width: 0;
 }
 
-.sent-back-banner strong {
-  font-size: 14px;
+.sent-back-icon {
+  display: grid;
+  place-items: center;
+  flex: 0 0 auto;
+  width: 40px;
+  height: 40px;
+  border-radius: var(--radius-btn);
+  background: var(--amber-500);
+  color: var(--surface);
 }
 
+.sent-back-banner strong {
+  font-family: var(--font-heading);
+  font-size: 17px;
+  font-weight: 600;
+}
+
+.sent-back-grade {
+  display: inline-block;
+  margin-left: 8px;
+  padding: 2px 10px;
+  border-radius: var(--radius-pill);
+  background: var(--surface);
+  font-size: 12px;
+  font-weight: 800;
+}
+
+/* the teacher's own words: white box, long comments scroll */
 .sent-back-banner p {
-  margin: 4px 0 0;
-  font-size: 14px;
-  line-height: 1.4;
+  max-height: 30vh;
+  margin: 8px 0 0;
+  padding: 10px 12px;
+  overflow-y: auto;
+  border-radius: var(--radius-btn);
+  background: var(--surface);
+  color: var(--ink);
+  font-size: 15px;
+  line-height: 1.5;
   white-space: pre-wrap;
+  overflow-wrap: anywhere;
 }
 
 .sent-back-banner button {

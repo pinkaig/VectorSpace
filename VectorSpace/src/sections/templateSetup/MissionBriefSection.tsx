@@ -42,7 +42,7 @@ const MAX_TEXT = 200;
 type MissionBriefSectionProps = {
   brief: MissionBrief;
   onChange: (next: MissionBrief) => void;
-  // the template's things, so an info card task can be suggested for one
+  // the template's things, so a limit they already break is pointed out
   things?: { id: string; name: string; room: string }[];
 };
 
@@ -55,7 +55,7 @@ type Tab = "brief" | "cards";
 export function MissionBriefSection({ brief, onChange, things = [] }: MissionBriefSectionProps) {
   // the row just added, so its text box can take the cursor straight away
   const [focusId, setFocusId] = useState<string | null>(null);
-  // which tab of the panel shows: the brief itself, or the info cards students complete
+  // which tab of the panel shows: the brief itself, or the fact card tasks
   const [tab, setTab] = useState<Tab>("brief");
   const taskCount = brief.cardTasks?.length ?? 0;
 
@@ -94,18 +94,21 @@ export function MissionBriefSection({ brief, onChange, things = [] }: MissionBri
     }
   };
 
-  const tabs: { id: Tab; label: string }[] = [
+  const tabs: { id: Tab; label: string; count?: number }[] = [
     { id: "brief", label: "Brief" },
-    { id: "cards", label: `Info card tasks${taskCount > 0 ? ` · ${taskCount}` : ""}` },
+    { id: "cards", label: "Fact card tasks", count: taskCount },
   ];
 
   return (
     <section className="ui-panel setup-panel">
       <h2 className="setup-panel-title">Mission brief</h2>
+      <p className="setup-panel-note">
+        {tab === "cards" ? "Optional questions students answer on each fact card." : "Students see this after the tutorial. It folds up while they work."}
+      </p>
 
-      {/* TABS: the brief, or the info cards students complete */}
+      {/* TABS: the brief, or the questions on every fact card */}
       <div className="brief-tabs" role="tablist">
-        {tabs.map(({ id, label }) => (
+        {tabs.map(({ id, label, count }) => (
           <button
             key={id}
             type="button"
@@ -115,11 +118,11 @@ export function MissionBriefSection({ brief, onChange, things = [] }: MissionBri
             onClick={() => setTab(id)}
           >
             {label}
+            {count ? <span className="brief-tab-count">{count}</span> : null}
           </button>
         ))}
       </div>
-      {tab === "cards" ? <CardTasksSection brief={brief} onChange={onChange} things={things} /> : <>
-      <p className="setup-panel-note">Students see this after the tutorial. It folds up while they work.</p>
+      {tab === "cards" ? <CardTasksSection brief={brief} onChange={onChange} /> : <>
       <label className="brief-due">{/*DUE DATE: a plain text box*/}
         <span className="brief-due-label">Due</span>
         <input className="ui-input brief-due-input" maxLength={MAX_TEXT} value={brief.due} onChange={(event) => onChange({ ...brief, due: event.target.value })} />

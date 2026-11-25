@@ -13,7 +13,7 @@
 import { describe, expect, it } from 'vitest'
 import { InteractionRule, ProjectData, WrapFootprint, defaultProject, makeObject } from '@vectorspace/project'
 import { removeObject } from './index'
-import { findZoneWrapping, followWrappedObjects, removeZone, renameZone, resizeZone, wrapZone } from './zoneOperations'
+import { dropStrays, findZoneWrapping, followWrappedObjects, removeZone, renameZone, resizeZone, wrapZone } from './zoneOperations'
 
 const SCENE = 'scene-gallery' // defaultProject's only room
 
@@ -53,6 +53,29 @@ describe('wrapZone', () => {
   it('uses Extra big when nothing fits', () => {
     const { zone } = wrapZone(projectWith('a'), { sceneId: SCENE, zoneId: 'z1', objectIds: ['a'], footprint: footprint(7) })
     expect(zone.size).toBe('extraBig')
+  })
+
+  it('wraps zones inside a new zone, which takes their place in any zone around them', () => {
+    let project = wrap(projectWith('a', 'b', 'c'), 'z1', ['a'])
+    project = wrap(project, 'z2', ['b'])
+    project = wrapZone(project, { sceneId: SCENE, zoneId: 'big', objectIds: ['a', 'b'], zoneIds: ['z1', 'z2'], footprint: footprint(3) }).project
+    expect(zonesOf(project).find((zone) => zone.id === 'big')).toMatchObject({ objectIds: ['a', 'b'], zoneIds: ['z1', 'z2'] })
+    project = wrapZone(project, { sceneId: SCENE, zoneId: 'mid', objectIds: ['a', 'c'], zoneIds: ['z1'], footprint: footprint(3) }).project
+    expect(zonesOf(project).find((zone) => zone.id === 'big')).toMatchObject({ zoneIds: ['z2', 'mid'], objectIds: ['a', 'b', 'c'] })
+  })
+
+  it('deleting a zone inside another hands its zones to the one around it', () => {
+    let project = wrap(projectWith('a', 'b', 'c'), 'z1', ['a'])
+    project = wrapZone(project, { sceneId: SCENE, zoneId: 'mid', objectIds: ['a', 'b'], zoneIds: ['z1'], footprint: footprint(2) }).project
+    project = wrapZone(project, { sceneId: SCENE, zoneId: 'big', objectIds: ['a', 'b', 'c'], zoneIds: ['mid'], footprint: footprint(3) }).project
+    project = removeZone(project, SCENE, 'mid')
+    expect(zonesOf(project).find((zone) => zone.id === 'big')?.zoneIds).toEqual(['z1'])
+    project = removeZone(project, SCENE, 'z1')
+    expect(zonesOf(project).find((zone) => zone.id === 'big')?.zoneIds).toBeUndefined()
+  })
+
+  it('refuses a zone that is not in the room', () => {
+    expect(() => wrapZone(projectWith('a'), { sceneId: SCENE, zoneId: 'z1', objectIds: ['a'], zoneIds: ['ghost'], footprint: footprint(1) })).toThrow(/not found/)
   })
 
   it('refuses the same set of things in a different order', () => {
@@ -128,6 +151,14 @@ describe('followWrappedObjects', () => {
     expect(zonesOf(next)[0].position).toEqual([2, 0, 3])
     expect(zonesOf(project)[0].position).toEqual([0, 0, 0]) // old project unchanged
   })
+
+
+  it('grows a zone when its things spread out, but never shrinks it', () => {
+    const project = wrap(projectWith('a'), 'z1', ['a'], 1) // small
+    const grown = followWrappedObjects(project, SCENE, () => footprint(3)) // its things now need Big
+    expect(zonesOf(grown)[0]).toMatchObject({ size: 'big', shape: { kind: 'sphere', radius: 2 } })
+    expect(followWrappedObjects(grown, SCENE, () => footprint(1))).toBe(grown) // back together: stays Big
+  })
 })
 
 describe('removeObject with zones', () => {
@@ -150,5 +181,42 @@ describe('removeObject with zones', () => {
     zonesOf(project)[0].locked = true
     const next = removeObject(project, { sceneId: SCENE, objectId: 'a' }).project
     expect(zonesOf(next)[0].objectIds).toEqual([])
+  })
+})
+
+describe('dropStrays', () => {
+  // things stand along a line at these x positions; a footprint is just how far apart they are
+  const along = (xs: Record<string, number>) => (ids: readonly string[]): WrapFootprint => {
+    const values = ids.map((id) => xs[id])
+    return footprint(Math.max(...values) - Math.min(...values) + 1)
+  }
+
+  it('leaves the zone alone while Extra big still fits', () => {
+    const project = wrap(projectWith('a', 'b'), 'z1', ['a', 'b'])
+    expect(dropStrays(project, SCENE, along({ a: 0, b: 4 }))).toBe(project)
+  })
+
+  it('takes out the thing dragged too far', () => {
+    const project = wrap(projectWith('a', 'b', 'c'), 'z1', ['a', 'b', 'c'])
+    const next = dropStrays(project, SCENE, along({ a: 0, b: 1, c: 20 }))
+    expect(zonesOf(next)[0].objectIds).toEqual(['a', 'b'])
+  })
+
+  it('with two things, the one dragged away from the zone is the one that leaves', () => {
+    const project = wrap(projectWith('a', 'b'), 'z1', ['a', 'b']) // the zone sits at x = 0
+    const xs: Record<string, number> = { a: 0, b: 20 } // b was dragged far
+    const next = dropStrays(project, SCENE, (ids) => ({ ...along(xs)(ids), centre: [ids.reduce((sum, id) => sum + xs[id], 0) / ids.length, 0, 0] }))
+    expect(zonesOf(next)[0].objectIds).toEqual(['a'])
+  })
+
+  it('moves an inner zone dragged too far up into the zone around', () => {
+    let project = wrap(projectWith('a', 'b', 'c'), 'z1', ['a'])
+    project = wrapZone(project, { sceneId: SCENE, zoneId: 'mid', objectIds: ['a', 'b'], zoneIds: ['z1'], footprint: footprint(2) }).project
+    project = wrapZone(project, { sceneId: SCENE, zoneId: 'big', objectIds: ['a', 'b', 'c'], zoneIds: ['mid'], footprint: footprint(3) }).project
+    const next = dropStrays(project, SCENE, along({ a: 20, b: 0, c: 1 })) // z1's thing dragged far: mid can't hold it, big can't either
+    const zone = (id: string) => zonesOf(next).find((item) => item.id === id)
+    expect(zone('mid')).toMatchObject({ objectIds: ['b'] })
+    expect(zone('mid')?.zoneIds).toBeUndefined()
+    expect(zone('big')?.objectIds).toEqual(['b', 'c'])
   })
 })

@@ -14,26 +14,27 @@
  */
 /****************************************************************************************************/
 
-import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type DragEvent as ReactDragEvent } from 'react'
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type DragEvent as ReactDragEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react'
 import { Link } from 'react-router'
-import { AlertTriangle, Box, Check, ChevronDown, ChevronLeft, ChevronRight, Circle, Clock, Cylinder, Lock, MoreHorizontal, Pencil, Music, Palette, Plus, Play, Redo2, Search, Settings, Undo2, X, type LucideIcon } from 'lucide-react'
-import { ProjectData, SceneObject, environmentLibrary, type AssetKind, type CameraPose, type EnvironmentDefinition, type RoomCell , type RoomSurfaces, zoneSizeInfo, zoneSizeSteps, type ZoneDefinition, type ZoneSize } from '../project/model'
+import { AlertTriangle, Box, Check, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, DoorOpen, House, User, Circle, Clock, Cylinder, Lock, MoreHorizontal, Pencil, Music, Palette, Plus, Play, Redo2, Search, Settings, Undo2, X, type LucideIcon } from 'lucide-react'
+import { ProjectData, SceneObject, environmentLibrary, type AssetKind, type CameraPose, type EnvironmentDefinition, type RoomCell, type RoomSurfaces, type TourStopSetting, zoneSizeInfo, zoneSizeSteps, type ZoneDefinition, type ZoneSize } from '../project/model'
 import { downloadProject, loadProjectWithSource, type ProjectLoadResult, type ProjectSharing } from '../project/serializer'
 import { isTypingTarget } from '../viewport/viewportTypes' // Esc in a text box should not drop the selection
 import { findZoneWrapping, removeZone, renameZone, resizeZone, wrapZone } from '@vectorspace/authoring-engine' // zones: wrap, rename, resize, delete
 import { footprintOf, keepZonesOverThings } from '../editor/zoneFootprint' // where a zone goes, and keeping it there
 import { nextStepThing } from '../editor/stepTargets'
 import { assetCatalog, assetsInCategory, catalogueCategories, countAssetUses, filterAssets, type CatalogueCategoryId } from '../content/assets'
-import { DEFAULT_ROOM_SURFACES, ROOM_STYLE_OPTIONS, type RoomStyle } from '../content/roomSurfaces'
+import { DEFAULT_ROOM_SURFACES, ROOM_STYLE_CHOICES, ROOM_STYLE_OPTIONS, type RoomStyle } from '../content/roomSurfaces'
 import { isUserAsset } from '../content/userAssets'
 import { audioAssetCatalog, countAudioAssetUses, filterAudioAssets } from '../content/audioAssets'
 import { isUserAudioAsset } from '../content/userAudio'
 import { selectEditorScene } from '../editor/editorOperations'
 import { ObjectPanel, type Vec3 } from '../sections/objectPanel/objectPanel'
-import { findCard, findVideo, saveObjectCard, removeObjectCard, saveObjectVideo, removeObjectVideo, type CardInput } from '../editor/cardEditorOperations'
+import { findCard, findVideo, saveObjectInfoCard, removeObjectCard, saveObjectVideo, removeObjectVideo, type CardInput } from '../editor/cardEditorOperations'
 import { addLocalMediaFile, addLocalMediaLink, useLocalMediaLibrary, type LocalMediaEntry } from '../content/localMediaLibrary'
-import { buildSceneTree, previousSibling } from '../editor/sceneTree'
-import { cellBeside, doorsFor, roomAt, ROOM_SIDES, studentRoomEnv } from '../editor/roomLayout'
+import { buildSceneTree, previousSibling, type SceneTreeRow } from '../editor/sceneTree'
+import { cellBeside, doorsFor, roomAt, roomCell, ROOM_SIDES, studentRoomEnv, type RoomSide } from '../editor/roomLayout'
+import { tourSettings, tourStopsFor } from '../editor/tourStops'
 import RuntimeView from '../../apps/runtime/src/RuntimeApplication'
 import Viewport, { ViewportHandle, viewportHintText, type ViewportPick, type ViewPreset, type WallCut } from '../viewport/Viewport'
 import ReferenceViewport from '../viewport/ReferenceViewport'
@@ -94,7 +95,7 @@ export const tutorialSteps: {step: TutorialStep; label:string}[] =[
  *   3 Make it react = the Reactions tab
  *   4 Play and share = Play (the step strip shows 4 while playing)
  * Every step can be opened at any time; a step turns green once it is done
- * (something placed, every thing has a fact card, at least one reaction).
+ * (something placed, every exhibit has a fact card, at least one reaction).
  */
 type EditStep = 1 | 2 | 3
 /**End of Tutorial assisting code for the UI */
@@ -148,6 +149,8 @@ export default function EditorPage({ start, preview = false }: { start?: Project
   const [selectedId, setSelectedId] = useState<string | null>(null)
   // every thing picked for wrapping in a zone (Shift-click or tick boxes); selectedId is the one the panel shows
   const [pickedIds, setPickedIds] = useState<string[]>([])
+  const [foldedZoneIds, setFoldedZoneIds] = useState<string[]>([]) // zones folded shut in Things in this room
+  const [pickedZoneIds, setPickedZoneIds] = useState<string[]>([]) // zones ticked in Things in this room, to wrap in a bigger zone
   // the zone picked in Things in this room; never at the same time as a thing
   const [selectedZoneId, setSelectedZoneId] = useState<string | null>(null)
   // the step being worked on, shared by the top bar and the object panel's tabs (see EditStep)
@@ -159,6 +162,7 @@ export default function EditorPage({ start, preview = false }: { start?: Project
 
   // a plain click: just this thing, or nothing
   const selectOnly = (id: string | null) => {
+    setPickedZoneIds([]) // a plain click starts a fresh pick
     setPickedIds(id ? [id] : [])
     setSelectedZoneId(null)
     setSelectedId(id)
@@ -175,6 +179,8 @@ export default function EditorPage({ start, preview = false }: { start?: Project
     setSelectedZoneId(null)
     setSelectedId(id)
   }
+  // a zone's tick box: add it to the picks, or take it out again, to wrap it in a bigger zone
+  const togglePickZone = (id: string) => setPickedZoneIds((ids) => ids.includes(id) ? ids.filter((item) => item !== id) : [...ids, id])
   // a zone row: the zone is selected instead of any things
   const selectZone = (id: string) => {
     selectOnly(null)
@@ -349,7 +355,7 @@ export default function EditorPage({ start, preview = false }: { start?: Project
     addObject, updateSelected, moveObject, scaleObject, rotateObject,
     renameSelected, setSelectedAssetId, deleteSelected, duplicateSelected, reparentObjectTo,
     indentObject, outdentObject, setSelectedVisible, setSelectedEnabled,
-    addRule, updateRuleById, removeRuleById, addScene, removeScene, moveSceneInOrder, renameScene, setSceneSurfaces,
+    addRule, updateRuleById, removeRuleById, addScene, removeScene, renameScene, setSceneSurfaces, moveRoomTo, setSceneTour,
   } = useSceneEditing({
     project, scene, selected, setSelectedId, commit, runCommand, viewportRef,
     // a student (or a teacher previewing as one) can't change what the teacher locked
@@ -551,29 +557,29 @@ export default function EditorPage({ start, preview = false }: { start?: Project
 
   // what each step still needs, for its green tick and for where a step click goes
   const roomRules = (project.rules ?? []).filter((rule) => scene.objects.some((object) => object.id === rule.objectId))
-  const needInfo = scene.objects.filter((object) => !findCard(project, object))
-  const withInfo = scene.objects.length - needInfo.length
   const hasInfo = (object: SceneObject) => !!findCard(project, object)
   const hasReaction = (object: SceneObject) => roomRules.some((rule) => rule.objectId === object.id)
-  // Make it react is about the exhibits; a room with none (the built-in models are tagged Misc
-  // and Signs) uses all its things, so the step still goes somewhere
+  // Add info and Make it react are about the exhibits, not the furniture; a room with none (the
+  // built-in models are tagged Misc and Signs) uses all its things, so the steps still go somewhere
   const exhibitAssetIds = new Set(assetsInCategory('exhibits', visibleAssets).map((asset) => asset.assetId))
   // the mission brief and Share popup count only these as exhibits ("Place 3 exhibits")
   const isExhibit = exhibitsFrom(exhibitAssetIds)
   const exhibits = scene.objects.filter((object) => exhibitAssetIds.has(object.assetId))
   const reactable = exhibits.length > 0 ? exhibits : scene.objects
+  const needInfo = reactable.filter((object) => !hasInfo(object))
+  const withInfo = reactable.length - needInfo.length
   const needReaction = reactable.filter((object) => !hasReaction(object))
   const withReaction = reactable.length - needReaction.length
   // with a thing selected, steps 2 and 3 show that thing's status; otherwise the whole room's
   const stepDone: Record<TutorialStep, boolean> = {
     1: scene.objects.length > 0,
-    2: selected ? hasInfo(selected) : scene.objects.length > 0 && needInfo.length === 0,
+    2: selected ? hasInfo(selected) : reactable.length > 0 && needInfo.length === 0,
     3: selected ? hasReaction(selected) : reactable.length > 0 && needReaction.length === 0,
     4: published,
   }
   // what a step's tooltip adds about its status
   const stepStatus = (n: TutorialStep) => {
-    if (n === 2 && scene.objects.length > 0) return selected ? `${selected.name} ${hasInfo(selected) ? 'has' : 'needs'} info` : `${withInfo} of ${scene.objects.length} things have info`
+    if (n === 2 && reactable.length > 0) return selected ? `${selected.name} ${hasInfo(selected) ? 'has' : 'needs'} info` : `${withInfo} of ${reactable.length} exhibits have info`
     if (n === 3 && reactable.length > 0) return selected ? `${selected.name} ${hasReaction(selected) ? 'has a reaction' : 'needs a reaction'}` : `${withReaction} of ${reactable.length} have a reaction`
     return null
   }
@@ -615,7 +621,7 @@ export default function EditorPage({ start, preview = false }: { start?: Project
       setReactionsTipOpen(true)
     }
     const next = n === 2
-      ? nextStepThing(scene.objects, hasInfo, selectedId, arriving)
+      ? nextStepThing(reactable, hasInfo, selectedId, arriving)
       : nextStepThing(reactable, hasReaction, selectedId, arriving)
     if (!next) {
       setStepNotice('Place something from the catalogue first.')
@@ -625,8 +631,8 @@ export default function EditorPage({ start, preview = false }: { start?: Project
     setFocusRequest((count) => count + 1)
     if (n === 2) {
       setStepNotice(needInfo.length > 0
-        ? `${needInfo.length} ${needInfo.length === 1 ? 'thing still needs' : 'things still need'} info. Now on ${next.name}.`
-        : `Every thing has info. Showing ${next.name}.`)
+        ? `${needInfo.length} ${needInfo.length === 1 ? 'exhibit still needs' : 'exhibits still need'} info. Now on ${next.name}.`
+        : `Every exhibit has info. Showing ${next.name}.`)
       return
     }
     setStepNotice(needReaction.length > 0
@@ -685,6 +691,72 @@ export default function EditorPage({ start, preview = false }: { start?: Project
   const triedRule = tryIt ? (project.rules ?? []).find((rule) => rule.id === tryIt.ruleId) : undefined
   const triedReaction = tryIt && triedRule ? { objectId: tryIt.objectId, rule: triedRule, shows: tryIt.shows, pose: tryIt.pose, cover: tryIt.cover } : undefined
 
+  // a thing dragged too far for its zone leaves it (dropStrays in zoneOperations.ts): say so, and how to get it back
+  const lastZonesRef = useRef(scene.zones)
+  useEffect(() => {
+    const before = lastZonesRef.current ?? []
+    lastZonesRef.current = scene.zones
+    const left = new Map<string, string[]>() // thing name → zones it left
+    for (const old of before) {
+      const now = (scene.zones ?? []).find((zone) => zone.id === old.id)
+      if (!now) continue // a deleted zone, or another room
+      for (const id of old.objectIds ?? []) {
+        const thing = scene.objects.find((object) => object.id === id)
+        if (thing && !now.objectIds?.includes(id)) left.set(thing.name, [...(left.get(thing.name) ?? []), now.name])
+      }
+    }
+    if (left.size > 0) showToast(`${[...left].map(([thing, zones]) => `${thing} left ${zones.join(' and ')}`).join(', ')} (too far away). Undo to put it back.`)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [scene.zones])
+
+  // Things in this room: a thing is listed under the smallest zone around it, and a zone under the zone around it, like folders
+  const zoneOfThing = (objectId: string) => (scene.zones ?? []).filter((zone) => zone.objectIds?.includes(objectId)).sort((a, b) => (a.objectIds?.length ?? 0) - (b.objectIds?.length ?? 0))[0]
+  const isInnerZone = (zoneId: string) => (scene.zones ?? []).some((zone) => zone.zoneIds?.includes(zoneId))
+  const toggleZoneFold = (zoneId: string) => setFoldedZoneIds((ids) => ids.includes(zoneId) ? ids.filter((id) => id !== zoneId) : [...ids, zoneId])
+  const thingRows = buildSceneTree(scene.objects)
+  // one thing's row; under a zone it gets the zone's line down its left side, as in the prototype (`zoneDepth`: how many zones it's in)
+  const thingRow = (row: SceneTreeRow, zoneDepth: number) => (
+    <div key={row.object.id} className={[row.object.id === selectedId ? 'tree-item selected' : pickedIds.includes(row.object.id) ? 'tree-item picked' : 'tree-item', zoneDepth > 0 && 'in-zone'].filter(Boolean).join(' ')} style={{ paddingLeft: row.depth * 16, ...inZoneStyle(zoneDepth) }}>
+      <div className="tree-indent-controls">
+        <button className="tree-indent-btn" title="Outdent" disabled={row.object.parentId === undefined} onClick={() => outdentObject(row.object.id)}>⇤</button>
+        <button className="tree-indent-btn" title="Indent under previous sibling" disabled={previousSibling(scene.objects, row.object.id) === null} onClick={() => indentObject(row.object.id)}>⇥</button>
+      </div>
+      {/* tick to pick more than one thing, e.g. to wrap them in one zone */}
+      <input type="checkbox" className="tree-pick" checked={pickedIds.includes(row.object.id)} onChange={() => togglePick(row.object.id)} aria-label={`Pick ${row.object.name}`} title="Pick more than one thing" />
+      <button className="tree-item-select" onClick={(event) => (event.shiftKey ? togglePick(row.object.id) : selectOnly(row.object.id))}>
+        <span className={`object-dot ${row.object.assetKind}`} /><span className="tree-name">{row.object.name}</span>
+        <span className="tree-chevron">›</span>
+      </button>
+    </div>
+  )
+
+  // each zone it's inside moves a row in a little more
+  const inZoneStyle = (zoneDepth: number): CSSProperties => (zoneDepth > 0 ? { marginLeft: zoneDepth * 10, width: `calc(100% - ${zoneDepth * 10}px)` } : {})
+  // a zone's folder row, then (unless folded) the zones inside it and its own things
+  const zoneRow = (zone: ZoneDefinition, zoneDepth: number): ReactNode => {
+    const innerZones = (scene.zones ?? []).filter((item) => zone.zoneIds?.includes(item.id))
+    const things = thingRows.filter((row) => zoneOfThing(row.object.id)?.id === zone.id)
+    const folded = foldedZoneIds.includes(zone.id)
+    const count = innerZones.length + things.length // what's directly inside, as in the prototype
+    return (
+      <Fragment key={zone.id}>
+        <div className={[zone.id === selectedZoneId ? 'tree-item selected' : 'tree-item', zoneDepth > 0 && 'in-zone'].filter(Boolean).join(' ')} style={inZoneStyle(zoneDepth)}>
+          <button className="tree-fold" onClick={() => toggleZoneFold(zone.id)} aria-expanded={!folded} aria-label={folded ? `Open ${zone.name}` : `Fold ${zone.name}`}>{folded ? <ChevronRight size={14} /> : <ChevronDown size={14} />}</button>
+          {/* tick zones (and things) then press Zone to wrap them in a bigger zone */}
+          <input type="checkbox" className="tree-pick" checked={pickedZoneIds.includes(zone.id)} onChange={() => togglePickZone(zone.id)} aria-label={`Pick ${zone.name}`} title="Pick to put inside a bigger zone" />
+          <button className="tree-item-select" onClick={() => selectZone(zone.id)}>
+            <span className="object-dot zone" /><span className="tree-name">{zone.name}</span>
+            <span className="tree-count" title={`${count} inside this zone`}>{count}</span>
+            {zone.locked && <Lock size={11} aria-label="Locked by your teacher" />}
+            <span className="tree-chevron">›</span>
+          </button>
+        </div>
+        {!folded && innerZones.map((inner) => zoneRow(inner, zoneDepth + 1))}
+        {!folded && things.map((row) => thingRow(row, zoneDepth + 1))}
+      </Fragment>
+    )
+  }
+
   // a card the teacher assigned, clicked in the mission brief: go to its thing, on Info
   const openCardTask = (objectId: string) => {
     const room = project.scenes.find((item) => item.objects.some((object) => object.id === objectId))
@@ -720,8 +792,8 @@ export default function EditorPage({ start, preview = false }: { start?: Project
     const roomFloor = viewportRef.current?.floorHeight() ?? 0
     return { ...footprint, height: footprint.centre[1] + footprint.height - roomFloor } // the dome stands on the room's floor, so a raised thing counts from there
   }
-  // wraps these things in a new zone, or selects the zone they already have, without a message; one undo step
-  const wrapThings = (ids: string[]) => {
+  // wraps these things (and these zones) in a new zone, or selects the zone they already have, without a message; one undo step
+  const wrapThings = (ids: string[], zoneIds: string[] = []) => {
     const existing = findZoneWrapping(project, scene.id, ids)
     if (existing) {
       selectZone(existing.id) // already wrapped: just show its zone, no new one
@@ -732,13 +804,15 @@ export default function EditorPage({ start, preview = false }: { start?: Project
       setStepNotice('Wait a moment for everything to finish loading, then press Zone again.')
       return
     }
-    const result = wrapZone(project, { sceneId: scene.id, zoneId: `zone-${Date.now()}`, objectIds: ids, footprint }) // ids made the same way as makeObject's
+    const result = wrapZone(project, { sceneId: scene.id, zoneId: `zone-${Date.now()}`, objectIds: ids, zoneIds, footprint }) // ids made the same way as makeObject's
     commit('Wrap in a zone', result.project)
-    selectZone(result.zone.id)
+    selectZone(result.zone.id) // also clears the picks
   }
   // the Zone button: wraps the picked things, or explains how to pick them
   const wrapInZone = (button: HTMLElement) => {
-    const ids = pickedIds.filter((id) => scene.objects.some((object) => object.id === id)) // only things still in this room
+    const zoneIds = pickedZoneIds.filter((id) => (scene.zones ?? []).some((zone) => zone.id === id)) // only zones still in this room
+    const inPickedZones = (scene.zones ?? []).filter((zone) => zoneIds.includes(zone.id)).flatMap((zone) => zone.objectIds ?? [])
+    const ids = [...new Set([...pickedIds, ...inPickedZones])].filter((id) => scene.objects.some((object) => object.id === id)) // the picked things and every thing in the picked zones, still in this room
     if (ids.length === 0 && selectedZoneId) return // a zone is already showing, so there is nothing new to wrap or explain
     if (ids.length === 0) {
       // the very first press shows the Zones tip; every press after that shows the bubble
@@ -748,7 +822,7 @@ export default function EditorPage({ start, preview = false }: { start?: Project
       return
     }
     setZoneHintAt(null)
-    wrapThings(ids)
+    wrapThings(ids, zoneIds)
   }
   // things in this room that no zone wraps yet
   const unzoned = scene.objects.filter((object) => !(scene.zones ?? []).some((zone) => zone.objectIds?.includes(object.id)))
@@ -816,9 +890,10 @@ export default function EditorPage({ start, preview = false }: { start?: Project
           onSelectScene={openRoom}
           onAddRoom={addScene}
           onDeleteRoom={removeScene}
-          onMoveRoom={moveSceneInOrder}
           onRenameRoom={renameScene}
           onSetSurfaces={setSceneSurfaces}
+          onMoveRoomTo={moveRoomTo}
+          onSetTour={setSceneTour}
         />
         <span className="topbar-divider" />
         {/* Tutorial steps: the one being viewed shows its label, the rest only their number
@@ -828,7 +903,7 @@ export default function EditorPage({ start, preview = false }: { start?: Project
           const viewing = n === (playing ? 4 : step)
           const colour = viewing ? 'viewing' : stepDone[n] ? 'green' : 'todo'
           // steps 2 and 3 count per thing
-          const progress = n === 2 && scene.objects.length > 0 ? ` · ${withInfo}/${scene.objects.length}`
+          const progress = n === 2 && reactable.length > 0 ? ` · ${withInfo}/${reactable.length}`
             : n === 3 && reactable.length > 0 ? ` · ${withReaction}/${reactable.length}` : ''
           const status = stepStatus(n)
           const title = `Step ${n}: ${label}${status ? ` (${status})` : ''}${stepDone[n] && !viewing ? ' (done)' : ''}`
@@ -912,7 +987,7 @@ export default function EditorPage({ start, preview = false }: { start?: Project
           onClose={closeShare}
         />
       )}
-      {playing ? <RuntimeView project={project} tryIt={triedReaction} onExit={() => { setTryIt(null); setViewMode('editor') }} /> : <>
+      {playing ? <RuntimeView project={project} tryIt={triedReaction} onExit={() => { setTryIt(null); setViewMode('editor') }} onRoomChange={openRoom} /> : <>
       <div className="workspace" ref={workspaceRef}>
         {/* TURNED OFF: left rail (Scene / Assets / Audio / Interactions panels) was removed so the
             editor is viewport + catalogue. Full code is in git commit 68caea5, EditorPage.tsx
@@ -960,6 +1035,7 @@ export default function EditorPage({ start, preview = false }: { start?: Project
               showStats={showStats}
               zones={scene.zones ?? []} // drawn as domes while editing
               selectedZoneId={selectedZoneId} // its dome is drawn stronger
+              focusZoneIds={selectedId ? (scene.zones ?? []).filter((zone) => zone.objectIds?.includes(selectedId)).map((zone) => zone.id) : []} // a selected thing's zones stay clear, the rest fade
               textAssets={project.textAssets ?? []}
               compactOverlays={layoutMode === 'quad'}
               // in the quad layout the View bar sits over another pane, so the main pane's corner is free
@@ -1016,36 +1092,12 @@ export default function EditorPage({ start, preview = false }: { start?: Project
           <div className="floating-controls bottom-left">
             <div className="float-group things-in-room">
               <button className="float-button things-toggle" aria-expanded={thingsOpen} onClick={() => setThingsOpen((open) => !open)}>
-                Things in this room · {scene.objects.length + (scene.zones ?? []).length}{step === 2 && scene.objects.length > 0 && <em className="things-info-count">{withInfo} with info</em>}{pickedIds.length > 1 && <em className="things-picked-count">{pickedIds.length} picked</em>}<span>{thingsOpen ? '▾' : '▴'}</span>
+                Things in this room · {scene.objects.length + (scene.zones ?? []).length}{step === 2 && reactable.length > 0 && <em className="things-info-count">{withInfo} with info</em>}{pickedIds.length + pickedZoneIds.length > 1 && <em className="things-picked-count">{pickedIds.length + pickedZoneIds.length} picked</em>}<span>{thingsOpen ? '▾' : '▴'}</span>
               </button>
               {thingsOpen && <div className="tree-list">
-                {scene.objects.length === 0 ? <div className="empty-state">Your scene is quiet.<br /><span>Place an asset to begin.</span></div> : buildSceneTree(scene.objects).map((row) => (
-                <div key={row.object.id} className={row.object.id === selectedId ? 'tree-item selected' : pickedIds.includes(row.object.id) ? 'tree-item picked' : 'tree-item'} style={{ paddingLeft: row.depth * 16 }}>
-                  <div className="tree-indent-controls">
-                    <button className="tree-indent-btn" title="Outdent" disabled={row.object.parentId === undefined} onClick={() => outdentObject(row.object.id)}>⇤</button>
-                    <button className="tree-indent-btn" title="Indent under previous sibling" disabled={previousSibling(scene.objects, row.object.id) === null} onClick={() => indentObject(row.object.id)}>⇥</button>
-                  </div>
-                  {/* tick to pick more than one thing, e.g. to wrap them in one zone */}
-                  <input type="checkbox" className="tree-pick" checked={pickedIds.includes(row.object.id)} onChange={() => togglePick(row.object.id)} aria-label={`Pick ${row.object.name}`} title="Pick more than one thing" />
-                  <button className="tree-item-select" onClick={(event) => (event.shiftKey ? togglePick(row.object.id) : selectOnly(row.object.id))}>
-                    <span className={`object-dot ${row.object.assetKind}`} />{row.object.name}
-                    {findCard(project, row.object)
-                      ? <span className="info-status done" title="Has a fact card" aria-label="Has a fact card"><Check size={11} strokeWidth={3.5} /></span>
-                      : <span className="info-status todo" title="No fact card yet" aria-label="No fact card yet" />}
-                    <span className="tree-chevron">›</span>
-                  </button>
-                </div>
-              ))}
-                {/* the room's zones, under its things, as in the prototype */}
-                {(scene.zones ?? []).map((zone) => (
-                  <div key={zone.id} className={zone.id === selectedZoneId ? 'tree-item selected' : 'tree-item'}>
-                    <button className="tree-item-select" onClick={() => selectZone(zone.id)}>
-                      <span className="object-dot zone" />{zone.name}
-                      {zone.locked && <Lock size={11} aria-label="Locked by your teacher" />}
-                      <span className="tree-chevron">›</span>
-                    </button>
-                  </div>
-                ))}
+                {scene.objects.length === 0 ? <div className="empty-state">Your scene is quiet.<br /><span>Place an asset to begin.</span></div> : thingRows.filter((row) => !zoneOfThing(row.object.id)).map((row) => thingRow(row, 0))}
+                {/* each zone is a folder, with the zones and things inside it under it, as in the prototype */}
+                {(scene.zones ?? []).filter((zone) => !isInnerZone(zone.id)).map((zone) => zoneRow(zone, 0))}
               </div>}
             </div>
           </div>
@@ -1112,8 +1164,10 @@ export default function EditorPage({ start, preview = false }: { start?: Project
         {sharing.reviewStatus === 'sent_back' && !playing && (
           sentBackOpen ? (
             <div className="sent-back-banner" role="status">
+              <span className="sent-back-icon" aria-hidden="true"><AlertTriangle size={20} /></span>
               <div>
-                <strong>{teacherName[0].toUpperCase()}{teacherName.slice(1)} sent this back{sharing.reviewGrade ? ` · ${sharing.reviewGrade}` : ''}</strong>
+                <strong>{teacherName[0].toUpperCase()}{teacherName.slice(1)} sent this back</strong>
+                {sharing.reviewGrade && <span className="sent-back-grade">Grade {sharing.reviewGrade}</span>}
                 <p>{sharing.reviewComment || 'Make your changes, then send it again.'}</p>
               </div>
               <button onClick={() => setSentBackOpen(false)} aria-label="Hide the teacher's comment">×</button>
@@ -1142,7 +1196,10 @@ export default function EditorPage({ start, preview = false }: { start?: Project
             <ZonePanel
               key={`${panelZone.id}:${panelZone.name}`} // a fresh name box after a save or an undo
               name={panelZone.name}
-              around={(panelZone.objectIds ?? []).flatMap((id) => scene.objects.filter((object) => object.id === id).map((object) => ({ id: object.id, name: object.name })))}
+              around={[
+                ...(scene.zones ?? []).filter((zone) => panelZone.zoneIds?.includes(zone.id)).map((zone) => ({ id: zone.id, name: zone.name, isZone: true })), // the zones inside it first, as in the prototype
+                ...(panelZone.objectIds ?? []).flatMap((id) => scene.objects.filter((object) => object.id === id).map((object) => ({ id: object.id, name: object.name }))),
+              ]}
               size={panelZone.size ? zoneSizeInfo(panelZone.size) : null}
               canBigger={zoneSteps.bigger !== null}
               canSmaller={zoneSteps.smaller !== null}
@@ -1153,6 +1210,7 @@ export default function EditorPage({ start, preview = false }: { start?: Project
               onRemove={removeSelectedZone}
               onClose={() => setSelectedZoneId(null)}
               onPickThing={selectOnly}
+              onPickZone={selectZone}
               onMakeSomethingHappen={makeZoneReaction}
             />
           ) : panelObject && (
@@ -1231,7 +1289,7 @@ export default function EditorPage({ start, preview = false }: { start?: Project
             }}
             onRemoveVideo={() => { commit('Remove video', removeObjectVideo(project, scene.id, panelObject.id)); showToast('Video removed') }}
             onSaveCard={(input) => {
-              const result = saveObjectCard(project, scene.id, panelObject.id, input)
+              const result = saveObjectInfoCard(project, scene.id, panelObject.id, input)
               if (!result.ok) return result.error
               commit('Save info card', result.project)
               showToast('Fact card saved')
@@ -1368,20 +1426,22 @@ const cardInputFor = (project: ProjectData, object: SceneObject): CardInput | nu
 
 /*
  * The top-left of the editor: the cube (back to the home page), the project button
- * ("Dinosaur museum / Room 1 · Entrance hall") and the "Your rooms" popup it opens:
- *   - a 3x3 map centred on the ROOM BEING EDITED (purple, with a pencil to rename it). Each of
- *     its four sides shows the room already there (green, click to go) or "+" to add one.
- *   - after a "+": "What kind of room?", the kinds on offer (roomKinds; for a student, only the
- *     kinds the teacher turned on). A room's kind is chosen here, once, when it is added.
- *   - visit order: the rooms in the order visitors see them, with arrows to move this room
- *   - delete this room (after a "Delete?" check, since a room can hold a lot of work), as long
- *     as it is not the only room
- *   - background music, volume and wall/floor material for the room being edited
- * HOW A ROOM REMEMBERS ITS SIDE: each scene stores its cell on the rooms map
- * (SceneData.layout; see editor/roomLayout.ts), so rooms can spread out in any direction and
- * the map follows the room you are in.
- * FOR NOW: music, volume and material are ON SCREEN ONLY (they highlight per room, but nothing
- * is saved or played).
+ * ("Dinosaur museum / Room 1 · Entrance hall") and the "Your rooms" popup it opens, in four tabs:
+ *   - ROOMS: the rooms map, five cells in a plus. The LOBBY is the middle one: visitors start
+ *     there and every other room has one door, to it. "You're here" marks the room being edited.
+ *     Tap a room to go there, tap "+" to add one ("What kind of room?" then lists the kinds on
+ *     offer: roomKinds; for a student, only the kinds the teacher turned on), or DRAG a room onto
+ *     another cell to move it (onto a room = the two swap). Under the map, for the room you are
+ *     in: which side it is on (or "Make it the lobby"), its name, and "Remove room" (after a
+ *     "Remove?" check; never the lobby or the only room).
+ *   - STYLE: the wall and floor style of the room you are in (saved; the viewport swaps the
+ *     textures straight away).
+ *   - MUSIC: background music, one track for every room or one per room, plus volume.
+ *   - TOUR: the room's tour spots in the order Play's "Tour spots" visits them, each on or off
+ *     (saved on the room; editor/tourStops.ts).
+ * HOW A ROOM REMEMBERS ITS SIDE: each scene stores its cell on the rooms map (SceneData.layout;
+ * see editor/roomLayout.ts).
+ * FOR NOW: music and volume are ON SCREEN ONLY (they highlight, but nothing is saved or played).
  */
 interface RoomPopupProps {
   project: ProjectData
@@ -1394,44 +1454,86 @@ interface RoomPopupProps {
   // add a room of this kind in this empty cell of the map, staying in the current one
   onAddRoom: (cell: RoomCell, kind: EnvironmentDefinition) => void
   onDeleteRoom: (sceneId: string) => void
-  // move a room earlier (-1) or later (+1) in the visit order
-  onMoveRoom: (sceneId: string, step: -1 | 1) => void
   onRenameRoom: (sceneId: string, name: string) => void
   // change a room's wall and/or floor style
   onSetSurfaces: (sceneId: string, change: Partial<RoomSurfaces>) => void
+  // move a room to another cell of the map (a room already there swaps with it)
+  onMoveRoomTo: (sceneId: string, cell: RoomCell) => void
+  // save a room's tour stops: order and on/off
+  onSetTour: (sceneId: string, tour: TourStopSetting[]) => void
 }
 
 // Fits the room box; the project file itself allows up to 200 characters.
 const ROOM_NAME_MAX = 40
+// the map has five cells, so five rooms at most
+const MAX_ROOMS = 5
 
+const ORIGIN: RoomCell = { x: 0, z: 0 }
+const isOrigin = (cell: RoomCell | undefined) => !!cell && cell.x === 0 && cell.z === 0
 // The map is fixed: the five allowed cells, the origin in the middle of a 3x3 grid and one cell on each side.
 const MAP_CELLS: { cell: RoomCell; words: string }[] = [
-  { cell: { x: 0, z: 0 }, words: 'in the middle' },
-  ...ROOM_SIDES.map((side) => ({ cell: cellBeside({ x: 0, z: 0 }, side), words: { north: 'at the top', east: 'on the right', south: 'at the bottom', west: 'on the left' }[side] })),
+  { cell: ORIGIN, words: 'in the middle' },
+  ...ROOM_SIDES.map((side) => ({ cell: cellBeside(ORIGIN, side), words: { north: 'at the top', east: 'on the right', south: 'at the bottom', west: 'on the left' }[side] })),
 ]
 const placeOf = (cell: RoomCell) => ({ gridRow: cell.z + 2, gridColumn: cell.x + 2 })
+const cellKey = (cell: RoomCell) => `${cell.x},${cell.z}`
+// the side picker: North, South, East, West
+const SIDE_CHOICES: { side: RoomSide; label: string }[] = [
+  { side: 'north', label: 'North' }, { side: 'south', label: 'South' }, { side: 'east', label: 'East' }, { side: 'west', label: 'West' },
+]
+const sideOf = (cell: RoomCell | undefined): RoomSide | undefined =>
+  cell ? ROOM_SIDES.find((side) => cellKey(cellBeside(ORIGIN, side)) === cellKey(cell)) : undefined
 
-const MUSIC_OPTIONS = ['None', 'Museum hum', 'Soft piano'] as const
+type RoomsTab = 'rooms' | 'style' | 'music' | 'tour'
+const ROOMS_TABS: { id: RoomsTab; label: string }[] = [
+  { id: 'rooms', label: 'Rooms' }, { id: 'style', label: 'Style' }, { id: 'music', label: 'Music' }, { id: 'tour', label: 'Tour' },
+]
+
+// The background tracks on offer (ON SCREEN ONLY for now: no sound files yet).
+type MusicMood = 'Calm' | 'Curious' | 'Lively' | 'Nature'
+const MUSIC_MOODS: readonly MusicMood[] = ['Calm', 'Curious', 'Lively', 'Nature']
+const MUSIC_TRACKS: { id: string; name: string; mood: MusicMood; length: string; pack: string }[] = [
+  { id: 'museum-hum', name: 'Museum hum', mood: 'Calm', length: '1:20', pack: 'Museum basics' },
+  { id: 'soft-piano', name: 'Soft piano', mood: 'Calm', length: '2:05', pack: 'Museum basics' },
+  { id: 'ancient-echoes', name: 'Ancient echoes', mood: 'Curious', length: '1:45', pack: 'Museum basics' },
+  { id: 'starlight-drift', name: 'Starlight drift', mood: 'Curious', length: '2:10', pack: 'Museum basics' },
+  { id: 'brass-parade', name: 'Brass parade', mood: 'Lively', length: '1:30', pack: 'Museum basics' },
+  { id: 'jungle-morning', name: 'Jungle morning', mood: 'Nature', length: '1:50', pack: 'Nature sounds' },
+]
+const MUSIC_PACKS = [...new Set(MUSIC_TRACKS.map((track) => track.pack))]
 const VOLUME_OPTIONS = ['Quiet', 'Normal', 'Loud'] as const
-type RoomSound = { music: (typeof MUSIC_OPTIONS)[number]; volume: (typeof VOLUME_OPTIONS)[number] }
-const DEFAULT_ROOM_SOUND: RoomSound = { music: 'Museum hum', volume: 'Quiet' }
+// music: a track id, or null for "No music"
+type RoomSound = { music: string | null; volume: (typeof VOLUME_OPTIONS)[number] }
+const DEFAULT_ROOM_SOUND: RoomSound = { music: 'museum-hum', volume: 'Quiet' }
 
 // swatch colour per room kind, in library order (the same colours as template setup's room chips)
 const KIND_TONES = ['blue', 'green', 'peach', 'lilac', 'rose', 'sky']
 const kindTone = (environmentId: string) => KIND_TONES[Math.max(0, environmentLibrary.findIndex((env) => env.id === environmentId)) % KIND_TONES.length]
 
-function SceneRoomPopUp({ project, roomKinds, fromTeacher, onSelectScene, onAddRoom, onDeleteRoom, onMoveRoom, onRenameRoom, onSetSurfaces }: RoomPopupProps) {
+// a room being dragged on the map: where the pointer started, how far it has gone, and the cell under it
+type RoomDrag = { sceneId: string; pointerId: number; startX: number; startY: number; dx: number; dy: number; moved: boolean; over: RoomCell | null }
+// how far (px) a press must travel before it counts as a drag rather than a tap
+const DRAG_START = 6
+
+function SceneRoomPopUp({ project, roomKinds, fromTeacher, onSelectScene, onAddRoom, onDeleteRoom, onRenameRoom, onSetSurfaces, onMoveRoomTo, onSetTour }: RoomPopupProps) {
   const [isOpen, setIsOpen] = useState(false)
+  const [tab, setTab] = useState<RoomsTab>('rooms')
   // the empty cell whose "+" was tapped, waiting on "What kind of room?"; null when not adding
   const [addingAt, setAddingAt] = useState<{ cell: RoomCell; words: string } | null>(null)
   // The current room's name while it is being edited; null when not renaming.
   const [nameDraft, setNameDraft] = useState<string | null>(null)
-  // the room waiting on its "Delete?" check, or null
+  // the room waiting on its "Remove?" check, or null
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null)
   // the map cell a room was just added in, for the note under the map
   const [justAdded, setJustAdded] = useState<{ cell: RoomCell; words: string } | null>(null)
-  // ON SCREEN ONLY: music and volume per room, by room id
+  const [drag, setDrag] = useState<RoomDrag | null>(null)
+  // a drag ends in a click on the same button; this swallows it
+  const swallowClickRef = useRef(false)
+  // ON SCREEN ONLY: one sound for every room, or one per room (by room id)
+  const [sameMusic, setSameMusic] = useState(true)
+  const [allSound, setAllSound] = useState<RoomSound>(DEFAULT_ROOM_SOUND)
   const [sounds, setSounds] = useState<Record<string, RoomSound>>({})
+  const [mood, setMood] = useState<MusicMood | null>(null)
   const anchorRef = useRef<HTMLDivElement>(null)
   // the cube goes home: /teacher for a teacher, /student for a student (the same rule as sign-in)
   const { role, admin } = useSession()
@@ -1458,26 +1560,29 @@ function SceneRoomPopUp({ project, roomKinds, fromTeacher, onSelectScene, onAddR
     return `Room ${index + 1} · ${project.scenes[index].name}`
   }
   const current = project.scenes.find((scene) => scene.id === project.activeSceneId) ?? project.scenes[0]
-  const currentIndex = project.scenes.indexOf(current)
+  const lobby = roomAt(project, ORIGIN)
+  const currentCell = roomCell(project, current)
+  const currentIsLobby = isOrigin(currentCell)
+  const currentSide = sideOf(currentCell)
 
-  // Saving happens only on blur (Enter blurs too), so it runs once; Escape marks the edit cancelled first, because removing the input can still fire a blur.
-  //  An empty name keeps the old one (onRenameRoom ignores it).
+  // The name saves on blur (Enter blurs too), so it runs once; Escape marks the edit cancelled first.
+  // An empty name keeps the old one (onRenameRoom ignores it).
   const nameCancelledRef = useRef(false)
-  const startRename = () => {
-    nameCancelledRef.current = false
-    setNameDraft(current.name)
-  }
   const saveName = () => {
     if (nameDraft !== null && !nameCancelledRef.current) onRenameRoom(current.id, nameDraft)
-    nameCancelledRef.current = true
+    nameCancelledRef.current = false
     setNameDraft(null)
   }
 
-  const sound = sounds[current.id] ?? DEFAULT_ROOM_SOUND
-  const setSound = (change: Partial<RoomSound>) => setSounds((all) => ({ ...all, [current.id]: { ...sound, ...change } }))
+  const sound = sameMusic ? allSound : sounds[current.id] ?? allSound
+  const setSound = (change: Partial<RoomSound>) => {
+    if (sameMusic) setAllSound({ ...allSound, ...change })
+    else setSounds((all) => ({ ...all, [current.id]: { ...sound, ...change } }))
+  }
   // saved on the room itself; a style name the buttons do not know shows as the default
   const surfaces = current.surfaces ?? DEFAULT_ROOM_SURFACES
   const styleOf = (value: string): RoomStyle => (ROOM_STYLE_OPTIONS as readonly string[]).includes(value) ? value as RoomStyle : 'Style 1'
+  const stops = tourStopsFor(project, current)
 
   const addRoom = (kind: EnvironmentDefinition) => {
     if (!addingAt) return
@@ -1492,6 +1597,11 @@ function SceneRoomPopUp({ project, roomKinds, fromTeacher, onSelectScene, onAddR
     setConfirmDeleteId(null)
     setNameDraft(null)
   }
+  const moveRoom = (sceneId: string, cell: RoomCell) => {
+    onMoveRoomTo(sceneId, cell)
+    setAddingAt(null)
+    setJustAdded(null)
+  }
   const deleteRoom = (sceneId: string) => {
     onDeleteRoom(sceneId)
     setConfirmDeleteId(null)
@@ -1499,48 +1609,81 @@ function SceneRoomPopUp({ project, roomKinds, fromTeacher, onSelectScene, onAddR
     setJustAdded(null)
   }
 
-  // one cell of the map: the room being edited (purple, renamable), another room (green, click to select it), or a dashed "+"
+  // DRAG a room: press, move past DRAG_START, let go over another cell. The cell under the
+  // pointer is found from its data-cell.
+  const cellUnder = (x: number, y: number): RoomCell | null => {
+    const target = document.elementFromPoint(x, y)?.closest<HTMLElement>('[data-cell]')
+    if (!target?.dataset.cell) return null
+    const [cx, cz] = target.dataset.cell.split(',').map(Number)
+    return { x: cx, z: cz }
+  }
+  const startDrag = (event: ReactPointerEvent<HTMLButtonElement>, sceneId: string) => {
+    if (event.button !== 0) return
+    setDrag({ sceneId, pointerId: event.pointerId, startX: event.clientX, startY: event.clientY, dx: 0, dy: 0, moved: false, over: null })
+  }
+  const moveDrag = (event: ReactPointerEvent<HTMLButtonElement>) => {
+    if (!drag || drag.pointerId !== event.pointerId) return
+    const dx = event.clientX - drag.startX
+    const dy = event.clientY - drag.startY
+    const moved = drag.moved || Math.hypot(dx, dy) > DRAG_START
+    if (moved && !drag.moved) event.currentTarget.setPointerCapture(event.pointerId)
+    setDrag({ ...drag, dx, dy, moved, over: moved ? cellUnder(event.clientX, event.clientY) : null })
+  }
+  const endDrag = (event: ReactPointerEvent<HTMLButtonElement>) => {
+    if (!drag || drag.pointerId !== event.pointerId) return
+    if (drag.moved) {
+      swallowClickRef.current = true
+      const from = roomCell(project, project.scenes.find((scene) => scene.id === drag.sceneId) ?? current)
+      if (drag.over && (!from || cellKey(from) !== cellKey(drag.over))) moveRoom(drag.sceneId, drag.over)
+    }
+    setDrag(null)
+  }
+
+  // one cell of the map: a room (tap to go there, drag to move it) or a dashed "+"
   const mapCell = ({ cell, words }: (typeof MAP_CELLS)[number]) => {
-    const key = `${cell.x},${cell.z}`
+    const key = cellKey(cell)
     const place = placeOf(cell)
     const room = roomAt(project, cell)
-    if (room && room.id === current.id) {
-      return nameDraft === null ? (
-        <div key={key} className="rooms-cell rooms-cell-current rooms-cell-renamable" style={place}>
-          <span>{labelOf(current.id)}</span>
-          <button type="button" className="room-rename" onClick={startRename} title="Rename this room" aria-label="Rename this room"><Pencil size={13} /></button>
-        </div>
-      ) : (
-        <form key={key} className="rooms-cell rooms-cell-current rooms-cell-editing" style={place} onSubmit={(event) => { event.preventDefault(); (document.activeElement as HTMLElement | null)?.blur() }}>
-          <span className="room-rename-prefix">Room {currentIndex + 1} ·</span>
-          <input
-            autoFocus
-            aria-label="Room name"
-            value={nameDraft}
-            maxLength={ROOM_NAME_MAX}
-            onChange={(event) => setNameDraft(event.target.value)}
-            onFocus={(event) => event.target.select()}
-            onBlur={saveName}
-            onKeyDown={(event) => { if (event.key === 'Escape') { event.stopPropagation(); nameCancelledRef.current = true; setNameDraft(null) } }}
-          />
-        </form>
-      )
-    }
+    const isDropTarget = !!drag?.moved && drag.over !== null && cellKey(drag.over) === key && drag.sceneId !== room?.id
     if (room) {
+      const here = room.id === current.id
+      const dragging = !!drag?.moved && drag.sceneId === room.id
+      const classes = ['rooms-cell', 'rooms-cell-room', here && 'is-here', isOrigin(cell) && 'is-lobby', dragging && 'is-dragging', isDropTarget && 'is-drop-target'].filter(Boolean).join(' ')
       return (
-        <button key={key} type="button" className="rooms-cell rooms-cell-other" style={place} onClick={() => goTo(room.id)} title={`Edit ${labelOf(room.id)}`}>
-          {labelOf(room.id)}
+        <button
+          key={key}
+          type="button"
+          data-cell={key}
+          className={classes}
+          style={{ ...place, ...(dragging && drag ? { transform: `translate(${drag.dx}px, ${drag.dy}px)` } : {}) }}
+          onPointerDown={(event) => startDrag(event, room.id)}
+          onPointerMove={moveDrag}
+          onPointerUp={endDrag}
+          onPointerCancel={() => setDrag(null)}
+          onClick={() => {
+            if (swallowClickRef.current) { swallowClickRef.current = false; return }
+            goTo(room.id)
+          }}
+          title={here ? `${labelOf(room.id)} (you're here). Drag to move it.` : `Go to ${labelOf(room.id)}. Drag to move it.`}
+          aria-current={here ? 'location' : undefined}
+        >
+          {here && <span className="rooms-here-badge" aria-hidden="true"><User size={11} strokeWidth={3} /></span>}
+          <span className="rooms-cell-name">{room.name}</span>
+          {isOrigin(cell) && <span className="rooms-lobby-badge">Lobby</span>}
         </button>
       )
     }
     const addWords = `Add a room ${words}`
-    const picking = addingAt !== null && addingAt.cell.x === cell.x && addingAt.cell.z === cell.z
+    const picking = addingAt !== null && cellKey(addingAt.cell) === key
+    const full = project.scenes.length >= MAX_ROOMS
     return (
       <button
         key={key}
         type="button"
-        className={picking ? 'rooms-cell rooms-cell-add picking' : 'rooms-cell rooms-cell-add'}
+        data-cell={key}
+        className={['rooms-cell', 'rooms-cell-add', picking && 'picking', isDropTarget && 'is-drop-target'].filter(Boolean).join(' ')}
         style={place}
+        disabled={full}
         onClick={() => { setJustAdded(null); setAddingAt(picking ? null : { cell, words }) }}
         title={addWords}
         aria-label={addWords}
@@ -1552,6 +1695,30 @@ function SceneRoomPopUp({ project, roomKinds, fromTeacher, onSelectScene, onAddR
   }
   const justAddedRoom = justAdded ? roomAt(project, justAdded.cell) : undefined
 
+  // the tour: move a stop up or down, or switch it on/off, then save the whole list
+  const moveStop = (index: number, step: -1 | 1) => {
+    const target = index + step
+    if (target < 0 || target >= stops.length) return
+    const next = [...stops]
+    ;[next[index], next[target]] = [next[target], next[index]]
+    onSetTour(current.id, tourSettings(next))
+  }
+  const switchStop = (index: number) =>
+    onSetTour(current.id, tourSettings(stops.map((stop, at) => at === index ? { ...stop, on: !stop.on } : stop)))
+  // the number each stop shows: its place among the stops that are on (0 = off)
+  let onCount = 0
+  const stopNumbers = stops.map((stop) => (stop.on ? ++onCount : 0))
+  const stopNote = (stop: (typeof stops)[number]) =>
+    stop.on ? (stop.explore ? 'Added with the exhibit · faces it' : 'Nothing to explore yet · faces it') : 'Switched off · skipped'
+
+  const subtitle = {
+    rooms: 'Tap + to add a room. Drag a room to move it.',
+    style: 'How the room you are in looks.',
+    music: sameMusic ? 'Music for every room.' : 'Music for the room you are in.',
+    tour: 'Where the tour stops, in order.',
+  }[tab]
+  const tracks = MUSIC_TRACKS.filter((track) => !mood || track.mood === mood)
+
   return (
     <div className="rooms-anchor" ref={anchorRef}>
       <Link to={home} className="rooms-home" title="Back to home"><Box size={20} /></Link>{/* THE CUBE: back to the home page (the editor saves as you go, so nothing is lost) */}
@@ -1559,7 +1726,7 @@ function SceneRoomPopUp({ project, roomKinds, fromTeacher, onSelectScene, onAddR
         <span className="rooms-trigger-text">
           <strong>{project.name}</strong>
           <span className="rooms-trigger-room">
-            {labelOf(current.id)}{project.scenes.length > 1 ? ` (${project.scenes.length} rooms)` : ''} <ChevronDown size={14} />
+            <DoorOpen size={14} /> {labelOf(current.id)}{project.scenes.length > 1 ? ` (${project.scenes.length} rooms)` : ''} <ChevronDown size={14} />
           </span>
         </span>
       </button>
@@ -1568,121 +1735,219 @@ function SceneRoomPopUp({ project, roomKinds, fromTeacher, onSelectScene, onAddR
           <div className="rooms-head">{/* TITLE and close */}
             <div>
               <h2 className="rooms-title">Your rooms</h2>
-              <p className="rooms-sub">Tap a + to add a room on that side. A door appears on that wall.</p>
+              <p className="rooms-sub">{subtitle}</p>
             </div>
             <button type="button" className="rooms-close" onClick={() => setIsOpen(false)} title="Close"><X size={16} /></button>
           </div>
-          <div className="rooms-grid">{/* THE MAP: always the same five cells; the room being edited is purple */}
-            {MAP_CELLS.map(mapCell)}
+          <div className="rooms-tabs" role="tablist" aria-label="Your rooms">{/* TABS */}
+            {ROOMS_TABS.map((item) => (
+              <button key={item.id} type="button" role="tab" aria-selected={tab === item.id} className={tab === item.id ? 'rooms-tab is-on' : 'rooms-tab'} onClick={() => setTab(item.id)}>
+                {item.label}
+              </button>
+            ))}
           </div>
-          {/* WHAT KIND: after a "+", the kinds of room on offer; picking one adds the room there */}
-          {addingAt && (
-            <div className="rooms-kinds" role="group" aria-label="What kind of room?">
-              <div className="rooms-kinds-head">
-                <h3>What kind of room?</h3>
-                <button type="button" className="rooms-kinds-cancel" onClick={() => setAddingAt(null)}>Cancel</button>
+
+          {tab === 'rooms' && (
+            <>
+              <div className={drag?.moved ? 'rooms-grid is-dragging' : 'rooms-grid'}>{/* THE MAP: always the same five cells; the lobby is the middle one */}
+                {MAP_CELLS.map(mapCell)}
               </div>
-              {roomKinds.length === 0 ? (
-                <p className="rooms-sub">{fromTeacher ? "Your teacher hasn't turned on any room types to add." : 'There are no kinds of room to pick from yet.'}</p>
+              <div className="rooms-legend">
+                <span><span className="rooms-legend-here"><User size={10} strokeWidth={3} /></span> You're here</span>
+                <span><span className="rooms-legend-lobby" /> Lobby: visitors start here</span>
+                <span className="rooms-legend-count">{project.scenes.length} of {MAX_ROOMS} rooms</span>
+              </div>
+              {/* WHAT KIND: after a "+", the kinds of room on offer; picking one adds the room there */}
+              {addingAt && (
+                <div className="rooms-kinds" role="group" aria-label="What kind of room?">
+                  <div className="rooms-kinds-head">
+                    <h3>What kind of room?</h3>
+                    <button type="button" className="rooms-kinds-cancel" onClick={() => setAddingAt(null)}>Cancel</button>
+                  </div>
+                  {roomKinds.length === 0 ? (
+                    <p className="rooms-sub">{fromTeacher ? "Your teacher hasn't turned on any room types to add." : 'There are no kinds of room to pick from yet.'}</p>
+                  ) : (
+                    <div className="rooms-kinds-list">
+                      {roomKinds.map((kind) => (
+                        <button key={kind.id} type="button" className="rooms-kind" onClick={() => addRoom(kind)}>
+                          <span className={`rooms-kind-swatch tone-${kindTone(kind.id)}`} />
+                          <span>
+                            <strong>{kind.name}</strong>
+                            {/* most descriptions only repeat the name, so those are left out */}
+                            {kind.description && kind.description !== kind.name && <small>{kind.description}</small>}
+                          </span>
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                  <p className="rooms-kinds-note">{fromTeacher ? 'Only rooms your teacher picked. ' : ''}A door appears on the shared wall.</p>
+                </div>
+              )}
+              {/* WHERE the room you are in is: a side of the lobby, or the lobby itself */}
+              {!addingAt && !currentIsLobby && (
+                <div className="rooms-where">
+                  <span className="rooms-where-label">{current.name} is on the</span>
+                  <div className="rooms-where-row">
+                    <div className="rooms-sides" role="group" aria-label={`Which side ${current.name} is on`}>
+                      {SIDE_CHOICES.map(({ side, label }) => (
+                        <button key={side} type="button" className={currentSide === side ? 'rooms-side is-on' : 'rooms-side'} aria-pressed={currentSide === side} onClick={() => moveRoom(current.id, cellBeside(ORIGIN, side))}>
+                          {label}
+                        </button>
+                      ))}
+                    </div>
+                    <button type="button" className="rooms-make-lobby" onClick={() => moveRoom(current.id, ORIGIN)}>Make it the lobby</button>
+                  </div>
+                </div>
+              )}
+              {/* NAME and REMOVE the room you are in (never the lobby or the only room), after a "Remove?" check */}
+              {!addingAt && (confirmDeleteId === current.id ? (
+                <div className="rooms-delete confirm">
+                  <span>
+                    Remove {current.name}
+                    {current.objects.length > 0 ? ` and its ${current.objects.length} thing${current.objects.length === 1 ? '' : 's'}` : ''}?
+                  </span>
+                  <button type="button" className="rooms-delete-yes" onClick={() => deleteRoom(current.id)}>Remove</button>
+                  <button type="button" className="rooms-delete-no" onClick={() => setConfirmDeleteId(null)}>Keep</button>
+                </div>
               ) : (
-                <div className="rooms-kinds-list">
-                  {roomKinds.map((kind) => (
-                    <button key={kind.id} type="button" className="rooms-kind" onClick={() => addRoom(kind)}>
-                      <span className={`rooms-kind-swatch tone-${kindTone(kind.id)}`} />
-                      <span>
-                        <strong>{kind.name}</strong>
-                        {/* most descriptions only repeat the name, so those are left out */}
-                        {kind.description && kind.description !== kind.name && <small>{kind.description}</small>}
-                      </span>
+                <div className="rooms-name-row">
+                  <input
+                    className="rooms-name"
+                    aria-label="Room name"
+                    value={nameDraft ?? current.name}
+                    maxLength={ROOM_NAME_MAX}
+                    onFocus={(event) => { nameCancelledRef.current = false; setNameDraft(current.name); event.target.select() }}
+                    onChange={(event) => setNameDraft(event.target.value)}
+                    onBlur={saveName}
+                    onKeyDown={(event) => {
+                      if (event.key === 'Enter') event.currentTarget.blur()
+                      if (event.key === 'Escape') { event.stopPropagation(); nameCancelledRef.current = true; event.currentTarget.blur() }
+                    }}
+                  />
+                  <button
+                    type="button"
+                    className="rooms-remove"
+                    disabled={currentIsLobby || project.scenes.length === 1}
+                    onClick={() => setConfirmDeleteId(current.id)}
+                    title={currentIsLobby ? 'Visitors start in the lobby, so it stays. Make another room the lobby to remove this one.' : `Remove ${current.name}`}
+                  >
+                    Remove room
+                  </button>
+                </div>
+              ))}
+              {!addingAt && (
+                <p className="rooms-note">
+                  {justAdded && justAddedRoom
+                    ? `${justAddedRoom.name} was added ${justAdded.words}. Tap it to start building there.`
+                    : currentIsLobby
+                      ? `${current.name} is in the middle, so every room has a door to it. To move a room, open it or drag it.`
+                      : lobby
+                        ? 'Each room has one door, to the lobby in the middle.'
+                        : 'No room is in the middle yet. Make a room the lobby so visitors know where to start.'}
+                </p>
+              )}
+            </>
+          )}
+
+          {tab === 'style' && (
+            <div className="rooms-section">{/* STYLE of the room you are in: saved on the room, and the viewport swaps the textures straight away */}
+              <div className="rooms-section-head">
+                <House size={18} />
+                <h3>Room style · {current.name}</h3>
+              </div>
+              {(['walls', 'floor'] as const).map((part) => (
+                <div key={part} className="rooms-style-row">
+                  <span className="rooms-choice-label">{part === 'walls' ? 'Walls' : 'Floor'}</span>
+                  <div className="rooms-style-options">
+                    {ROOM_STYLE_CHOICES[part].map((choice) => {
+                      const on = styleOf(surfaces[part]) === choice.style
+                      return (
+                        <button key={choice.style} type="button" className={on ? 'rooms-style is-on' : 'rooms-style'} aria-pressed={on} onClick={() => onSetSurfaces(current.id, { [part]: choice.style })}>
+                          <span className={`rooms-swatch rooms-swatch-${choice.swatch}`} aria-hidden="true" />
+                          {choice.label}
+                        </button>
+                      )
+                    })}
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+
+          {tab === 'music' && (
+            <div className="rooms-section">{/* BACKGROUND MUSIC (on screen only for now) */}
+              <div className="rooms-section-head">
+                <Music size={18} />
+                <h3>Background music · {sameMusic ? 'All rooms' : current.name}</h3>
+              </div>
+              <div className="rooms-switch-row">
+                <span id="rooms-same-music">Same music in every room</span>
+                <button type="button" role="switch" aria-checked={sameMusic} aria-labelledby="rooms-same-music" className={sameMusic ? 'rooms-switch is-on' : 'rooms-switch'} onClick={() => {
+                  // turning it on keeps what this room had for every room; off starts every room from it
+                  if (!sameMusic) setAllSound(sound)
+                  else setSounds({})
+                  setSameMusic(!sameMusic)
+                }}><span /></button>
+              </div>
+              <div className="rooms-moods" role="group" aria-label="Mood">
+                <button type="button" className={mood === null ? 'rooms-mood is-on' : 'rooms-mood'} aria-pressed={mood === null} onClick={() => setMood(null)}>All</button>
+                {MUSIC_MOODS.map((item) => (
+                  <button key={item} type="button" className={mood === item ? 'rooms-mood is-on' : 'rooms-mood'} aria-pressed={mood === item} onClick={() => setMood(item)}>{item}</button>
+                ))}
+              </div>
+              <div className="rooms-tracks">
+                {!mood && (
+                  <button type="button" className={sound.music === null ? 'rooms-track is-on' : 'rooms-track'} aria-pressed={sound.music === null} onClick={() => setSound({ music: null })}>
+                    <span className="rooms-track-dot is-silent" aria-hidden="true" />
+                    <span><strong>No music</strong><small>Silence</small></span>
+                  </button>
+                )}
+                {tracks.map((track) => (
+                  <button key={track.id} type="button" className={sound.music === track.id ? 'rooms-track is-on' : 'rooms-track'} aria-pressed={sound.music === track.id} onClick={() => setSound({ music: track.id })}>
+                    <span className="rooms-track-dot" aria-hidden="true"><Play size={12} fill="currentColor" /></span>
+                    <span><strong>{track.name}</strong><small>{track.mood} · {track.length}</small></span>
+                  </button>
+                ))}
+              </div>
+              <div className="rooms-choice">
+                <span className="rooms-choice-label">Volume</span>
+                <div className="rooms-choice-options">
+                  {VOLUME_OPTIONS.map((option) => (
+                    <button key={option} type="button" className={`rooms-choice-option ${option === sound.volume ? 'rooms-choice-on' : ''}`} aria-pressed={option === sound.volume} onClick={() => setSound({ volume: option })}>
+                      {option}
                     </button>
                   ))}
                 </div>
-              )}
-              <p className="rooms-kinds-note">{fromTeacher ? 'Only rooms your teacher picked. ' : ''}A door appears on the shared wall.</p>
-            </div>
-          )}
-          {/* NOTE: where the room just added went */}
-          {justAdded && justAddedRoom && (
-            <p className="rooms-note">
-              {labelOf(justAddedRoom.id)} was added {justAdded.words}. Click it to start building there.
-            </p>
-          )}
-          {/* VISIT ORDER: the order visitors see the rooms; the arrows move the room being edited */}
-          {project.scenes.length > 1 && (
-            <div className="room-order">
-              <span className="room-order-label">Visit order</span>
-              <div className="room-list">
-                {project.scenes.map((item, index) => (
-                  <span key={item.id} className={index === currentIndex ? 'room-chip is-selected' : 'room-chip'}>
-                    <button type="button" className="room-chip-name" onClick={() => goTo(item.id)} title={`Go to ${labelOf(item.id)}`}>
-                      <span className="room-chip-number">{index + 1}</span>{item.name}
-                    </button>
-                  </span>
-                ))}
               </div>
-              <button type="button" className="room-order-move" disabled={currentIndex === 0} onClick={() => onMoveRoom(current.id, -1)} title="Visit this room earlier" aria-label="Visit this room earlier"><ChevronLeft size={16} /></button>
-              <button type="button" className="room-order-move" disabled={currentIndex === project.scenes.length - 1} onClick={() => onMoveRoom(current.id, 1)} title="Visit this room later" aria-label="Visit this room later"><ChevronRight size={16} /></button>
+              <p className="rooms-foot">From VThere sound packs: {MUSIC_PACKS.join(', ')}</p>
             </div>
           )}
-          {/* DELETE the room being edited (never the only room), after a "Delete?" check */}
-          {project.scenes.length > 1 && (confirmDeleteId === current.id ? (
-            <div className="rooms-delete confirm">
-              <span>
-                Delete {labelOf(current.id)}
-                {current.objects.length > 0 ? ` and its ${current.objects.length} thing${current.objects.length === 1 ? '' : 's'}` : ''}?
-              </span>
-              <button type="button" className="rooms-delete-yes" onClick={() => deleteRoom(current.id)}>Delete</button>
-              <button type="button" className="rooms-delete-no" onClick={() => setConfirmDeleteId(null)}>Keep</button>
+
+          {tab === 'tour' && (
+            <div className="rooms-section">{/* TOUR: this room's stops, in order, each on or off (saved on the room) */}
+              {stops.length === 0 ? (
+                <p className="rooms-sub">No exhibits in {current.name} yet. Add one from the Exhibits tab and it joins the tour.</p>
+              ) : (
+                <ol className="rooms-stops">
+                  {stops.map((stop, index) => (
+                    <li key={stop.object.id} className={stop.on ? 'rooms-stop' : 'rooms-stop is-off'}>
+                      <span className="rooms-stop-number" aria-hidden="true">{stop.on ? stopNumbers[index] : '–'}</span>
+                      <span className="rooms-stop-text">
+                        <strong>{stop.object.name}</strong>
+                        <small>{stopNote(stop)}</small>
+                      </span>
+                      <button type="button" className="rooms-stop-move" disabled={index === 0} onClick={() => moveStop(index, -1)} title={`Visit ${stop.object.name} earlier`} aria-label={`Visit ${stop.object.name} earlier`}><ChevronUp size={16} /></button>
+                      <button type="button" className="rooms-stop-move" disabled={index === stops.length - 1} onClick={() => moveStop(index, 1)} title={`Visit ${stop.object.name} later`} aria-label={`Visit ${stop.object.name} later`}><ChevronDown size={16} /></button>
+                      <button type="button" role="switch" aria-checked={stop.on} aria-label={`Stop at ${stop.object.name}`} className={stop.on ? 'rooms-switch is-on' : 'rooms-switch'} onClick={() => switchStop(index)}><span /></button>
+                    </li>
+                  ))}
+                </ol>
+              )}
+              <p className="rooms-note">The tour visits each exhibit in this room in order, facing it, starting at 1. Change the order or switch stops off here.</p>
             </div>
-          ) : (
-            <div className="rooms-delete">
-              <button type="button" className="rooms-delete-ask" onClick={() => setConfirmDeleteId(current.id)}>
-                <X size={13} /> Delete {labelOf(current.id)}
-              </button>
-            </div>
-          ))}
-          <div className="rooms-music">{/* BACKGROUND MUSIC for the room being edited (on screen only for now) */}
-            <div className="rooms-music-head">
-              <Music size={18} />
-              <h3>Background music · {current.name}</h3>
-            </div>
-            <p className="rooms-sub">Loops softly while visitors are in this room.</p>
-            <RoomChoiceRow label="Music" options={MUSIC_OPTIONS} value={sound.music} onPick={(music) => setSound({ music })} />
-            <RoomChoiceRow label="Volume" options={VOLUME_OPTIONS} value={sound.volume} onPick={(volume) => setSound({ volume })} />
-          </div>
-          <div className="rooms-material">{/* MATERIAL for the room being edited: saved on the room, and the viewport swaps the textures straight away */}
-            <div className="rooms-material-head">
-              <Palette size={18} />
-              <h3>Material · {current.name}</h3>
-            </div>
-            <p className="rooms-sub">How the walls and floor of this room look.</p>
-            <RoomChoiceRow label="Walls" options={ROOM_STYLE_OPTIONS} value={styleOf(surfaces.walls)} onPick={(walls) => onSetSurfaces(current.id, { walls })} />
-            <RoomChoiceRow label="Floor" options={ROOM_STYLE_OPTIONS} value={styleOf(surfaces.floor)} onPick={(floor) => onSetSurfaces(current.id, { floor })} />
-          </div>
-          <p className="room-popup-note">Click a room above, or its door label in the room, to go there. In Play, visitors walk through the door.</p>
+          )}
         </div>
       )}
-    </div>
-  )
-}
-
-// a label, then a row of buttons where the picked one is purple
-function RoomChoiceRow<T extends string>({ label, options, value, onPick }: { label: string; options: readonly T[]; value: T; onPick: (value: T) => void }) {
-  return (
-    <div className="rooms-choice">
-      <span className="rooms-choice-label">{label}</span>
-      <div className="rooms-choice-options">
-        {options.map((option) => (
-          <button
-            key={option}
-            type="button"
-            className={`rooms-choice-option ${option === value ? 'rooms-choice-on' : ''}`}
-            onClick={() => onPick(option)}
-          >
-            {option}
-          </button>
-        ))}
-      </div>
     </div>
   )
 }
