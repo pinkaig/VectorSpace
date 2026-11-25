@@ -413,7 +413,7 @@ const Viewport = forwardRef<ViewportHandle, ViewportProps>(function Viewport(
     setViewPreset: () => {}, zoomBy: () => {}, focusSelected: () => {}, frameAll: () => {},
   })
   // Set by the setup effect; the info card's side of Play: where its thing is on screen, and Look closer (TextPanelHost).
-  const cardViewRef = useRef<CardView>({ boxFor: () => null, lookCloser: () => {} })
+  const cardViewRef = useRef<CardView>({ boxFor: () => null, hasThing: () => false, lookCloser: () => {} })
   // Set by the setup effect; play-mode movement the runtime's controls call through the handle.
   const playActionsRef = useRef<Pick<ViewportHandle, 'goToSpot' | 'spotScreenPoint' | 'focusHotspot' | 'clickObject'>>({
     goToSpot: () => {}, spotScreenPoint: () => null, focusHotspot: () => {}, clickObject: () => {},
@@ -876,6 +876,8 @@ const Viewport = forwardRef<ViewportHandle, ViewportProps>(function Viewport(
         const frame = mount.getBoundingClientRect()
         return { left: box.left + frame.left, right: box.right + frame.left, top: box.top + frame.top, bottom: box.bottom + frame.top }
       },
+      hasThing: (attachmentId) =>
+        dataRef.current.runtimeMode === 'play' && !!panelOwner(dataRef.current.objects as readonly SceneObject[], attachmentId),
       lookCloser: (attachmentId) => {
         const owner = panelOwner(dataRef.current.objects as readonly SceneObject[], attachmentId)
         if (owner && dataRef.current.runtimeMode === 'play') playMovement.goToSpot(owner.id)
@@ -1245,7 +1247,7 @@ const Viewport = forwardRef<ViewportHandle, ViewportProps>(function Viewport(
       hotspots.dispose()
       wallFade.dispose()
       playActionsRef.current = { goToSpot: () => {}, spotScreenPoint: () => null, focusHotspot: () => {}, clickObject: () => {} }
-      cardViewRef.current = { boxFor: () => null, lookCloser: () => {} }
+      cardViewRef.current = { boxFor: () => null, hasThing: () => false, lookCloser: () => {} }
       localBoundsRef.current = () => null
       floorHeightRef.current = () => 0
       floorAcrossRef.current = () => Infinity

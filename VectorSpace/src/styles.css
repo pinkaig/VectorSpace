@@ -2554,6 +2554,8 @@ button:disabled {
 }
 .text-card[data-side='right']::before { left: -9px; }
 .text-card[data-side='left']::before { right: -9px; }
+/* its thing is out of sight: the card waits at the screen edge with nothing to point at */
+.text-card[data-side][data-away]::before { display: none; }
 /* phones: a sheet at the bottom, so the thing stays in view above it */
 @media (max-width: 719px) {
   .text-panel.text-card {

@@ -211,3 +211,41 @@ test('rules switch a hotspot off and on (hideHotspot / showHotspot)', async ({ p
   expect(await findHotspotDot(page)).toBeNull()
   await expect.poll(async () => (await findHotspotDot(page)) !== null, { timeout: 8000 }).toBe(true)
 })
+
+test('a card a rule opens offers Look closer even when its thing is behind the visitor, and waits at the edge while it is out of sight', async ({ page }) => {
+  const project = structuredClone(demoProject) as { rules: unknown[]; scenes: { zones: unknown[]; objects: { id: string; attachments?: { id: string; presentation?: Record<string, unknown> }[] }[] }[] }
+  project.rules = [{ id: 'card-on-start', triggers: ['sceneStart'], actions: [{ kind: 'showPanel', params: { attachmentId: 'att-welcome' } }] }]
+  project.scenes[0].zones = []
+  Object.assign(project.scenes[0], { startCamera: { position: [0, 1.6, 4], target: [0, 1.2, 0] } })
+  const thing = project.scenes[0].objects[0]
+  Object.assign(thing, { transform: { position: [0, 0.55, 5], rotation: [0, 0, 0], scale: [1, 1, 1] } }) // behind the visitor
+  thing.attachments = thing.attachments!.filter((item) => item.id === 'att-welcome')
+  thing.attachments[0].presentation = { mode: 'card', title: 'Meet the T-rex' }
+  await page.addInitScript((value) => {
+    localStorage.setItem('vectorspace-project-v1', JSON.stringify(value))
+  }, project)
+
+  await openEditor(page)
+  await page.getByRole('button', { name: 'Play', exact: true }).click()
+  const card = page.getByRole('dialog', { name: 'Meet the T-rex' })
+  await expect(card).toBeVisible()
+  await expect(card).not.toHaveAttribute('data-side', /.+/) // its thing hasn't been seen: the usual place
+  await card.getByRole('button', { name: 'Look closer' }).click()
+  await expect(card).toHaveAttribute('data-side', /left|right/, { timeout: 8000 }) // walked round to face it
+  await expect(card).not.toHaveAttribute('data-away', /.*/)
+
+  // look the other way: the card waits at its screen edge, with no pointer
+  await page.waitForTimeout(2500)
+  const canvas = await page.locator('.play-stage canvas').first().boundingBox()
+  const from = { x: canvas!.x + canvas!.width * 0.75, y: canvas!.y + canvas!.height * 0.5 } // clear of the card
+  await page.mouse.move(from.x, from.y)
+  await page.mouse.down()
+  for (let step = 1; step <= 30; step++) await page.mouse.move(from.x - step * 25, from.y)
+  await page.mouse.up()
+  await expect(card).toHaveAttribute('data-away', '')
+  const side = await card.getAttribute('data-side')
+  const box = (await card.boundingBox())!
+  const width = page.viewportSize()!.width
+  if (side === 'right') expect(width - (box.x + box.width)).toBeLessThan(30)
+  else expect(box.x).toBeLessThan(30)
+})

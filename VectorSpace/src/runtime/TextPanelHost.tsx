@@ -31,6 +31,8 @@ import { handlePanelKey } from './panelKeys'
 export interface CardView {
   /** The thing's outline in window pixels; null when it has none or is out of sight. */
   boxFor(attachmentId: string): { left: number; right: number; top: number; bottom: number } | null
+  /** The card belongs to a thing in the room, whether or not the visitor can see it right now. */
+  hasThing(attachmentId: string): boolean
   /** Walks the visitor up to the thing. */
   lookCloser(attachmentId: string): void
 }
@@ -50,16 +52,28 @@ function useBesideThing(dialogRef: RefObject<HTMLDivElement | null>, cardView: R
     let side: 'left' | 'right' | null = null
     const place = () => {
       frame = requestAnimationFrame(place)
-      const box = window.innerWidth >= NARROW ? cardView.current.boxFor(attachmentId) : null
-      if (!box) return // out of sight: it stays where it was
-      side ??= window.innerWidth - box.right >= box.left ? 'right' : 'left'
+      if (window.innerWidth < NARROW) return // phones: the card stays at the bottom (styles.css)
+      const box = cardView.current.boxFor(attachmentId)
       const width = dialog.offsetWidth
       const height = dialog.offsetHeight
+      if (!box) {
+        // out of sight: wait at the screen edge on its side, with no pointer, until the thing comes back.
+        // A card whose thing hasn't been seen yet keeps its usual place.
+        if (!side) return
+        const x = side === 'right' ? window.innerWidth - width - EDGE : EDGE
+        const top = Number(dialog.dataset.top ?? TOP_CLEAR)
+        dialog.dataset.away = ''
+        dialog.style.transform = `translate(${Math.round(x)}px, ${Math.round(top)}px)`
+        return
+      }
+      delete dialog.dataset.away
+      side ??= window.innerWidth - box.right >= box.left ? 'right' : 'left'
       const wanted = side === 'right' ? box.right + CARD_GAP : box.left - CARD_GAP - width
       const x = Math.max(EDGE, Math.min(window.innerWidth - width - EDGE, wanted))
       const middle = (box.top + box.bottom) / 2
       const y = Math.max(EDGE, Math.min(window.innerHeight - height - EDGE, Math.max(TOP_CLEAR, middle - height / 2)))
       dialog.dataset.side = side
+      dialog.dataset.top = String(Math.round(y))
       dialog.style.transform = `translate(${Math.round(x)}px, ${Math.round(y)}px)`
       dialog.style.setProperty('--pointer-y', `${Math.round(Math.max(28, Math.min(height - 28, middle - y)))}px`)
     }
@@ -67,6 +81,7 @@ function useBesideThing(dialogRef: RefObject<HTMLDivElement | null>, cardView: R
     const clear = () => {
       if (window.innerWidth >= NARROW) return
       delete dialog.dataset.side
+      delete dialog.dataset.away
       dialog.style.transform = ''
     }
     window.addEventListener('resize', clear)
@@ -144,8 +159,8 @@ function PanelDialog({ panel, nodes, modal, cardView, onClose }: {
   const headingId = `${panel.id}-title`
   const isCard = panel.mode === 'card'
   useBesideThing(dialogRef, cardView, panel.attachmentId, isCard && !modal)
-  // asked once: whether this card has a thing to walk up to
-  const [hasThing] = useState(() => isCard && !!cardView?.current.boxFor(panel.attachmentId))
+  // asked once: whether this card has a thing to walk up to (it may be behind the visitor)
+  const [hasThing] = useState(() => isCard && !!cardView?.current.hasThing(panel.attachmentId))
   return (
     <div
       ref={dialogRef}
