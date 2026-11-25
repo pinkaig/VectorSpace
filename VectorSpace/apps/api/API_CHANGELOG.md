@@ -12,6 +12,17 @@ The rules:
 - `/health` stays unversioned for the infrastructure probes (Render `healthCheckPath`, Docker
   `HEALTHCHECK`). `/api/v1/health` is the same answer for clients.
 
+## v1, rooms "New" badge seen (24 Nov 2026)
+
+- `GET /api/v1/me` answers a new field, `rooms_new_seen` (boolean): this account has already pressed
+  the editor's rooms button, so its "New" badge is no longer shown. Existing accounts start at
+  `false` (migration 0014).
+- Added `POST /api/v1/me/rooms-new-seen` (any signed-in account, no body): sets `rooms_new_seen` to
+  `true` and answers **204**. Setting it again is harmless. Nothing turns it back off.
+- Clients: the editor shows the badge only when `rooms_new_seen` is `false`, then calls the POST the
+  first time the rooms button is pressed. A client that ignores the field keeps working.
+- Postman collection: two requests added to the Me folder (write requests).
+
 ## v1, tutorial seen (16 Nov 2026)
 
 - `GET /api/v1/me` answers a new field, `tutorial_seen` (boolean): the editor's "Getting started"

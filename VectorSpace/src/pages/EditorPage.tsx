@@ -46,7 +46,8 @@ import { MissionBriefPanel } from '../sections/missionBrief/MissionBriefPanel'
 import { exhibitsFrom } from '../mission/checkTodo'
 import { KickoffTutorial, markTutorialSeen, tutorialSeen } from '../sections/tutorial/KickoffTutorial'
 import { apiUrl } from '../api/client'
-import { fetchTutorialSeen, saveTutorialSeen } from '../api/tutorial'
+import { fetchSeenFlags, saveRoomsNewSeen, saveTutorialSeen } from '../api/tutorial'
+import { markRoomsNewSeen, roomsNewSeen } from '../sections/tutorial/roomsNewBadge'
 import { ReactionsTip } from '../sections/tutorial/ReactionsTip'
 import { SpotlightTour, tourStops } from '../sections/tutorial/SpotlightTour'
 import { ZonesTip, markZonesTipSeen, zonesTipSeen } from '../sections/tutorial/ZonesTip'
@@ -495,14 +496,20 @@ export default function EditorPage({ start, preview = false }: { start?: Project
   // project). After that it stays on screen, so reopening the tutorial with "?" keeps it open
   // or folded the way the student left it.
   const [briefReady, setBriefReady] = useState(() => !seenOnAccount && tutorialSeen())
+  // The rooms button's "New" badge: saved on the account like the tutorial; hidden until /me answers
+  const [roomsNewOpen, setRoomsNewOpen] = useState(() => !seenOnAccount && !roomsNewSeen())
   // Ask the account once when the editor opens. Until it answers, neither the tips nor the brief
   // show. If it cannot be asked, skip the tips rather than repeat them to someone who saw them.
   const askedAccountRef = useRef(false)
   useEffect(() => {
     if (!seenOnAccount || askedAccountRef.current) return
     askedAccountRef.current = true
-    fetchTutorialSeen(getToken).then(
-      (seen) => (seen ? setBriefReady(true) : setTutorialOpen(true)),
+    fetchSeenFlags(getToken).then(
+      (seen) => {
+        if (seen.tutorialSeen) setBriefReady(true)
+        else setTutorialOpen(true)
+        if (!seen.roomsNewSeen) setRoomsNewOpen(true)
+      },
       () => setBriefReady(true),
     )
   }, [seenOnAccount, getToken])
@@ -516,6 +523,13 @@ export default function EditorPage({ start, preview = false }: { start?: Project
     if (seenOnAccount) saveTutorialSeen(getToken).catch(() => {})
     else markTutorialSeen()
   }, [preview, briefReady, seenOnAccount, getToken])
+  // First press of the rooms button: hide the badge and save it (a preview only hides it)
+  const pressRoomsNew = useCallback(() => {
+    setRoomsNewOpen(false)
+    if (preview) return
+    if (seenOnAccount) saveRoomsNewSeen(getToken).catch(() => {})
+    else markRoomsNewSeen()
+  }, [preview, seenOnAccount, getToken])
   // the Step 3 tip ("Make things happen"): only opened from "?" → Make it react, never on its own
   const [reactionsTipOpen, setReactionsTipOpen] = useState(false)
   const closeReactionsTip = useCallback(() => setReactionsTipOpen(false), [])
@@ -905,6 +919,8 @@ export default function EditorPage({ start, preview = false }: { start?: Project
           onMoveRoom={moveSceneInOrder}
           onRenameRoom={renameScene}
           onSetSurfaces={setSceneSurfaces}
+          showNew={roomsNewOpen}
+          onNewSeen={pressRoomsNew}
         />
         <span className="topbar-divider" />
         {/* Tutorial steps: the one being viewed shows its label, the rest only their number
@@ -1240,6 +1256,20 @@ export default function EditorPage({ start, preview = false }: { start?: Project
                 </div>
               </div>
             )}
+            {/* the dark step notice: just above the controls below */}
+            {pickedSpot ? (
+              <div className="step-notice" role="status">
+                Spot {spots.indexOf(pickedSpot) + 1}{pickedSpot.text ? ` · ${pickedSpot.text}` : ''}: {onPickedSpot
+                  ? `pick something from the catalogue to swap the ${onPickedSpot.name}.`
+                  : 'pick something from the catalogue to put here.'}
+                <button onClick={() => setPickedSpotId(null)} aria-label="Let go of this spot">×</button>
+              </div>
+            ) : stepNotice && (
+              <div className="step-notice" role="status">
+                {stepNotice}
+                <button onClick={() => setStepNotice(null)} aria-label="Dismiss">×</button>
+              </div>
+            )}
             <div className="float-group">
               <button className="float-button icon" disabled={cameraMode !== 'orbit'} onClick={() => viewportRef.current?.zoomBy(0.8)} title="Zoom in">+</button>
               <button className="float-button icon" disabled={cameraMode !== 'orbit'} onClick={() => viewportRef.current?.zoomBy(1.25)} title="Zoom out">−</button>
@@ -1288,19 +1318,6 @@ export default function EditorPage({ start, preview = false }: { start?: Project
           ) : (
             <button className="sent-back-chip" onClick={() => setSentBackOpen(true)}>Teacher's comment</button>
           )
-        )}
-        {pickedSpot ? (
-          <div className="step-notice" role="status">
-            Spot {spots.indexOf(pickedSpot) + 1}{pickedSpot.text ? ` · ${pickedSpot.text}` : ''}: {onPickedSpot
-              ? `pick something from the catalogue to swap the ${onPickedSpot.name}.`
-              : 'pick something from the catalogue to put here.'}
-            <button onClick={() => setPickedSpotId(null)} aria-label="Let go of this spot">×</button>
-          </div>
-        ) : stepNotice && (
-          <div className="step-notice" role="status">
-            {stepNotice}
-            <button onClick={() => setStepNotice(null)} aria-label="Dismiss">×</button>
-          </div>
         )}
         {/* clicking a thing opens the panel on the tab of the step being worked on; it slides open
             and shut (styles.css) and stays mounted while shut so it can slide */}
@@ -1571,6 +1588,9 @@ interface RoomPopupProps {
   onRenameRoom: (sceneId: string, name: string) => void
   // change a room's wall and/or floor style
   onSetSurfaces: (sceneId: string, change: Partial<RoomSurfaces>) => void
+  // the "New" badge, and the press that clears it
+  showNew: boolean
+  onNewSeen: () => void
 }
 
 // Fits the room box; the project file itself allows up to 200 characters.
@@ -1592,7 +1612,7 @@ const DEFAULT_ROOM_SOUND: RoomSound = { music: 'Museum hum', volume: 'Quiet' }
 const KIND_TONES = ['blue', 'green', 'peach', 'lilac', 'rose', 'sky']
 const kindTone = (environmentId: string) => KIND_TONES[Math.max(0, environmentLibrary.findIndex((env) => env.id === environmentId)) % KIND_TONES.length]
 
-function SceneRoomPopUp({ project, roomKinds, fromTeacher, onSelectScene, onAddRoom, onDeleteRoom, onMoveRoom, onRenameRoom, onSetSurfaces }: RoomPopupProps) {
+function SceneRoomPopUp({ project, roomKinds, fromTeacher, onSelectScene, onAddRoom, onDeleteRoom, onMoveRoom, onRenameRoom, onSetSurfaces, showNew, onNewSeen }: RoomPopupProps) {
   const [isOpen, setIsOpen] = useState(false)
   // the empty cell whose "+" was tapped, waiting on "What kind of room?"; null when not adding
   const [addingAt, setAddingAt] = useState<{ cell: RoomCell; words: string } | null>(null)
@@ -1727,11 +1747,12 @@ function SceneRoomPopUp({ project, roomKinds, fromTeacher, onSelectScene, onAddR
   return (
     <div className="rooms-anchor" ref={anchorRef}>
       <Link to={home} className="rooms-home" title="Back to home"><Box size={20} /></Link>{/* THE CUBE: back to the home page (the editor saves as you go, so nothing is lost) */}
-      <button type="button" className="rooms-trigger" data-tour="rooms" onClick={() => setIsOpen(!isOpen)} aria-expanded={isOpen}>{/* THE BUTTON: project name, then which room is being edited; opens "Your rooms" */}
+      <button type="button" className="rooms-trigger" data-tour="rooms" onClick={() => { if (showNew) onNewSeen(); setIsOpen(!isOpen) }} aria-expanded={isOpen}>{/* THE BUTTON: project name, then which room is being edited; opens "Your rooms" */}
         <span className="rooms-trigger-text">
           <strong>{project.name}</strong>
           <span className="rooms-trigger-room">
             {labelOf(current.id)}{project.scenes.length > 1 ? ` (${project.scenes.length} rooms)` : ''} <ChevronDown size={14} />
+            {showNew && <span className="rooms-new-badge">New</span>}
           </span>
         </span>
       </button>
@@ -1857,4 +1878,4 @@ function RoomChoiceRow<T extends string>({ label, options, value, onPick }: { la
       </div>
     </div>
   )
-}
+}
