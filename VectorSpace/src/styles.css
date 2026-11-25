@@ -2527,15 +2527,140 @@ button:disabled {
 /* Info card (mode 'card'): a softer, rounder panel with its media under the title.
    Long text scrolls inside .text-panel-body, so the title and media stay in view. */
 .text-panel.text-card {
-  width: min(480px, 100%);
-  border-radius: var(--radius);
+  width: min(400px, 100%);
+  border-color: transparent;
+  border-radius: var(--radius-popup);
+  box-shadow: 0 12px 36px rgba(31, 27, 58, 0.22);
+}
+.text-panel.text-card:focus {
+  outline: none;
 }
 .text-card .text-panel-header {
+  align-items: center;
+  padding: 20px 20px 14px;
   border-bottom: none;
 }
 .text-card .text-panel-header h2 {
-  font-size: 18px;
+  min-width: 0;
+  font-family: var(--font-heading);
+  font-size: 24px;
+  font-weight: 600;
+  line-height: 1.15;
+  color: var(--ink);
+  overflow-wrap: anywhere;
 }
+.text-card .text-panel-close {
+  width: 44px;
+  height: 44px;
+  border-radius: var(--radius-btn-lg);
+  background: var(--bg-app);
+  color: var(--ink);
+  cursor: pointer;
+}
+.text-card .media-view {
+  margin: 0 20px;
+}
+.text-card .media-view-image,
+.text-card .media-view-video,
+.text-card .media-view-embed,
+.text-card .media-view-loading,
+.text-card .media-view-fallback {
+  border-radius: var(--radius-box);
+}
+.text-card .media-view-image {
+  background: #FDE8D2;
+}
+.text-card .text-panel-body {
+  padding: 14px 20px 20px;
+  font-size: 16px;
+  font-weight: 600;
+  line-height: 1.5;
+  color: var(--ink-2);
+}
+.text-card .text-panel-body:empty {
+  padding: 0 0 6px;
+}
+.text-card-closer {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  height: 48px;
+  margin: 0 20px 20px;
+  border: 1px solid #B9D3F2;
+  border-radius: var(--radius-btn-lg);
+  background: #EAF3FE;
+  color: #1B4A91;
+  font-family: var(--font-body);
+  font-size: 16px;
+  font-weight: 800;
+  cursor: pointer;
+}
+.text-card-closer:hover {
+  background: #DCEBFC;
+}
+/* beside its thing, with a pointer toward it; useBesideThing sets the place */
+.text-panel.text-card[data-side] {
+  position: fixed;
+  top: 0;
+  left: 0;
+  margin: 0;
+}
+.text-card[data-side]::before {
+  content: '';
+  position: absolute;
+  top: var(--pointer-y, 50%);
+  width: 18px;
+  height: 18px;
+  background: var(--White);
+  transform: translateY(-50%) rotate(45deg);
+}
+.text-card[data-side='right']::before { left: -9px; }
+.text-card[data-side='left']::before { right: -9px; }
+/* its thing is out of sight: the card waits at the screen edge with nothing to point at */
+.text-card[data-side][data-away]::before { display: none; }
+/* phones: a sheet at the bottom, so the thing stays in view above it */
+@media (max-width: 719px) {
+  .text-panel.text-card {
+    align-self: end;
+    max-height: 52vh;
+  }
+}
+/* Hotspots: the dots are drawn in the 3D room (viewport/playHotspots.ts). The keyboard buttons
+   these styles were for are switched off in RuntimeView.tsx; kept here to bring back with them.
+.play-hotspot-keys {
+  position: absolute;
+  left: 50%;
+  bottom: 96px;
+  z-index: 3;
+  transform: translateX(-50%);
+}
+.play-hotspot-key:not(:focus) {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+.play-hotspot-key:focus {
+  padding: 10px 18px;
+  border: 3px solid var(--White);
+  border-radius: 999px;
+  background: #E0436B;
+  color: var(--White);
+  font: inherit;
+  font-weight: 700;
+  white-space: nowrap;
+  box-shadow: 0 2px 8px rgba(31, 27, 58, 0.25);
+  cursor: pointer;
+}
+.play-hotspot-key:focus-visible {
+  outline: 3px solid var(--accent);
+  outline-offset: 3px;
+}
+*/
 /* MediaView: the media slot and its caption (placeholder box until the media track lands) */
 .media-view {
   flex: none;
@@ -3111,27 +3236,6 @@ button:disabled {
   .save-toast { animation: none; }
 }
 
-/* step 2, per thing: a green tick once it has a fact card, an open amber ring until then */
-.info-status {
-  flex: 0 0 auto;
-  display: inline-grid;
-  place-items: center;
-  width: 16px;
-  height: 16px;
-  margin-left: 6px;
-  border-radius: 50%;
-  box-sizing: border-box;
-}
-
-.info-status.done {
-  background: #2E9E6A;
-  color: #FFFFFF;
-}
-
-.info-status.todo {
-  border: 2px solid #E3A93B;
-}
-
 .things-info-count {
   margin-left: 6px;
   color: #165E3D;
@@ -3164,15 +3268,46 @@ button:disabled {
   min-width: 0;
 }
 
-.sent-back-banner strong {
-  font-size: 14px;
+.sent-back-icon {
+  display: grid;
+  place-items: center;
+  flex: 0 0 auto;
+  width: 40px;
+  height: 40px;
+  border-radius: var(--radius-btn);
+  background: var(--amber-500);
+  color: var(--surface);
 }
 
+.sent-back-banner strong {
+  font-family: var(--font-heading);
+  font-size: 17px;
+  font-weight: 600;
+}
+
+.sent-back-grade {
+  display: inline-block;
+  margin-left: 8px;
+  padding: 2px 10px;
+  border-radius: var(--radius-pill);
+  background: var(--surface);
+  font-size: 12px;
+  font-weight: 800;
+}
+
+/* the teacher's own words: white box, long comments scroll */
 .sent-back-banner p {
-  margin: 4px 0 0;
-  font-size: 14px;
-  line-height: 1.4;
+  max-height: 30vh;
+  margin: 8px 0 0;
+  padding: 10px 12px;
+  overflow-y: auto;
+  border-radius: var(--radius-btn);
+  background: var(--surface);
+  color: var(--ink);
+  font-size: 15px;
+  line-height: 1.5;
   white-space: pre-wrap;
+  overflow-wrap: anywhere;
 }
 
 .sent-back-banner button {

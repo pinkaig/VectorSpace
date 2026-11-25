@@ -104,6 +104,9 @@ export interface ViewportInteractionCallbacks {
   // Play mode, Tap to go: a click that hit no object, as a world ray; the viewport walks
   // the visitor to where it meets the floor.
   tapFloor?: (ray: THREE.Ray) => void
+  // Play mode: the hotspot dot under the ray (playHotspots.ts), as its thing's id and distance.
+  // A dot nearer than any thing counts as clicking (or hovering) its thing.
+  pickHotspot?: (raycaster: THREE.Raycaster) => { objectId: string; distance: number } | null
 }
 
 export interface ViewportInteractionInput {
@@ -192,11 +195,13 @@ export const createViewportInteractionController = (input: ViewportInteractionIn
     // An object whose asset is still resolving or has failed has no confirmed
     // visual representation yet, so it must not be selectable or draggable.
     const { unpickableAssetIds, runtimeActive } = callbacks.getData()
+    const hotspot = runtimeActive ? callbacks.pickHotspot?.(raycaster) ?? null : null
     // Recursive because objects nest (parentId) and a `model` artefact is a Group of
     // sub-meshes; each hit is walked up to the nearest ancestor stamped with
     // userData.entityId, then checked for pickability. Non-pickable hits are skipped
     // so an object behind a disabled/unresolved one can still be selected.
     for (const hit of raycaster.intersectObjects(objectsGroup.children, true)) {
+      if (hotspot && hit.distance > hotspot.distance) break
       let node: THREE.Object3D | null = hit.object
       while (node && node.userData.entityId === undefined) node = node.parent
       if (!node || !hit.object.visible) continue
@@ -206,7 +211,7 @@ export const createViewportInteractionController = (input: ViewportInteractionIn
       if (unpickableAssetIds.has(node.userData.entityId as string)) continue
       return node
     }
-    return null
+    return hotspot ? objectsGroup.getObjectByName(hotspot.objectId) ?? null : null
   }
 
   // Gizmo hits are kept separate from artefact hits because they start a

@@ -1,15 +1,39 @@
-
 /**
  * @file       serializer.ts
  * @project    Spatial Experience Builder
  * @author     Sherman Goh Wee Hao
  * @author     Goh Pin Kai
- * @brief      Handles project JSON serialization, validation, import,
- *             export, local storage, and draft recovery.
+ * @author     Weian Ching
+ * @author     Daniel Tee
+ * @author     Chloe Lau Rey En
+ * @date       2026-09-13
+ * @reviewed   2026-11-25
+ * @brief      Project JSON serialization, validation, import, export, and draft recovery.
+ *
+ * @responsibility
+ * Converts ProjectData to and from JSON, validates untrusted project input,
+ * and manages current and backup browser draft records.
+ *
+ * @inputs
+ * ProjectData, JSON strings, browser File values, and localStorage records.
+ *
+ * @outputs
+ * Validated ProjectData, persistence results, downloaded JSON, and errors
+ * describing rejected input or failed storage operations.
+ *
+ * @members
+ * PersistenceResult, ProjectLoadSource, ProjectLoadResult, ProjectSharing,
+ * MAX_PROJECT_FILE_BYTES, MAX_CARD_FIELDS, MAX_FIELD_ANSWER, serializeProject,
+ * deserializeProject, importProjectFile, loadProjectWithSource, loadProject,
+ * saveProject, downloadProject, and copyProject.
+ * Validation (on load only) covers the object hierarchy, zones and zones in zones,
+ * suggested spots, room surfaces, tour stops, rules, audio, attachments and cards,
+ * text assets, the mission brief and card tasks, and the environment.
  *
  * @copyright  Copyright (C) 2026 DigiPen Institute of Technology.
  *             Reproduction or disclosure of this file or its contents without the
  *             prior written consent of DigiPen Institute of Technology is prohibited.
+ *
  * @documentation
  * Larger system guide: https://github.com/gsherman01/Project5_Team17_DoReMi-yaki/wiki/Project-Serialization
  * Links point at the project wiki; migration is still in progress.
@@ -43,10 +67,11 @@ const MAX_TEXT_ASSET_BYTES = 65_536
 const MAX_PROJECT_TEXT_BYTES = 524_288
 // card captions and alt text are a line or two, never a second text body
 const MAX_CAPTION_LENGTH = 500
-const MAX_CARD_FIELDS = 50
+// exported so the card editor checks the same numbers before it saves (cardEditorOperations.ts)
+export const MAX_CARD_FIELDS = 50
 // a teacher's fixed words can run longer than a label; a student's answer longer still
 const MAX_FIELD_TEXT = 500
-const MAX_FIELD_ANSWER = 2000
+export const MAX_FIELD_ANSWER = 2000
 const MAX_CARD_TASKS = 20
 // a brief is something a student reads at a glance; these are generous ceilings, not targets
 const MAX_BRIEF_ITEMS = 50

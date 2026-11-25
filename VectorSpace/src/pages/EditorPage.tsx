@@ -95,7 +95,7 @@ export const tutorialSteps: {step: TutorialStep; label:string}[] =[
  *   3 Make it react = the Reactions tab
  *   4 Play and share = Play (the step strip shows 4 while playing)
  * Every step can be opened at any time; a step turns green once it is done
- * (something placed, every thing has a fact card, at least one reaction).
+ * (something placed, every exhibit has a fact card, at least one reaction).
  */
 type EditStep = 1 | 2 | 3
 /**End of Tutorial assisting code for the UI */
@@ -552,29 +552,29 @@ export default function EditorPage({ start, preview = false }: { start?: Project
 
   // what each step still needs, for its green tick and for where a step click goes
   const roomRules = (project.rules ?? []).filter((rule) => scene.objects.some((object) => object.id === rule.objectId))
-  const needInfo = scene.objects.filter((object) => !findCard(project, object))
-  const withInfo = scene.objects.length - needInfo.length
   const hasInfo = (object: SceneObject) => !!findCard(project, object)
   const hasReaction = (object: SceneObject) => roomRules.some((rule) => rule.objectId === object.id)
-  // Make it react is about the exhibits; a room with none (the built-in models are tagged Misc
-  // and Signs) uses all its things, so the step still goes somewhere
+  // Add info and Make it react are about the exhibits, not the furniture; a room with none (the
+  // built-in models are tagged Misc and Signs) uses all its things, so the steps still go somewhere
   const exhibitAssetIds = new Set(assetsInCategory('exhibits', visibleAssets).map((asset) => asset.assetId))
   // the mission brief and Share popup count only these as exhibits ("Place 3 exhibits")
   const isExhibit = exhibitsFrom(exhibitAssetIds)
   const exhibits = scene.objects.filter((object) => exhibitAssetIds.has(object.assetId))
   const reactable = exhibits.length > 0 ? exhibits : scene.objects
+  const needInfo = reactable.filter((object) => !hasInfo(object))
+  const withInfo = reactable.length - needInfo.length
   const needReaction = reactable.filter((object) => !hasReaction(object))
   const withReaction = reactable.length - needReaction.length
   // with a thing selected, steps 2 and 3 show that thing's status; otherwise the whole room's
   const stepDone: Record<TutorialStep, boolean> = {
     1: scene.objects.length > 0,
-    2: selected ? hasInfo(selected) : scene.objects.length > 0 && needInfo.length === 0,
+    2: selected ? hasInfo(selected) : reactable.length > 0 && needInfo.length === 0,
     3: selected ? hasReaction(selected) : reactable.length > 0 && needReaction.length === 0,
     4: published,
   }
   // what a step's tooltip adds about its status
   const stepStatus = (n: TutorialStep) => {
-    if (n === 2 && scene.objects.length > 0) return selected ? `${selected.name} ${hasInfo(selected) ? 'has' : 'needs'} info` : `${withInfo} of ${scene.objects.length} things have info`
+    if (n === 2 && reactable.length > 0) return selected ? `${selected.name} ${hasInfo(selected) ? 'has' : 'needs'} info` : `${withInfo} of ${reactable.length} exhibits have info`
     if (n === 3 && reactable.length > 0) return selected ? `${selected.name} ${hasReaction(selected) ? 'has a reaction' : 'needs a reaction'}` : `${withReaction} of ${reactable.length} have a reaction`
     return null
   }
@@ -615,7 +615,7 @@ export default function EditorPage({ start, preview = false }: { start?: Project
       setReactionsTipOpen(true)
     }
     const next = n === 2
-      ? nextStepThing(scene.objects, hasInfo, selectedId, arriving)
+      ? nextStepThing(reactable, hasInfo, selectedId, arriving)
       : nextStepThing(reactable, hasReaction, selectedId, arriving)
     if (!next) {
       setStepNotice('Place something from the catalogue first.')
@@ -625,8 +625,8 @@ export default function EditorPage({ start, preview = false }: { start?: Project
     setFocusRequest((count) => count + 1)
     if (n === 2) {
       setStepNotice(needInfo.length > 0
-        ? `${needInfo.length} ${needInfo.length === 1 ? 'thing still needs' : 'things still need'} info. Now on ${next.name}.`
-        : `Every thing has info. Showing ${next.name}.`)
+        ? `${needInfo.length} ${needInfo.length === 1 ? 'exhibit still needs' : 'exhibits still need'} info. Now on ${next.name}.`
+        : `Every exhibit has info. Showing ${next.name}.`)
       return
     }
     setStepNotice(needReaction.length > 0
@@ -699,9 +699,6 @@ export default function EditorPage({ start, preview = false }: { start?: Project
       <input type="checkbox" className="tree-pick" checked={pickedIds.includes(row.object.id)} onChange={() => togglePick(row.object.id)} aria-label={`Pick ${row.object.name}`} title="Pick more than one thing" />
       <button className="tree-item-select" onClick={(event) => (event.shiftKey ? togglePick(row.object.id) : selectOnly(row.object.id))}>
         <span className={`object-dot ${row.object.assetKind}`} /><span className="tree-name">{row.object.name}</span>
-        {findCard(project, row.object)
-          ? <span className="info-status done" title="Has a fact card" aria-label="Has a fact card"><Check size={11} strokeWidth={3.5} /></span>
-          : <span className="info-status todo" title="No fact card yet" aria-label="No fact card yet" />}
         <span className="tree-chevron">›</span>
       </button>
     </div>
@@ -880,7 +877,7 @@ export default function EditorPage({ start, preview = false }: { start?: Project
           const viewing = n === (playing ? 4 : step)
           const colour = viewing ? 'viewing' : stepDone[n] ? 'green' : 'todo'
           // steps 2 and 3 count per thing
-          const progress = n === 2 && scene.objects.length > 0 ? ` · ${withInfo}/${scene.objects.length}`
+          const progress = n === 2 && reactable.length > 0 ? ` · ${withInfo}/${reactable.length}`
             : n === 3 && reactable.length > 0 ? ` · ${withReaction}/${reactable.length}` : ''
           const status = stepStatus(n)
           const title = `Step ${n}: ${label}${status ? ` (${status})` : ''}${stepDone[n] && !viewing ? ' (done)' : ''}`
@@ -1069,7 +1066,7 @@ export default function EditorPage({ start, preview = false }: { start?: Project
           <div className="floating-controls bottom-left">
             <div className="float-group things-in-room">
               <button className="float-button things-toggle" aria-expanded={thingsOpen} onClick={() => setThingsOpen((open) => !open)}>
-                Things in this room · {scene.objects.length + (scene.zones ?? []).length}{step === 2 && scene.objects.length > 0 && <em className="things-info-count">{withInfo} with info</em>}{pickedIds.length + pickedZoneIds.length > 1 && <em className="things-picked-count">{pickedIds.length + pickedZoneIds.length} picked</em>}<span>{thingsOpen ? '▾' : '▴'}</span>
+                Things in this room · {scene.objects.length + (scene.zones ?? []).length}{step === 2 && reactable.length > 0 && <em className="things-info-count">{withInfo} with info</em>}{pickedIds.length + pickedZoneIds.length > 1 && <em className="things-picked-count">{pickedIds.length + pickedZoneIds.length} picked</em>}<span>{thingsOpen ? '▾' : '▴'}</span>
               </button>
               {thingsOpen && <div className="tree-list">
                 {scene.objects.length === 0 ? <div className="empty-state">Your scene is quiet.<br /><span>Place an asset to begin.</span></div> : thingRows.filter((row) => !zoneOfThing(row.object.id)).map((row) => thingRow(row, 0))}
@@ -1141,8 +1138,10 @@ export default function EditorPage({ start, preview = false }: { start?: Project
         {sharing.reviewStatus === 'sent_back' && !playing && (
           sentBackOpen ? (
             <div className="sent-back-banner" role="status">
+              <span className="sent-back-icon" aria-hidden="true"><AlertTriangle size={20} /></span>
               <div>
-                <strong>{teacherName[0].toUpperCase()}{teacherName.slice(1)} sent this back{sharing.reviewGrade ? ` · ${sharing.reviewGrade}` : ''}</strong>
+                <strong>{teacherName[0].toUpperCase()}{teacherName.slice(1)} sent this back</strong>
+                {sharing.reviewGrade && <span className="sent-back-grade">Grade {sharing.reviewGrade}</span>}
                 <p>{sharing.reviewComment || 'Make your changes, then send it again.'}</p>
               </div>
               <button onClick={() => setSentBackOpen(false)} aria-label="Hide the teacher's comment">×</button>

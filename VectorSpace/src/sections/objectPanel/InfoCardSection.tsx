@@ -19,10 +19,11 @@
  */
 /******************************************************************************/
 import { useState } from 'react'
+import { triggerLabel, type InteractionRule } from '@vectorspace/project'
 import type { CardMedia } from '../../project/model'
 import { checkCardInput, MAX_CARD_CAPTION_LENGTH, MAX_CARD_TITLE_LENGTH, type CardInput } from '../../editor/cardEditorOperations'
 import type { CardField, CardTask } from '../../project/model'
-import { blankCount, cardBody, isComplete, startFields } from '../../mission/cardTasks'
+import { ALL_TASKS, OWN_TEXT, cardBody, factCardBody, fieldsForTasks, groupByTask, isComplete } from '../../mission/cardTasks'
 import MediaView from '../../runtime/MediaView'
 
 /** One entry the pickers offer from the media library: a file from this computer or a link. */
@@ -133,13 +134,13 @@ const VideoIcon = ({ stroke = 'currentColor' }: { stroke?: string }) => (
 )
 
 // the line under an item: in Play, clicking the exhibit (or reaching it on a tour) shows it
-function ShowsWhenLine({ onGo }: { onGo: () => void }) {
+function ShowsWhenLine({ onGo, when = 'someone clicks it' }: { onGo: () => void; when?: string }) {
   return (
     <button className="info-rule-line" onClick={onGo}>
       <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#C98414" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
         <path d="M13 3L5 14h6l-1 7 8-11h-6z" />
       </svg>
-      <span>Shows when: <b className="info-rule-when">someone clicks it</b></span>
+      <span>Shows when: <b className="info-rule-when">{when}</b></span>
       <span className="info-rule-action">Change</span>
     </button>
   )
@@ -171,6 +172,10 @@ function ShowAs({ value, onChange, off, on, note }: { value: boolean; onChange: 
 
 // a card from a task whose task was since removed still opens: its kind is read from its fields
 const kindOf = (fields: CardField[]): CardTask['kind'] => (fields.some((field) => field.locked) ? 'blanks' : 'prompts')
+
+// what the student wrote themselves: kept apart from the answers on a card with tasks
+const ownText = (card: CardInput | null) =>
+  card?.taskId ? card.fields?.find((field) => field.key === OWN_TEXT)?.value ?? '' : card?.body ?? ''
 
 /** The teacher's card as the student fills it in: the passage with boxes, or each question with a box. */
 function TaskFields({ kind, fields, onChange }: { kind: CardTask['kind']; fields: CardField[]; onChange: (fields: CardField[]) => void }) {
@@ -210,13 +215,13 @@ function TaskFields({ kind, fields, onChange }: { kind: CardTask['kind']; fields
   )
 }
 
-export function InfoCardSection({ objectId, card, video, mediaChoices, addMedia, cardTasks, onSaveCard, onRemoveCard, onSaveVideo, onRemoveVideo, onGoToReactions, onCardCreated }: {
+export function InfoCardSection({ card, cardRule, video, mediaChoices, addMedia, cardTasks, onSaveCard, onRemoveCard, onSaveVideo, onRemoveVideo, onGoToReactions, onCardCreated }: {
   card: CardInput | null
+  cardRule?: InteractionRule      // the card's own reaction, once the student changed it
   video: { assetId: string; label: string } | null
   mediaChoices: MediaChoice[]
   addMedia: AddMedia
   cardTasks: CardTask[]           // the info cards the teacher's mission brief asks for
-  objectId: string                // the thing this panel is for: its suggested cards come first
   onSaveCard?: (input: CardInput) => string | null
   onRemoveCard?: () => void
   onSaveVideo?: (assetId: string) => string | null
@@ -230,22 +235,15 @@ export function InfoCardSection({ objectId, card, video, mediaChoices, addMedia,
 
   // fact card draft
   const [title, setTitle] = useState(card?.title ?? '')
-  const [body, setBody] = useState(card?.body ?? '')
+  const [body, setBody] = useState(ownText(card))
   const [picture, setPicture] = useState<CardMedia | null>(card?.media?.kind === 'image' ? card.media : null)
   const [choosingPicture, setChoosingPicture] = useState(false)
-  // a card started from the teacher's task: which task, and its fields with the answers so far
-  const [taskId, setTaskId] = useState<string | null>(card?.taskId ?? null)
-  const [fields, setFields] = useState<CardField[]>(card?.fields ?? [])
-  const task = cardTasks.find((item) => item.id === taskId)
-  const taskKind = task?.kind ?? kindOf(fields)
-  const startTask = (next: CardTask) => {
-    setTaskId(next.id)
-    setFields(startFields(next))
-    if (!title.trim()) setTitle(next.title)
-    // the teacher can place the card in the room; the student can still change it
-    if (next.inRoom) setInRoom(true)
-    setProblem(null)
-  }
+  // the teacher's fact card tasks, on every card, with the answers so far. An older card that was
+  // started from one picked task keeps only that task.
+  const oldTaskId = card?.taskId && card.taskId !== ALL_TASKS ? card.taskId : null
+  const startingFields = () => (oldTaskId ? card?.fields ?? [] : fieldsForTasks(cardTasks, card?.fields))
+  const [fields, setFields] = useState<CardField[]>(startingFields)
+  const left = fields.filter((field) => !field.locked && !(field.value ?? '').trim()).length
   // video draft
   const [videoId, setVideoId] = useState(video?.assetId ?? '')
   // where visitors see the card: as a pop-up only, or also as a sign inside the room
@@ -258,10 +256,9 @@ export function InfoCardSection({ objectId, card, video, mediaChoices, addMedia,
     setChoosingPicture(false)
     if (next === 'fact') {
       setTitle(card?.title ?? '')
-      setBody(card?.body ?? '')
+      setBody(ownText(card))
       setPicture(card?.media?.kind === 'image' ? card.media : null)
-      setTaskId(card?.taskId ?? null)
-      setFields(card?.fields ?? [])
+      setFields(startingFields())
       setInRoom(card?.inRoom === true)
     }
     if (next === 'video') setVideoId(video?.assetId ?? '')
@@ -269,12 +266,12 @@ export function InfoCardSection({ objectId, card, video, mediaChoices, addMedia,
   }
 
   const doneFact = () => {
-    const fromTask = taskId !== null && fields.length > 0
+    const hasTasks = fields.length > 0
     const input: CardInput = {
       title,
-      // a task card's text is built from its answers, so it shows in Play like any card
-      body: fromTask ? cardBody(taskKind, fields) : body,
-      ...(fromTask ? { fields, taskId } : {}),
+      // the visible text is built from the answers, so it shows in Play like any card
+      body: oldTaskId ? cardBody(kindOf(fields), fields) : hasTasks ? factCardBody(body, fields) : body,
+      ...(!hasTasks ? {} : oldTaskId ? { fields, taskId: oldTaskId } : { fields: [...fields, { key: OWN_TEXT, label: '', value: body }], taskId: ALL_TASKS }),
       ...(inRoom ? { inRoom: true } : {}),
       ...(picture ? { media: picture } : {}),
       // the form has no timer, so a timer set elsewhere is kept as it was
@@ -308,32 +305,23 @@ export function InfoCardSection({ objectId, card, video, mediaChoices, addMedia,
               Title
               <input value={title} maxLength={MAX_CARD_TITLE_LENGTH} onChange={(event) => setTitle(event.target.value)} />
             </label>
-            {cardTasks.length > 0 && !taskId && (
-              <div className="info-field">
-                Start from your teacher's card
-                <div className="info-pick-list">
-                  {[...cardTasks].sort((a, b) => Number(b.objectId === objectId) - Number(a.objectId === objectId)).map((item) => (
-                    <button key={item.id} className={item.objectId === objectId ? 'info-pick suggested' : 'info-pick'} onClick={() => startTask(item)}>
-                      <span className="info-pick-label">{item.title || `Card ${cardTasks.indexOf(item) + 1}`}</span>
-                      <span className="info-pick-status">{item.objectId === objectId ? 'Suggested for this' : item.kind === 'blanks' ? `${blankCount(item.fields)} blanks` : `${blankCount(item.fields)} questions`}</span>
-                    </button>
-                  ))}
-                </div>
-              </div>
-            )}
-            {taskId && fields.length > 0 ? (
+            {fields.length > 0 && (
               <>
-                <TaskFields kind={taskKind} fields={fields} onChange={setFields} />
-                <div className="info-task-note">
-                  {isComplete(fields) ? 'All filled in.' : `${fields.filter((field) => !field.locked && !(field.value ?? '').trim()).length} still to fill in. You can save and come back.`}
-                  {' '}
-                  <button className="info-link" onClick={() => { setTaskId(null); setFields([]) }}>Write my own instead</button>
-                </div>
+                {groupByTask(fields).map((group) => (
+                  <TaskFields
+                    key={group.taskId}
+                    kind={oldTaskId ? kindOf(fields) : group.kind}
+                    fields={group.fields}
+                    onChange={(next) => setFields((all) => all.map((field) => next.find((item) => item.key === field.key) ?? field))}
+                  />
+                ))}
+                <div className="info-task-note">{left === 0 ? 'All filled in.' : `${left} still to fill in. You can save and come back.`}</div>
               </>
-            ) : (
+            )}
+            {!oldTaskId && (
               <label className="info-field">
-                What should visitors learn?
-                <textarea rows={4} value={body} placeholder="Write a fun fact about this exhibit" onChange={(event) => setBody(event.target.value)} />
+                {fields.length > 0 ? 'Anything else visitors should learn? (optional)' : 'What should visitors learn?'}
+                <textarea rows={fields.length > 0 ? 3 : 4} maxLength={fields.length > 0 ? 2000 : undefined} value={body} placeholder="Write a fun fact about this exhibit" onChange={(event) => setBody(event.target.value)} />
               </label>
             )}
             <div className="info-field">
@@ -407,13 +395,13 @@ export function InfoCardSection({ objectId, card, video, mediaChoices, addMedia,
           <button className="info-item" onClick={() => open('fact')}>
             <CardIcon />
             <span className="info-item-text">
-              <span className="info-item-kind">Fact card{card.taskId ? (isComplete(card.fields ?? []) ? " · teacher's card, done" : " · teacher's card, not finished") : ''}</span>
+              <span className="info-item-kind">Fact card{card.taskId ? (isComplete(card.fields ?? []) ? ' · tasks done' : ' · tasks not finished') : ''}</span>
               <span className="info-item-name">{card.title}</span>
             </span>
             <span className="info-item-edit">Edit</span>
           </button>
-          <ShowsWhenLine onGo={onGoToReactions} />
-          <AutoNote />
+          <ShowsWhenLine onGo={onGoToReactions} when={cardRule?.triggers.map(triggerLabel).join(' or ')} />
+          {!cardRule && <AutoNote />}
         </div>
       )}
       {video && (

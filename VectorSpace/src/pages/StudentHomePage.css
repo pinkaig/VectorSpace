@@ -510,15 +510,40 @@
   color: var(--green-800);
 }
 
-.student-home-grade small,
-.student-home-says span {
+.student-home-grade small {
   font-size: 13px;
-  font-weight: 800;
+  font-weight: 700;
   color: var(--text-muted);
 }
 
+.student-home-feedback-label {
+  display: block;
+  margin-bottom: 6px;
+  font-size: 12px;
+  font-weight: 800;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: var(--text-muted);
+}
+
+/* the teacher's words, in a box of their own: amber when sent back, green when approved */
+.student-home-says {
+  max-height: 40vh;
+  overflow-y: auto;
+  padding: 14px 16px;
+  border: 1px solid var(--amber-200);
+  border-radius: var(--radius-box);
+  background: var(--amber-50);
+}
+
+.student-home-dialog-approved .student-home-says {
+  border-color: var(--border);
+  background: var(--bg-app);
+}
+
 .student-home-says p {
-  margin: 4px 0 0;
+  margin: 0;
+  white-space: pre-wrap;
   font-size: 15px;
   line-height: 1.5;
   color: var(--ink);

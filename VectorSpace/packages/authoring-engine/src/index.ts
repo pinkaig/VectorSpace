@@ -2,13 +2,47 @@
  * @file       index.ts
  * @project    Spatial Experience Builder
  * @author     Sherman Goh Wee Hao
+ * @author     Weian Ching
  * @author     Goh Pin Kai
- * @brief      Manages editor history and project operations, including
- *             object and scene editing, attachments, and undo/redo.
+ * @author     Chloe Lau Rey En
+ * @date       2026-09-13
+ * @reviewed   2026-11-25
+ * @brief      Renderer-independent command timeline for editor history, plus the
+ *             project operations the editor commits through it.
+ *
+ * @responsibility
+ * Stores immutable past and future snapshots and provides commit, undo, and
+ * redo operations without depending on React, Three.js, or persistence. Every
+ * operation returns a new ProjectData, so one edit is one undo step.
+ *
+ * @inputs
+ * Generic state values, a clone function, labels, and a history limit; ProjectData
+ * and the ids and values each operation needs.
+ *
+ * @outputs
+ * CommandTimeline snapshots with current state and undo/redo capabilities, and
+ * ObjectOperationResult values (the new project plus the changed object).
+ *
+ * @members
+ * HistoryEntry, CommandTimeline, createCommandTimeline (commit, undo, redo).
+ * Object operations: create, duplicate, remove, reparent, transform, rename,
+ * asset id, visible, enabled.
+ * Scene operations: update (name, environment, start view, layout, surfaces, tour),
+ * create, set active, remove, move.
+ * Attachment operations: add, remove, update, reorder (host-addressed).
+ * Re-exported: the command path (command types, transform commands, executeCommand),
+ * rule operations, zone operations, the shared object access helpers, and transform math.
+ *
+ * @boundary
+ * This file is the package's only entry point: package.json declares
+ * `"exports": "./src/index.ts"` as a single string, so subpath imports such as
+ * `@vectorspace/authoring-engine/commands` do not resolve. Anything consumers need
+ * must be re-exported here.
  *
  * @copyright  Copyright (C) 2026 DigiPen Institute of Technology.
  *             Reproduction or disclosure of this file or its contents without the
  *             prior written consent of DigiPen Institute of Technology is prohibited.
+ *
  * @documentation
  * Larger system guide: https://github.com/gsherman01/Project5_Team17_DoReMi-yaki/wiki/Authoring-Engine
  */
