@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { defaultProject, makeObject, type CardTask } from '../project/model'
 import { deserializeProject, serializeProject } from '../project/serializer'
 import { findCard, saveObjectCard } from '../editor/cardEditorOperations'
-import { blankCount, blanksText, cardBody, isComplete, parseBlanks, promptFields, startFields, taskStatus, tidyCardTasks } from './cardTasks'
+import { ALL_TASKS, MAX_FACT_TASKS, MAX_TASK_FIELDS, OWN_TEXT, blankCount, blanksText, cardBody, factCardBody, fieldsForTasks, groupByTask, isComplete, parseBlanks, promptFields, startFields, taskStatus, tidyCardTasks } from './cardTasks'
 import { tidyBrief } from './missionBrief'
 
 const blanksTask: CardTask = { id: 'task-1', title: 'Meet the T-rex', kind: 'blanks', fields: parseBlanks('The T-rex lived [how long ago?] million years ago and ate ___.') }
@@ -21,7 +21,7 @@ describe('fill in the blanks', () => {
   })
 
   it('turns back into the text the teacher typed, so the passage can be edited again', () => {
-    expect(blanksText(blanksTask.fields)).toBe('The T-rex lived [how long ago?] million years ago and ate [ ].')
+    expect(blanksText(blanksTask.fields)).toBe('The T-rex lived [how long ago?] million years ago and ate ___.')
     expect(parseBlanks(blanksText(blanksTask.fields))).toEqual(blanksTask.fields.map((field) => (field.key === 'b3' ? { ...field } : field)))
   })
 
@@ -42,6 +42,61 @@ describe('questions to answer', () => {
     fields[0].value = 'A fossil'
     expect(cardBody('prompts', fields)).toBe('**What is it?**\n\nA fossil\n\n**Why does it matter?**\n\n…')
     expect(isComplete(fields)).toBe(false)
+  })
+})
+
+describe('tasks on every fact card', () => {
+  it('puts every task on the card, keeps answers given, and leaves unanswered tasks out of what visitors read', () => {
+    const fields = fieldsForTasks([blanksTask, promptsTask])
+    expect(groupByTask(fields).map((group) => group.kind)).toEqual(['blanks', 'prompts'])
+    expect(factCardBody(' My own words ', fields)).toBe('My own words')
+    fields.find((field) => field.key === 'task-2:q0')!.value = 'A fossil'
+    expect(factCardBody('', fields)).toBe('**What is it?**\n\nA fossil')
+    // a task added later keeps the answers already given
+    expect(fieldsForTasks([promptsTask], fields).map((field) => field.value)).toEqual(['A fossil', ''])
+  })
+
+  it('reads each task on the card separately, and its own text never counts as unanswered', () => {
+    const project = defaultProject()
+    const thing = makeObject('cube', 0)
+    thing.id = 'obj-1'
+    project.scenes[0].objects.push(thing)
+    const fields = [...fieldsForTasks([blanksTask, promptsTask]), { key: OWN_TEXT, label: '', value: '' }]
+    for (const field of fields) if (field.key.startsWith('task-2:')) field.value = 'x'
+    const saved = saveObjectCard(project, project.scenes[0].id, 'obj-1', { title: 'T', body: factCardBody('', fields), fields, taskId: ALL_TASKS })
+    if (!saved.ok) throw new Error(saved.error)
+    const loaded = deserializeProject(serializeProject(saved.project))
+    expect(taskStatus(loaded, promptsTask).state).toBe('done')
+    expect(taskStatus(loaded, blanksTask).state).toBe('todo')
+    for (const field of fields) if (!field.locked && field.key !== OWN_TEXT) field.value = 'y'
+    expect(isComplete(fields)).toBe(true)
+  })
+
+  it('a card from an old brief with more tasks than allowed still saves and loads', () => {
+    // a brief from before the caps: 20 tasks of 20 fields each, which the file allows
+    const longPassage = parseBlanks(Array.from({ length: 10 }, (_, index) => `word ${index} ___ `).join(''))
+    const oldTasks: CardTask[] = Array.from({ length: 20 }, (_, index) => ({ id: `old-${index}`, title: `Old ${index}`, kind: 'blanks', fields: longPassage }))
+    const fields = fieldsForTasks(oldTasks)
+    expect(groupByTask(fields)).toHaveLength(MAX_FACT_TASKS)
+    expect(fields.length).toBeLessThanOrEqual(MAX_FACT_TASKS * MAX_TASK_FIELDS)
+    const project = defaultProject()
+    const thing = makeObject('cube', 0)
+    thing.id = 'obj-1'
+    project.scenes[0].objects.push(thing)
+    const card = [...fields, { key: OWN_TEXT, label: '', value: '' }]
+    const saved = saveObjectCard(project, project.scenes[0].id, 'obj-1', { title: 'T', body: factCardBody('', card), fields: card, taskId: ALL_TASKS })
+    if (!saved.ok) throw new Error(saved.error)
+    expect(() => deserializeProject(serializeProject(saved.project))).not.toThrow()
+  })
+
+  it('an old free-text card too long to keep beside the tasks is refused, not saved broken', () => {
+    const project = defaultProject()
+    const thing = makeObject('cube', 0)
+    thing.id = 'obj-1'
+    project.scenes[0].objects.push(thing)
+    const fields = [...fieldsForTasks([promptsTask]), { key: OWN_TEXT, label: '', value: 'a'.repeat(2001) }]
+    const saved = saveObjectCard(project, project.scenes[0].id, 'obj-1', { title: 'T', body: factCardBody('', fields), fields, taskId: ALL_TASKS })
+    expect(saved).toEqual({ ok: false, error: 'Your text can be at most 2,000 characters' })
   })
 })
 

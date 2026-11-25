@@ -23,6 +23,25 @@ const SPOT_STAND_OFF = 1.8
 const SPOT_MARKER_OFF = 0.45
 const PATH_SPACING = 0.28
 const MAX_PATH_DOTS = 80
+// Points per mesh used to find a thing's outline on screen (for placing its card beside it).
+const OUTLINE_SAMPLES = 150
+
+// Each geometry's sample of its own points, picked once: the shape never changes, only where it stands.
+const outlineSamples = new WeakMap<THREE.BufferAttribute | THREE.InterleavedBufferAttribute, Float32Array>()
+const samplesOf = (positions: THREE.BufferAttribute | THREE.InterleavedBufferAttribute): Float32Array => {
+  let samples = outlineSamples.get(positions)
+  if (!samples) {
+    const stride = Math.max(1, Math.floor(positions.count / OUTLINE_SAMPLES))
+    samples = new Float32Array(Math.ceil(positions.count / stride) * 3)
+    for (let index = 0, at = 0; index < positions.count; index += stride, at += 3) {
+      samples[at] = positions.getX(index)
+      samples[at + 1] = positions.getY(index)
+      samples[at + 2] = positions.getZ(index)
+    }
+    outlineSamples.set(positions, samples)
+  }
+  return samples
+}
 
 // Signed shortest turn from one angle to another, in -PI..PI.
 const turnBetween = (from: number, to: number) => Math.atan2(Math.sin(to - from), Math.cos(to - from))
@@ -174,6 +193,44 @@ export const createPlayMovement = ({ scene, camera, mount, objectsGroup, environ
       if (spot.marker.clone().applyMatrix4(camera.matrixWorldInverse).z > -0.3) return null
       const ndc = spot.marker.clone().project(camera)
       return { x: ((ndc.x + 1) / 2) * mount.clientWidth, y: ((1 - ndc.y) / 2) * mount.clientHeight }
+    },
+    /** A thing's outline in viewport pixels, or null when none of it is on screen. */
+    objectScreenBox: (objectId: string) => {
+      const mesh = objectsGroup.getObjectByName(objectId)
+      if (!mesh) return null
+      const box = new THREE.Box3().setFromObject(mesh)
+      if (box.isEmpty()) return null
+      const centre = box.getCenter(new THREE.Vector3())
+      if (centre.applyMatrix4(camera.matrixWorldInverse).z > -0.3) return null
+      const outline = { left: Infinity, right: -Infinity, top: Infinity, bottom: -Infinity }
+      // a sample of the thing's own points: up close, the corners of its box reach far past what is seen
+      const point = new THREE.Vector3()
+      const toView = new THREE.Matrix4()
+      mesh.traverse((child) => {
+        const positions = (child as THREE.Mesh).isMesh ? (child as THREE.Mesh).geometry.getAttribute('position') : undefined
+        if (!positions) return
+        const samples = samplesOf(positions)
+        toView.multiplyMatrices(camera.matrixWorldInverse, child.matrixWorld)
+        for (let at = 0; at < samples.length; at += 3) {
+          point.set(samples[at], samples[at + 1], samples[at + 2]).applyMatrix4(toView)
+          // a point behind the visitor has no place on screen
+          if (point.z > -0.1) continue
+          point.applyMatrix4(camera.projectionMatrix)
+          const x = ((point.x + 1) / 2) * mount.clientWidth
+          const y = ((1 - point.y) / 2) * mount.clientHeight
+          outline.left = Math.min(outline.left, x)
+          outline.right = Math.max(outline.right, x)
+          outline.top = Math.min(outline.top, y)
+          outline.bottom = Math.max(outline.bottom, y)
+        }
+      })
+      // only the part on screen counts; none of it there is the same as out of sight
+      outline.left = Math.max(0, outline.left)
+      outline.right = Math.min(mount.clientWidth, outline.right)
+      outline.top = Math.max(0, outline.top)
+      outline.bottom = Math.min(mount.clientHeight, outline.bottom)
+      if (outline.left >= outline.right || outline.top >= outline.bottom) return null
+      return outline
     },
     cancel: () => {
       glide = null

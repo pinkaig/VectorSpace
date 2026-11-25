@@ -8,7 +8,8 @@
  * @responsibility
  * Selects the active scene and mounts a read-only Viewport in play mode, with the
  * visitor's controls over it: Back to building, the room name, and the three ways to
- * move (Tap to go, Walk with a joystick or WASD, Tour spots).
+ * move (Tap to go, Walk with a joystick or WASD, Tour spots). A hotspot floats over every
+ * thing that does something (a card, a video or a reaction); clicking it clicks the thing.
  *
  * @inputs
  * RuntimeViewProps: ProjectData and an exit callback.
@@ -29,6 +30,7 @@ import AudioControls from "./AudioControls";
 import Viewport, { type PlayMove, type ViewportHandle } from "../viewport/Viewport";
 import { ProjectData } from "../project/model";
 import { AssetGate } from "../content/AssetGate";
+// import { interactiveObjects } from "./builtInInteractions"; // for the switched-off hotspot keyboard buttons
 import { isTypingTarget } from "../viewport/viewportTypes";
 import { doorsFor, OPPOSITE_SIDE, type RoomSide } from "../editor/roomLayout";
 
@@ -225,6 +227,10 @@ export default function RuntimeView({ project, onExit, title, exitLabel = "Back 
     return () => cancelAnimationFrame(frame);
   }, [moveBy, spots]);
 
+  // Hotspots: the Viewport draws a dot inside the room over every thing that does something
+  // (playHotspots.ts). The keyboard buttons below that used this list are switched off.
+  // const hotspots = useMemo(() => interactiveObjects(scene.objects, project.rules ?? []), [scene, project.rules]);
+
   const spot = spots[Math.min(spotIndex, spots.length - 1)];
 
   return (
@@ -257,6 +263,25 @@ export default function RuntimeView({ project, onExit, title, exitLabel = "Back 
         arriveFrom={room.arrivedFrom}
       />
       </AssetGate>
+
+      {/* Keyboard buttons for the hotspots, switched off: surfacing them is not in our use case.
+          The dots themselves are drawn in the 3D room (viewport/playHotspots.ts); to bring these back,
+          also uncomment `hotspots` above and the .play-hotspot-key styles.
+      <div className="play-hotspot-keys">
+        {hotspots.map((object) => (
+          <button
+            key={object.id}
+            type="button"
+            className="play-hotspot-key"
+            onClick={() => viewportRef.current?.clickObject(object.id)}
+            onFocus={() => viewportRef.current?.focusHotspot(object.id)}
+            onBlur={() => viewportRef.current?.focusHotspot(null)}
+          >
+            Explore {object.name}
+          </button>
+        ))}
+      </div>
+      */}
 
       <div className="play-top">
         <div className="play-banner">

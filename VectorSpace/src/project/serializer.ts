@@ -52,10 +52,11 @@ const MAX_TEXT_ASSET_BYTES = 65_536
 const MAX_PROJECT_TEXT_BYTES = 524_288
 // card captions and alt text are a line or two, never a second text body
 const MAX_CAPTION_LENGTH = 500
-const MAX_CARD_FIELDS = 50
+// exported so the card editor checks the same numbers before it saves (cardEditorOperations.ts)
+export const MAX_CARD_FIELDS = 50
 // a teacher's fixed words can run longer than a label; a student's answer longer still
 const MAX_FIELD_TEXT = 500
-const MAX_FIELD_ANSWER = 2000
+export const MAX_FIELD_ANSWER = 2000
 const MAX_CARD_TASKS = 20
 // a brief is something a student reads at a glance; these are generous ceilings, not targets
 const MAX_BRIEF_ITEMS = 50
