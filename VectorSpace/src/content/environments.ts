@@ -16,6 +16,7 @@ import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js'
 import { EnvironmentDefinition, findEnvironment } from '../project/model'
 import { prepareRoomSurfaces, roomSurfaceMaterials } from './roomSurfaces'
 import { engineEnvironmentId, noteEngineLoadFailed, noteEngineLoadStarted, noteEngineLoadSucceeded } from './engineAssetRegistry'
+import { freeRayIndex, indexForRays } from './rayIndex'
 
 // Environment models shipped with the app. Vite bundles every src/env/*.glb and maps its
 // path to the built (hashed) URL, so catalog entries can refer to 'env/room_1.glb'.
@@ -84,8 +85,10 @@ const loadGlb = (definition: EnvironmentDefinition, handlers: EnvironmentLoadHan
         const group = new THREE.Group()
         group.add(gltf.scene)
         prepareRoomSurfaces(group) // finds the 'floor'/'wall' meshes so a style can be put on them
+        // a ray index, so sight lines (tour spots), door picking and doorway finding are quick
+        indexForRays(group)
         noteEngineLoadSucceeded(recordId)
-        resolve({ group, dispose: () => disposeGroup(group) })
+        resolve({ group, dispose: () => { freeRayIndex(group); disposeGroup(group) } })
       },
       (event) => { if (event.lengthComputable) handlers.onProgress?.(event.loaded / event.total) },
       (error) => {

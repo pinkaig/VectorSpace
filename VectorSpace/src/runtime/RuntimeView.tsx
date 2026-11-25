@@ -62,6 +62,10 @@ const DOOR_BEHIND = (Math.PI * 3) / 4;
 const DOOR_CHIP_MARGIN = 16;
 const DOOR_CHIP_BOTTOM = 112;
 const DOOR_CHIP_STACK = 52;
+// a door in view with its label cut off: its label sits this far above the door's top, and no
+// higher than this (clear of the bars along the top of the view)
+const DOOR_CHIP_GAP = 10;
+const DOOR_CHIP_TOP = 96;
 
 const VOLUME_KEY = "vectorspace-visitor-volume";
 const MUTED_KEY = "vectorspace-visitor-muted";
@@ -290,6 +294,16 @@ export default function RuntimeView({ project, onExit, title, exitLabel = "Back 
           return;
         }
         chip.style.display = "";
+        // some of the door can be seen but its label can't (cut off at the top): pinned just
+        // above the part in view, kept inside the view and below the top bars
+        if (point.doorTop) {
+          chip.dataset.edge = "door";
+          const x = Math.min(width - DOOR_CHIP_MARGIN * 4, Math.max(DOOR_CHIP_MARGIN * 4, point.doorTop.x));
+          // (y is the label's bottom edge)
+          const y = Math.max(DOOR_CHIP_TOP + chip.offsetHeight, point.doorTop.y - DOOR_CHIP_GAP);
+          chip.style.transform = `translate(${x}px, ${y}px) translate(-50%, -100%)`;
+          return;
+        }
         const turn = point.turn;
         const edge = Math.abs(turn) > DOOR_BEHIND ? "bottom" : turn > 0 ? "right" : "left";
         chip.dataset.edge = edge;

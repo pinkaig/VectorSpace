@@ -112,6 +112,9 @@ export const createPlayMovement = ({ scene, camera, mount, objectsGroup, environ
   let glide: Glide | null = null
   // a tour spot waiting for its exhibit to load (see goToSpot)
   let pendingSpot: { objectId: string; onArrive?: () => void } | null = null
+  // the tour spot last gone to (and whether the visitor got there), so the tour can carry on
+  // when a room finishes loading and puts the visitor at its door (resumeAfterRoomLoad)
+  let tourTarget: { objectId: string; onArrive?: () => void; arrived: boolean } | null = null
 
   // The tap target: a soft disc, a ring and a centre dot, flat on the floor.
   const markerMaterial = new THREE.MeshBasicMaterial({ color: MARKER_COLOR, side: THREE.DoubleSide })
@@ -175,6 +178,9 @@ export const createPlayMovement = ({ scene, camera, mount, objectsGroup, environ
   // huge numbers of triangles, so the rays are only given what can actually block the view:
   // the room (walls, pillars) and the non-exhibit things (benches, signs...). The exhibit
   // itself and the other exhibits (hidden during the visit anyway) are left out.
+  // And the room itself has a ray index (content/rayIndex.ts, three-mesh-bvh, built when it
+  // loads), so a ray only tests the room's triangles near it: ~0.01 ms a ray instead of 1-10 ms
+  // (a room is one mesh of 50,000-390,000 triangles). Without it one stand took 26-211 ms.
   //
   // What can block an exhibit's view: the room's walls and pillars, and the things that stay
   // shown while it is visited (not the exhibit itself, nor the other exhibits, which hide).
@@ -521,6 +527,7 @@ export const createPlayMovement = ({ scene, camera, mount, objectsGroup, environ
     },
     /** Tour spots: walk to a spot and turn to face it; onArrive runs once there. */
     goToSpot: (objectId: string, onArrive?: () => void) => {
+      tourTarget = { objectId, onArrive, arrived: false }
       const spot = spotFor(objectId)
       // OPTIMISE #8 · GO WHEN READY: if the spot isn't worked out yet, remember it as
       // `pendingSpot`; update (#9) starts the walk the moment the answer arrives.
@@ -597,6 +604,27 @@ export const createPlayMovement = ({ scene, camera, mount, objectsGroup, environ
     cancel: () => {
       glide = null
       pendingSpot = null
+      tourTarget = null
+    },
+    /**
+     * A room has finished loading and is about to put the visitor at its door: stops any
+     * movement, and gives back a function to call once they are there, which carries on to the
+     * tour spot they were going to (or were at). In a room already loaded once, its exhibits are
+     * ready first, so the tour has already set off by now and would otherwise be lost.
+     */
+    resumeAfterRoomLoad: () => {
+      const target = tourTarget
+      glide = null
+      pendingSpot = null
+      return () => {
+        if (!target) return
+        // arrived already: don't run its "on arrive" (its click rules) a second time
+        const onArrive = target.arrived ? undefined : target.onArrive
+        tourTarget = { ...target, onArrive }
+        const spot = spotFor(target.objectId)
+        pendingSpot = spot ? null : { objectId: target.objectId, onArrive }
+        if (spot) startGlide(spot.stand.x, spot.stand.z, { showMarker: false, facing: facingFrom(spot.stand, spot.look), onArrive })
+      }
     },
     /** One frame: move and turn toward the glide's end. `steering` (keys or joystick) cancels it. */
     update: (delta: number, playing: boolean, steering: boolean) => {
@@ -642,6 +670,7 @@ export const createPlayMovement = ({ scene, camera, mount, objectsGroup, environ
         if (distance <= step && turned) {
           const arrived = glide
           glide = null
+          if (arrived.facing && tourTarget) tourTarget.arrived = true
           arrived.onArrive?.()
         }
       }

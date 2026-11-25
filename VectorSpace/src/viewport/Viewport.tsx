@@ -89,7 +89,15 @@ export type GizmoMode = 'select' | 'move' | 'rotate' | 'scale'
 /** How a visitor moves in play mode: tap the floor, walk (keys/joystick), or hop between tour spots. */
 export type PlayMove = 'tap' | 'walk' | 'tour'
 /** A door's label on screen: see ViewportHandle.doorScreenPoint. */
-export type DoorScreenPoint = { x: number; y: number; turn: number; inView: boolean }
+export type DoorScreenPoint = {
+  x: number
+  y: number
+  turn: number
+  /** The door's own label is on screen (so nothing needs pinning). */
+  inView: boolean
+  /** The door is on screen but its label isn't: where the top of the door is (viewport pixels). */
+  doorTop: { x: number; y: number } | null
+}
 
 interface ViewportProps {
   objects: SceneObject[]
@@ -478,6 +486,8 @@ const Viewport = forwardRef<ViewportHandle, ViewportProps>(function Viewport(
   const fitFloorRef = useRef<() => void>(() => {})
   const entrancePoseRef = useRef<() => CameraPose>(() => dataRef.current.startCamera)
   const cancelGlideRef = useRef<() => void>(() => {})
+  // a room finished loading: stop moving, and (call the result once at the door) carry on with the tour
+  const resumeTourRef = useRef<() => () => void>(() => () => {})
   // the room now standing in the scene, once it has loaded (null while the next one loads):
   // doors are only placed in it, never in the room being left
   const loadedRoomRef = useRef<LoadedRoom | null>(null)
@@ -919,6 +929,7 @@ const Viewport = forwardRef<ViewportHandle, ViewportProps>(function Viewport(
       isExhibit: (object) => isExhibitThing(object),
     })
     cancelGlideRef.current = playMovement.cancel
+    resumeTourRef.current = playMovement.resumeAfterRoomLoad
     // Tour spots: the exhibit being visited is spotlit, and the other exhibits and anything in
     // its way hide (exhibitSpotlight.ts)
     const spotlight = createExhibitSpotlight({
@@ -1090,6 +1101,9 @@ const Viewport = forwardRef<ViewportHandle, ViewportProps>(function Viewport(
     const doorController = createDoorController({
       scene,
       environmentGroup,
+      objectsGroup,
+      canvas: renderer.domElement,
+      getCamera: () => activeCameraRef.current,
       getEmptyRoomBox: () => floorLayoutBox(floor.layout),
       getLoadedRoom: () => loadedRoomRef.current,
       getState: () => dataRef.current,
@@ -1118,9 +1132,18 @@ const Viewport = forwardRef<ViewportHandle, ViewportProps>(function Viewport(
       camera.updateMatrixWorld()
       const local = point.clone().applyMatrix4(camera.matrixWorldInverse)
       const turn = Math.atan2(local.x, -local.z)
-      const ndc = point.clone().project(camera)
-      const inView = local.z < -0.1 && Math.abs(ndc.x) <= 1 && Math.abs(ndc.y) <= 1
-      return { x: ((ndc.x + 1) / 2) * mount.clientWidth, y: ((1 - ndc.y) / 2) * mount.clientHeight, turn, inView }
+      const toPixels = (ndc: THREE.Vector3) => ({ x: ((ndc.x + 1) / 2) * mount.clientWidth, y: ((1 - ndc.y) / 2) * mount.clientHeight })
+      const onScreen = (at: THREE.Vector3) => {
+        if (at.clone().applyMatrix4(camera.matrixWorldInverse).z >= -0.1) return null
+        const ndc = at.clone().project(camera)
+        return Math.abs(ndc.x) <= 1 && Math.abs(ndc.y) <= 1 ? ndc : null
+      }
+      const label = onScreen(point)
+      // the label is off screen (above the view, say) but some of the door can be seen: pin the
+      // label over that part, not to an edge, or it looks like another door
+      const door = label ? null : doorController.doorOnScreen(sceneId, camera)
+      const doorTop = door ? toPixels(new THREE.Vector3(door.x, door.top, 0)) : null
+      return { ...toPixels(point.clone().project(camera)), turn, inView: !!label, doorTop }
     }
     let pressAt: { x: number; y: number } | null = null
     const onPickDown = (event: PointerEvent) => { pressAt = event.button === 0 ? { x: event.clientX, y: event.clientY } : null }
@@ -1130,7 +1153,10 @@ const Viewport = forwardRef<ViewportHandle, ViewportProps>(function Viewport(
       pressAt = null
       if ((!handler && !onDoor) || !start || Math.hypot(event.clientX - start.x, event.clientY - start.y) > 5) return
       const rect = renderer.domElement.getBoundingClientRect()
-      const ndc = new THREE.Vector2(((event.clientX - rect.left) / rect.width) * 2 - 1, -((event.clientY - rect.top) / rect.height) * 2 + 1)
+      // while Walk holds the mouse for looking, a click is wherever the crosshair (the middle) is
+      const ndc = document.pointerLockElement === renderer.domElement
+        ? new THREE.Vector2(0, 0)
+        : new THREE.Vector2(((event.clientX - rect.left) / rect.width) * 2 - 1, -((event.clientY - rect.top) / rect.height) * 2 + 1)
       const picker = new THREE.Raycaster()
       picker.setFromCamera(ndc, activeCameraRef.current)
       // a door (or its label) goes to its room (doorController.handleClick)
@@ -1151,32 +1177,9 @@ const Viewport = forwardRef<ViewportHandle, ViewportProps>(function Viewport(
     }
     renderer.domElement.addEventListener('pointerdown', onPickDown)
     renderer.domElement.addEventListener('pointerup', onPickUp)
-    // HOVER over a door (or, in the editor, its label): it lights up and the pointer becomes a
-    // hand. Not while the mouse is held for looking (Walk), dragging, or for touch.
-    let doorHovered = false
-    const onDoorHover = (event: PointerEvent) => {
-      let picker: THREE.Raycaster | null = null
-      const free = event.pointerType === 'mouse' && event.buttons === 0 && !document.pointerLockElement && !!dataRef.current.onDoor
-      if (free) {
-        const rect = renderer.domElement.getBoundingClientRect()
-        const ndc = new THREE.Vector2(((event.clientX - rect.left) / rect.width) * 2 - 1, -((event.clientY - rect.top) / rect.height) * 2 + 1)
-        picker = new THREE.Raycaster()
-        picker.setFromCamera(ndc, activeCameraRef.current)
-      }
-      const { over, changed } = doorController.handleHover(picker)
-      if (over !== doorHovered) {
-        doorHovered = over
-        renderer.domElement.style.cursor = over ? 'pointer' : ''
-      }
-      if (changed) requestRender()
-    }
-    const onDoorLeave = () => {
-      if (doorController.handleHover(null).changed) requestRender()
-      if (doorHovered) renderer.domElement.style.cursor = ''
-      doorHovered = false
-    }
-    renderer.domElement.addEventListener('pointermove', onDoorHover)
-    renderer.domElement.addEventListener('pointerleave', onDoorLeave)
+    // HOVER over a door lights it up and makes the pointer a hand (doorController.ts)
+    renderer.domElement.addEventListener('pointermove', doorController.pointerMoved)
+    renderer.domElement.addEventListener('pointerleave', doorController.pointerLeft)
     renderer.domElement.addEventListener('pointerdown', onGestureUnlock)
     window.addEventListener('keydown', onGestureUnlock)
     // A hidden tab freezes its audio; showing it again carries on from the same spot.
@@ -1312,6 +1315,8 @@ const Viewport = forwardRef<ViewportHandle, ViewportProps>(function Viewport(
       wallFade.update(delta, dataRef.current.cameraMode === 'orbit' && !playing)
       const tourFocus = playing && dataRef.current.playMove === 'tour' ? dataRef.current.tourFocusId ?? null : null
       if (spotlight.update(delta, tourFocus, camera.position)) requestRender()
+      // a door may have slid under (or out from under) a still mouse
+      doorController.cameraMoved()
 
       // Orthographic mode reuses the perspective camera's live position/rotation, only
       // swapping the projection — see syncOrthoCamera.
@@ -1363,14 +1368,15 @@ const Viewport = forwardRef<ViewportHandle, ViewportProps>(function Viewport(
       renderer.domElement.removeEventListener('pointerdown', onGestureUnlock)
       renderer.domElement.removeEventListener('pointerdown', onPickDown)
       renderer.domElement.removeEventListener('pointerup', onPickUp)
-      renderer.domElement.removeEventListener('pointermove', onDoorHover)
-      renderer.domElement.removeEventListener('pointerleave', onDoorLeave)
+      renderer.domElement.removeEventListener('pointermove', doorController.pointerMoved)
+      renderer.domElement.removeEventListener('pointerleave', doorController.pointerLeft)
       markers.dispose()
       markersRef.current = null
       doorController.dispose()
       refreshDoorsRef.current = () => {}
       entrancePoseRef.current = () => dataRef.current.startCamera
       cancelGlideRef.current = () => {}
+      resumeTourRef.current = () => () => {}
       window.removeEventListener('keydown', onGestureUnlock)
       audioRef.current = null
       // The comment where the system is created says only unmount disposes it; closing the context
@@ -1495,8 +1501,11 @@ const Viewport = forwardRef<ViewportHandle, ViewportProps>(function Viewport(
         // the doors stand in this room's doorways, and a visitor who came through one starts there
         loadedRoomRef.current = { environmentId, sceneId }
         refreshDoorsRef.current()
-        cancelGlideRef.current()
+        // start at the door; Tour spots then carries on to its spot (already set off, in a room
+        // loaded before, so its exhibits were ready first)
+        const carryOn = resumeTourRef.current()
         applyPoseRef.current(entrancePoseRef.current())
+        carryOn()
         requestRenderRef.current()
       },
     })

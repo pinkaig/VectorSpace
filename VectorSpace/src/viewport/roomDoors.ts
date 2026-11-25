@@ -304,6 +304,9 @@ const doorMesh = (onLoaded: () => void) => {
   outline.computeLineDistances()
   outline.renderOrder = 999
   outline.visible = false
+  // never picked: three.js picks lines from up to a metre away (Raycaster.params.Line), which
+  // made the space round a door count as the door
+  outline.raycast = () => {}
   door.add(hitBox, outline)
   door.userData.hover = { outline, looks: [] as DoorLook[], on: false }
   // the model goes in once it has loaded (straight away after the first time)
@@ -386,11 +389,17 @@ export const createRoomDoors = (scene: THREE.Scene, onChange: () => void = () =>
     }
   }
 
-  /** labelOnly: only the label counts (the editor), not the door itself (Play). */
-  const pickDoor = (raycaster: THREE.Raycaster, labelOnly = false): string | null => {
+  /**
+   * The nearest door or label a ray meets: the room it leads to, how far along the ray, and
+   * whether it was the label. labelOnly: only labels count (the editor). Null for none.
+   */
+  const pickDoor = (raycaster: THREE.Raycaster, labelOnly = false): { sceneId: string; distance: number; label: boolean } | null => {
+    // only the door's shape (its hit box, its model) and its label: never a line
     const hit = raycaster.intersectObjects(group.children, true)
-      .find((item) => item.object.userData.doorSceneId && (!labelOnly || item.object instanceof THREE.Sprite))
-    return (hit?.object.userData.doorSceneId as string | undefined) ?? null
+      .find((item) => item.object.userData.doorSceneId
+        && (item.object instanceof THREE.Sprite || (!labelOnly && (item.object as THREE.Mesh).isMesh)))
+    if (!hit) return null
+    return { sceneId: hit.object.userData.doorSceneId as string, distance: hit.distance, label: hit.object instanceof THREE.Sprite }
   }
 
   /**
@@ -416,11 +425,30 @@ export const createRoomDoors = (scene: THREE.Scene, onChange: () => void = () =>
     return label ? label.getWorldPosition(new THREE.Vector3()) : null
   }
 
+  /**
+   * The front of the door to `sceneId`, in the world: points spread over it (3 across, 5 up),
+   * the bottom middle and which way it faces (into the room). Null: no such door.
+   */
+  const doorFace = (sceneId: string): { points: THREE.Vector3[]; base: THREE.Vector3; facing: THREE.Vector3 } | null => {
+    const frame = frames.get(sceneId)
+    if (!frame) return null
+    frame.updateWorldMatrix(true, false)
+    const points: THREE.Vector3[] = []
+    for (const across of [-0.4, 0, 0.4]) {
+      for (const up of [0.1, 0.3, 0.5, 0.7, 0.95]) {
+        points.push(new THREE.Vector3(across * DOOR_WIDTH, up * DOOR_HEIGHT, DOOR_DEPTH / 2).applyMatrix4(frame.matrixWorld))
+      }
+    }
+    const base = frame.getWorldPosition(new THREE.Vector3())
+    const facing = new THREE.Vector3(0, 0, 1).transformDirection(frame.matrixWorld)
+    return { points, base, facing }
+  }
+
   const dispose = () => {
     labels.clear()
     disposeGroup(group)
     scene.remove(group)
   }
 
-  return { update, pickDoor, setHovered, labelPoint, dispose }
+  return { update, pickDoor, setHovered, labelPoint, doorFace, dispose }
 }
