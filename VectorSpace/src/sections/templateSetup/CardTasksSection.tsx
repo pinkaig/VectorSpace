@@ -22,13 +22,11 @@ import { useState } from "react";
 import { X } from "lucide-react";
 import { Button } from "../../ui/button";
 import type { CardTask, MissionBrief } from "../../mission/missionBrief";
-import { MAX_FACT_TASKS, blanksText, newTaskId, parseBlanks } from "../../mission/cardTasks";
+import { MAX_FACT_TASKS, MAX_TASK_FIELDS, blanksText, newTaskId, parseBlanks } from "../../mission/cardTasks";
 import "../../ui/field.css";
 import "./cardTasks.css";
 
 const MAX_TEXT = 200;
-// a saved card holds at most 50 fields (src/project/serializer.ts): three tasks and the student's own text
-const MAX_TASK_FIELDS = 16;
 
 type CardTasksSectionProps = {
   brief: MissionBrief;

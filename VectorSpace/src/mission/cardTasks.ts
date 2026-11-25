@@ -60,6 +60,11 @@ export const startFields = (task: CardTask): CardField[] => task.fields.map((fie
 
 /** The most tasks a teacher can set; each one is on every fact card. */
 export const MAX_FACT_TASKS = 3
+/**
+ * The most fields one task can have. A saved card holds at most 50 fields (src/project/serializer.ts):
+ * three full tasks (48) and the student's own text.
+ */
+export const MAX_TASK_FIELDS = 16
 
 // a card holds every task's fields in one list; the part before ':' says which task a field is from
 const taskOf = (field: CardField) => field.key.split(':')[0]
@@ -71,9 +76,12 @@ export const ALL_TASKS = 'all'
 /**
  * A card's fields for the tasks set now: every task's, with the answers given so far. Answers to a
  * task the teacher has since removed are dropped, as nothing asks for them any more.
+ * Only the first MAX_FACT_TASKS tasks and MAX_TASK_FIELDS fields of each are used: a brief saved
+ * before those caps (the file allows 20 tasks of 50 fields) would otherwise give a card too many
+ * fields to load.
  */
 export const fieldsForTasks = (tasks: CardTask[], saved: CardField[] = []): CardField[] =>
-  tasks.flatMap((task) => startFields(task).map((field) => {
+  tasks.slice(0, MAX_FACT_TASKS).flatMap((task) => startFields(task).slice(0, MAX_TASK_FIELDS).map((field) => {
     const key = `${task.id}:${field.key}`
     const value = saved.find((item) => item.key === key)?.value
     return { ...field, key, ...(value && !field.locked ? { value } : {}) }

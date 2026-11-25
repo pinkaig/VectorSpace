@@ -22,6 +22,8 @@
 /******************************************************************************/
 import { cardReactionId } from '../runtime/builtInInteractions'
 import { cloneProject, type CardField, type CardMedia, type ProjectData, type SceneObject, type TextAssetMeta, type TextAttachment, type VideoAttachment, type ZoneDefinition } from '../project/model'
+import { MAX_CARD_FIELDS, MAX_FIELD_ANSWER } from '../project/serializer'
+import { OWN_TEXT } from '../mission/cardTasks'
 
 // every text asset a card creates starts with this; rule clean-up only touches 'message-' assets, so cards are never swept up by it
 const CARD_ASSET_PREFIX = 'card-'
@@ -62,6 +64,12 @@ export const checkCardInput = (input: CardInput): string | null => {
   if (!input.title.trim()) return 'Give the card a title'
   if (input.title.length > MAX_CARD_TITLE_LENGTH) return `The title can be at most ${MAX_CARD_TITLE_LENGTH} characters`
   if (new TextEncoder().encode(input.body).length > MAX_CARD_BODY_BYTES) return 'The text is too long for one card'
+  // a card's fields are only checked when the project loads, so a bad save would lock the whole project
+  if (input.fields) {
+    if (input.fields.length > MAX_CARD_FIELDS) return 'This card has too many blanks and questions to save. Ask your teacher to set fewer tasks'
+    const tooLong = input.fields.find((field) => (field.value?.length ?? 0) > MAX_FIELD_ANSWER)
+    if (tooLong) return `${tooLong.key === OWN_TEXT ? 'Your text' : 'An answer'} can be at most ${MAX_FIELD_ANSWER.toLocaleString('en')} characters`
+  }
   if (input.media) {
     if (!input.media.assetId) return 'Pick an image or video from the library'
     if ((input.media.caption?.length ?? 0) > MAX_CARD_CAPTION_LENGTH) return `The caption can be at most ${MAX_CARD_CAPTION_LENGTH} characters`
