@@ -698,9 +698,6 @@ export default function EditorPage({ start, preview = false }: { start?: Project
       <input type="checkbox" className="tree-pick" checked={pickedIds.includes(row.object.id)} onChange={() => togglePick(row.object.id)} aria-label={`Pick ${row.object.name}`} title="Pick more than one thing" />
       <button className="tree-item-select" onClick={(event) => (event.shiftKey ? togglePick(row.object.id) : selectOnly(row.object.id))}>
         <span className={`object-dot ${row.object.assetKind}`} /><span className="tree-name">{row.object.name}</span>
-        {findCard(project, row.object)
-          ? <span className="info-status done" title="Has a fact card" aria-label="Has a fact card"><Check size={11} strokeWidth={3.5} /></span>
-          : reactable.includes(row.object) && <span className="info-status todo" title="No fact card yet" aria-label="No fact card yet" />}
         <span className="tree-chevron">›</span>
       </button>
     </div>

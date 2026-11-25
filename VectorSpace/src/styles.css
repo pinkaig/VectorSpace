@@ -3154,27 +3154,6 @@ button:disabled {
   .save-toast { animation: none; }
 }
 
-/* step 2, per thing: a green tick once it has a fact card, an open amber ring until then */
-.info-status {
-  flex: 0 0 auto;
-  display: inline-grid;
-  place-items: center;
-  width: 16px;
-  height: 16px;
-  margin-left: 6px;
-  border-radius: 50%;
-  box-sizing: border-box;
-}
-
-.info-status.done {
-  background: #2E9E6A;
-  color: #FFFFFF;
-}
-
-.info-status.todo {
-  border: 2px solid #E3A93B;
-}
-
 .things-info-count {
   margin-left: 6px;
   color: #165E3D;
