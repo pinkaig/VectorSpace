@@ -19,7 +19,6 @@ import {
     ZONE_SIZES,
     ZoneDefinition,
     ZoneSize,
-    ZONE_SIZES,
     domeFitAcross,
     cloneProject,
     smallestFittingSize,
