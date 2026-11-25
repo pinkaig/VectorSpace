@@ -1,32 +1,52 @@
 /**
- * @file        index.ts
- * @author      Sherman Goh Wee Hao
- * @date        2026-09-13
- * @reviewed    2026-09-13
- * @brief       Canonical shared project, scene, object, and transform model.
+ * @file       index.ts
+ * @project    Spatial Experience Builder
+ * @author     Sherman Goh Wee Hao
+ * @author     Weian Ching
+ * @author     Goh Pin Kai
+ * @author     Daniel Tee
+ * @author     Chloe Lau Rey En
+ * @date       2026-09-13
+ * @reviewed   2026-11-25
+ * @brief      Canonical shared project, scene, object, and transform model.
  *
  * @responsibility
  * Defines renderer-independent project data and creates safe default and
  * cloned project values for editor, serializer, and runtime consumers.
  *
  * @inputs
- * AssetKind and object index values for makeObject().
+ * AssetKind and object index values for makeObject(); ids and names for makeScene().
  *
  * @outputs
- * Typed project structures, defaultProject(), cloneProject(), and makeObject().
+ * Typed project structures, defaultProject(), cloneProject(), makeScene(), and makeObject().
  *
  * @members
- * AssetKind, TransformData, SceneObject, SceneData, ProjectData,
- * MediaKind, AssetRefKind, Attachment (audio/text), TextAssetMeta,
- * TextPresentation, MissionBrief (todos/rules), defaultProject, cloneProject,
- * emptyMissionBrief, and makeObject.
- * MediaKind, AssetRefKind, Attachment (audio/text/image/video), CardMedia,
- * MediaViewProps, AttachmentCapabilities, TextAssetMeta, TextPresentation, CardField,
- * defaultProject, cloneProject, and makeObject.
+ * Objects and rooms: AssetKind, TransformData, SceneObject, SceneData, ProjectData,
+ * EnvironmentDefinition, environmentLibrary, findEnvironment, CameraPose,
+ * RoomSurfaces, RoomCell, SuggestedSpot, TourStopSetting.
+ * Zones and rules: ZoneShape, ZoneDefinition, ActionSpec, InteractionRule.
+ * Audio: ChannelId, AudioAssetMeta, AudioSettings, defaultAudioSettings.
+ * Attachments and cards: MediaKind, AssetRefKind, Attachment (audio/text/image/video),
+ * CardMedia, MediaViewState, MediaViewProps, TextFormat, TextStyle, TextPresentation,
+ * TextAssetMeta, CardField, CardTask.
+ * Mission brief: MissionTodo, MissionRule, MissionBrief, BriefTips, emptyMissionBrief.
+ * Factories: defaultProject, cloneProject, makeScene, makeObject.
+ * Re-exported: attachment lookup (./attachments), attachment capabilities
+ * (./capabilities), triggers (./triggers), and zone sizes (./zoneSizes).
+ *
+ * @boundary
+ * This file is the package's only entry point: package.json declares
+ * `"exports": "./src/index.ts"` as a single string, so anything consumers need
+ * must be re-exported here.
+ *
+ * @copyright  Copyright (C) 2026 DigiPen Institute of Technology.
+ *             Reproduction or disclosure of this file or its contents without the
+ *             prior written consent of DigiPen Institute of Technology is prohibited.
  *
  * @documentation
  * Larger system guide: https://github.com/gsherman01/Project5_Team17_DoReMi-yaki/wiki/Project-Serialization
  */
+/****************************************************************************************************/
 
 import type { ZoneSize } from './zoneSizes' // used by ZoneDefinition below
 
@@ -111,7 +131,8 @@ export const environmentLibrary: EnvironmentDefinition[] = [
     description: 'a blank scene.',
   },
   // `url` for these is relative to the app's src/ — the app bundles src/env/*.glb and
-  // resolves it to the built file (see loadGlb in src/environments.ts).
+  // resolves it to the built file. The ids stay the same
+  // when a room's model is updated, so saved projects keep their rooms.
   {
     id: 'env-classroom',
     name: 'Classroom',
@@ -139,13 +160,6 @@ export const environmentLibrary: EnvironmentDefinition[] = [
     kind: 'glb',
     url: 'env/highlight_exhibit.glb',
     description: 'Highlight Exhibit',
-  },
-  {
-    id: 'env-test',
-    name: 'Test',
-    kind: 'glb',
-    url: 'env/the_hallwyl_museum_1st_floor_combined.glb',
-    description: 'Test environment.',
   },
 ]
 
@@ -224,12 +238,18 @@ export interface SceneData {
   // Cell on the rooms map: x grows east, z grows south. Absent on scenes made before
   // the map existed; the editor treats an unplaced first scene as the origin.
   layout?: RoomCell
-  // Wall and floor style picked in "Your rooms" (style names, e.g. 'Style 4'; see
-  // src/content/roomSurfaces.ts). Absent = the room's own look from its model.
+  // Wall and floor style picked in "Your rooms" defaults to the model looks
   surfaces?: RoomSurfaces
   // Numbered spots the teacher suggests on the floor ("Put an exhibit here"); students see
   // them while they build. Absent = none. Their number is their place in this list.
   spots?: SuggestedSpot[]
+  // Tour spots in this room, in the order Play visits them, each on or off (in tour rab under the rooms management UI)
+  tour?: TourStopSetting[]
+}
+
+export interface TourStopSetting {
+  objectId: string
+  on: boolean
 }
 
 export interface SuggestedSpot {

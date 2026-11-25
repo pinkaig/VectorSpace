@@ -390,7 +390,10 @@ export const createViewportInteractionController = (input: ViewportInteractionIn
         if (!data.panelOpen && document.pointerLockElement !== element) element.requestPointerLock()
         return
       }
-      looking = { startPointerX: event.clientX, startPointerY: event.clientY, startYaw: yaw.current, startPitch: pitch.current }
+      // Play's Tour spots holds the view on the exhibit: no drag-to-look. A tap still clicks
+      // things (onPointerUp's runtime click runs off pointerDownAt, not `looking`).
+      if (!interactive && data.runtimeActive && data.playMove === 'tour') return
+      looking ={ startPointerX: event.clientX, startPointerY: event.clientY, startYaw: yaw.current, startPitch: pitch.current }
       element.setPointerCapture(event.pointerId)
       return
     }
