@@ -10,8 +10,9 @@
  * A card is a text attachment in 'card' mode plus the text asset it shows.
  * Every function here returns one new project value holding both changes, so
  * the editor commits once and one undo reverts the whole card. Nothing here
- * opens a card or wires a rule: showing it is the text system's job, and when
- * it opens is the rules side's.
+ * opens a card: showing it is the text system's job. A new card on an object
+ * also saves its own "click it, show this card" reaction (defaultCardReaction), and
+ * removing the card removes that reaction; every other rule is the rules side's.
  *
  * Inputs are checked against the same caps the serializer enforces on load,
  * so the editor can never produce a save that fails to open.
@@ -20,7 +21,7 @@
  * docs/handover/info-card-work-package.md steps A4 and A5.
  */
 /******************************************************************************/
-import { cardReactionId } from '../runtime/builtInInteractions'
+import { cardReactionId, defaultCardReaction } from '../runtime/builtInInteractions'
 import { cloneProject, type CardField, type CardMedia, type ProjectData, type SceneObject, type TextAssetMeta, type TextAttachment, type VideoAttachment, type ZoneDefinition } from '../project/model'
 import { MAX_CARD_FIELDS, MAX_FIELD_ANSWER } from '../project/serializer'
 import { OWN_TEXT } from '../mission/cardTasks'
@@ -113,7 +114,7 @@ const findObject = (project: ProjectData, sceneId: string, objectId: string): Sc
  * Adds a card to an object, or changes the one it has. An object holds at
  * most one card, so pressing "Add info card" twice edits rather than stacks.
  */
-export const saveObjectCard = (project: ProjectData, sceneId: string, objectId: string, input: CardInput): CardOperationResult => {
+export const saveObjectInfoCard = (project: ProjectData, sceneId: string, objectId: string, input: CardInput): CardOperationResult => {
   const problem = checkCardInput(input)
   if (problem) return { ok: false, error: problem }
   const next = cloneProject(project)
@@ -136,6 +137,9 @@ export const saveObjectCard = (project: ProjectData, sceneId: string, objectId: 
   const attachment: TextAttachment = { id: `${CARD_ATTACHMENT_PREFIX}${id}`, kind: 'text', assetId: `${CARD_ASSET_PREFIX}${id}`, presentation: presentationFor(input) }
   object.attachments = [...(object.attachments ?? []), attachment]
   next.textAssets = [...(next.textAssets ?? []), metaFor(attachment.assetId, input)]
+  // the card's own reaction, "someone clicks it, show this card", is saved with the card like any
+  // reaction the student adds, so the Reactions tab, Try it and Play all find it in project.rules
+  next.rules = [...(next.rules ?? []).filter((rule) => rule.id !== cardReactionId(attachment.id)), defaultCardReaction(objectId, attachment.id)]
   return { ok: true, project: next, attachmentId: attachment.id }
 }
 
@@ -146,7 +150,7 @@ export const removeObjectCard = (project: ProjectData, sceneId: string, objectId
   const existing = object && findCard(next, object)
   if (!object || !existing) return project
   object.attachments = object.attachments?.filter((item) => item.id !== existing.attachment.id)
-  // the card's own reaction (if it was edited) goes with it
+  // the card's own reaction goes with it
   if (next.rules) next.rules = next.rules.filter((rule) => rule.id !== cardReactionId(existing.attachment.id))
   // a card's text belongs to that card alone (it is created with it), so it goes too, unless something else still shows it
   const stillUsed = next.scenes.some((scene) =>

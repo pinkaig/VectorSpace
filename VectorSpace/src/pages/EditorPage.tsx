@@ -17,7 +17,7 @@
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type DragEvent as ReactDragEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react'
 import { Link } from 'react-router'
 import { AlertTriangle, Box, Check, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, DoorOpen, House, User, Circle, Clock, Cylinder, Lock, MoreHorizontal, Pencil, Music, Palette, Plus, Play, Redo2, Search, Settings, Undo2, X, type LucideIcon } from 'lucide-react'
-import { ProjectData, SceneObject, environmentLibrary, type AssetKind, type EnvironmentDefinition, type RoomCell, type RoomSurfaces, type TourStopSetting, zoneSizeInfo, zoneSizeSteps, type ZoneDefinition, type ZoneSize } from '../project/model'
+import { ProjectData, SceneObject, environmentLibrary, type AssetKind, type CameraPose, type EnvironmentDefinition, type RoomCell, type RoomSurfaces, type TourStopSetting, zoneSizeInfo, zoneSizeSteps, type ZoneDefinition, type ZoneSize } from '../project/model'
 import { downloadProject, loadProjectWithSource, type ProjectLoadResult, type ProjectSharing } from '../project/serializer'
 import { isTypingTarget } from '../viewport/viewportTypes' // Esc in a text box should not drop the selection
 import { findZoneWrapping, removeZone, renameZone, resizeZone, wrapZone } from '@vectorspace/authoring-engine' // zones: wrap, rename, resize, delete
@@ -30,7 +30,7 @@ import { audioAssetCatalog, countAudioAssetUses, filterAudioAssets } from '../co
 import { isUserAudioAsset } from '../content/userAudio'
 import { selectEditorScene } from '../editor/editorOperations'
 import { ObjectPanel, type Vec3 } from '../sections/objectPanel/objectPanel'
-import { findCard, findVideo, saveObjectCard, removeObjectCard, saveObjectVideo, removeObjectVideo, type CardInput } from '../editor/cardEditorOperations'
+import { findCard, findVideo, saveObjectInfoCard, removeObjectCard, saveObjectVideo, removeObjectVideo, type CardInput } from '../editor/cardEditorOperations'
 import { addLocalMediaFile, addLocalMediaLink, useLocalMediaLibrary, type LocalMediaEntry } from '../content/localMediaLibrary'
 import { buildSceneTree, previousSibling, type SceneTreeRow } from '../editor/sceneTree'
 import { cellBeside, doorsFor, roomAt, roomCell, ROOM_SIDES, studentRoomEnv, type RoomSide } from '../editor/roomLayout'
@@ -124,6 +124,9 @@ const FLOAT_GAP = 16
 // The viewport's right-edge widget column (OctaOrb, axis indicator, stats) starts below the
 // View bar: FLOAT_GAP + the bar's 46px height + a little air.
 const VIEW_BAR_CLEARANCE = 70
+
+// Try it swings the editor camera in to the thing (the view buttons' glide, 0.6 s) before Play opens on that same view
+const TRY_IT_GLIDE_MS = 650
 
 // start: the project to open, when the caller already has one (from the server); without it
 // the page opens the draft saved in this browser
@@ -436,6 +439,8 @@ export default function EditorPage({ start, preview = false }: { start?: Project
   const [makeFirstCount, setMakeFirstCount] = useState(0) // counts clicks, so each request gets a new key
   // "Make my first one": the thing to give a new reaction, and a fresh key per click
   const [makeFirst, setMakeFirst] = useState<{ objectId: string; key: number; zoneId?: string } | null>(null)
+  const workspaceRef = useRef<HTMLDivElement>(null) // Try it's picture is taken at this size, the space Play opens in
+  const [tryIt, setTryIt] = useState<{ objectId: string; ruleId: string; shows: string[]; pose?: CameraPose; cover?: string } | null>(null) // the reaction Try it is playing
   // Which tips may recommend a feature. Worked out once when the teacher saved the brief
   // (tidyBrief in mission/missionBrief.ts); no brief, or an older one, recommends everything.
   const reactionsOk = project.missionBrief?.tips?.reactions ?? true
@@ -600,6 +605,7 @@ export default function EditorPage({ start, preview = false }: { start?: Project
   // through them all (editor/stepTargets.ts).
   const goToStep = (n: TutorialStep) => {
     if (n === 4) {
+      setTryIt(null) // the Play button plays everything, not a tried reaction
       setStepNotice(null)
       setReactionsTipOpen(false)
       setZonesTipOpen(false)
@@ -664,6 +670,26 @@ export default function EditorPage({ start, preview = false }: { start?: Project
     setMakeFirstCount(makeFirstCount + 1)
     setMakeFirst({ objectId: thingId, key: makeFirstCount + 1, zoneId: panelZone.id })
   }
+
+  // a reaction's Try it: straight into Play in front of its thing, running only that reaction
+  const tryReaction = (ruleId: string) => {
+    if (!selectedId) return
+    const objectId = selectedId
+    const rule = (project.rules ?? []).find((item) => item.id === ruleId)
+    const byZone = rule?.zoneId && rule.triggers.some((trigger) => trigger === 'zoneEnter' || trigger === 'zoneExit')
+    const zone = byZone ? (scene.zones ?? []).find((item) => item.id === rule.zoneId) : undefined
+    const shows = Array.from(new Set([objectId, ...(zone?.objectIds ?? [])])) // a zone's reaction shows the whole zone; anything else, just this thing
+    const gliding = viewportRef.current?.glideToTryIt(shows) ?? false // fit them in view first, so Play opens on the same view
+    window.setTimeout(() => {
+      const area = workspaceRef.current?.getBoundingClientRect() // Play opens in the same space as the editor
+      const cover = area ? viewportRef.current?.snapshot(area.width, area.height) ?? undefined : undefined // the view we glided to, held up while Play loads
+      const pose = viewportRef.current?.getCameraPose() // Play opens on exactly this view
+      setTryIt({ objectId, ruleId, shows, pose, cover })
+      setViewMode('runtime') // the step and the selection stay, so Back to building returns to this reaction's thing
+    }, gliding ? TRY_IT_GLIDE_MS : 0)
+  }
+  const triedRule = tryIt ? (project.rules ?? []).find((rule) => rule.id === tryIt.ruleId) : undefined
+  const triedReaction = tryIt && triedRule ? { objectId: tryIt.objectId, rule: triedRule, shows: tryIt.shows, pose: tryIt.pose, cover: tryIt.cover } : undefined
 
   // a thing dragged too far for its zone leaves it (dropStrays in zoneOperations.ts): say so, and how to get it back
   const lastZonesRef = useRef(scene.zones)
@@ -961,8 +987,8 @@ export default function EditorPage({ start, preview = false }: { start?: Project
           onClose={closeShare}
         />
       )}
-      {playing ? <RuntimeView project={project} onExit={() => setViewMode('editor')} onRoomChange={openRoom} /> : <>
-      <div className="workspace">
+      {playing ? <RuntimeView project={project} tryIt={triedReaction} onExit={() => { setTryIt(null); setViewMode('editor') }} onRoomChange={openRoom} /> : <>
+      <div className="workspace" ref={workspaceRef}>
         {/* TURNED OFF: left rail (Scene / Assets / Audio / Interactions panels) was removed so the
             editor is viewport + catalogue. Full code is in git commit 68caea5, EditorPage.tsx
             lines 268-499; the LeftTabs state above is still here for it. */}
@@ -1224,6 +1250,7 @@ export default function EditorPage({ start, preview = false }: { start?: Project
             onRemoveRule={removeRuleById}
             makeFirst={makeFirst?.objectId === selectedId ? makeFirst.key : undefined} // selectedId is state, so no ref read
             makeFirstZone={makeFirst?.objectId === selectedId ? makeFirst.zoneId : undefined} // the zone a zone-panel request starts on
+            onTryRule={tryReaction}
             onMakeFirstHandled={() => setMakeFirst(null)}
             roomName={scene.name}
 
@@ -1262,7 +1289,7 @@ export default function EditorPage({ start, preview = false }: { start?: Project
             }}
             onRemoveVideo={() => { commit('Remove video', removeObjectVideo(project, scene.id, panelObject.id)); showToast('Video removed') }}
             onSaveCard={(input) => {
-              const result = saveObjectCard(project, scene.id, panelObject.id, input)
+              const result = saveObjectInfoCard(project, scene.id, panelObject.id, input)
               if (!result.ok) return result.error
               commit('Save info card', result.project)
               showToast('Fact card saved')

@@ -34,15 +34,37 @@ export const videoPopup = (object: Pick<SceneObject, 'name'>, video: VideoAttach
 })
 
 /**
- * The id of the reaction a student's edit of "someone clicks it, show its card" is saved under.
- * A new fact card shows that reaction in the Reactions tab without saving a rule; only editing
- * it writes one, with this id. Taking this feature back out leaves every save valid.
+ * The id a card's own reaction, "someone clicks it, show its card", is saved under.
+ * A new fact card saves that rule with it (saveObjectInfoCard); a card from an older save has none
+ * until the student edits it, and until then the built-in click below shows the card.
  */
 export const cardReactionId = (cardId: string): string => `card-click:${cardId}`
 
 /** The card's own reaction once the student edited it: that rule, not the built-in click, shows the card. */
 export const cardReaction = (rules: readonly InteractionRule[], cardId: string): InteractionRule | undefined =>
   rules.find((rule) => rule.id === cardReactionId(cardId))
+
+/** A card's own reaction as it starts: "WHEN someone clicks it, THEN show this card". */
+export const defaultCardReaction = (objectId: string, cardId: string): InteractionRule => ({
+  id: cardReactionId(cardId),
+  objectId,
+  triggers: ['click'],
+  actions: [{ kind: 'showPanel', params: { attachmentId: cardId } }],
+})
+
+/**
+ * A card's own reaction the student has not changed. The card made it, not the student,
+ * so mission to-dos about reactions don't count it, and Reset has nothing to undo.
+ */
+export const isUntouchedCardReaction = (rule: InteractionRule): boolean => {
+  if (!rule.id.startsWith(cardReactionId(''))) return false
+  const [action, ...more] = rule.actions
+  const params = action?.params ?? {}
+  return rule.triggers.length === 1 && rule.triggers[0] === 'click' && !rule.triggerParams && !rule.zoneId
+    && !rule.firstTimeOnly && !rule.delaySeconds && rule.priority === undefined
+    && more.length === 0 && action.kind === 'showPanel'
+    && Object.keys(params).length === 1 && params.attachmentId === rule.id.slice(cardReactionId('').length)
+}
 
 /** The panel a click on this thing opens: its info card, else its video, else nothing. */
 export const clickPanelFor = (object: SceneObject | undefined, rules: readonly InteractionRule[] = []): TextAttachment | undefined => {
