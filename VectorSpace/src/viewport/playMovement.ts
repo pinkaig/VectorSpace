@@ -64,6 +64,8 @@ const JOB_BUDGET_RUSH_MS = 12
 // How often (frames) the room's tour exhibits are checked for a spot to start working out.
 const PREPARE_EVERY = 15
 const MAX_PATH_DOTS = 80
+// how see-through Tap to go's preview ring and path are (0 = invisible, 1 = like the real path)
+const GHOST_OPACITY = 0.4
 // Points per mesh used to find a thing's outline on screen (for placing its card beside it).
 const OUTLINE_SAMPLES = 150
 
@@ -149,6 +151,22 @@ export const createPlayMovement = ({ scene, camera, mount, objectsGroup, environ
   pathDots.count = 0
   pathDots.frustumCulled = false
   scene.add(pathDots)
+  // TAP TO GO PREVIEW: before a tap, where the pointer is on the floor gets a faint ring and
+  // dotted path (hoverFloor), so the visitor sees where a tap would take them
+  const ghostMaterial = new THREE.MeshBasicMaterial({ color: MARKER_COLOR, side: THREE.DoubleSide, transparent: true, opacity: GHOST_OPACITY, depthWrite: false })
+  const ghostMarker = new THREE.Group()
+  for (const mesh of [new THREE.Mesh(ring.geometry, ghostMaterial), new THREE.Mesh(dot.geometry, ghostMaterial)]) {
+    mesh.rotation.x = -Math.PI / 2
+    ghostMarker.add(mesh)
+  }
+  ghostMarker.visible = false
+  scene.add(ghostMarker)
+  const ghostDots = new THREE.InstancedMesh(pathDots.geometry, ghostMaterial, MAX_PATH_DOTS)
+  ghostDots.count = 0
+  ghostDots.frustumCulled = false
+  scene.add(ghostDots)
+  // where a tap would go now (null: the pointer isn't over the floor)
+  let hoverTarget: THREE.Vector3 | null = null
   const dotMatrix = new THREE.Matrix4()
   const flat = new THREE.Quaternion().setFromEuler(new THREE.Euler(-Math.PI / 2, 0, 0))
   const unitScale = new THREE.Vector3(1, 1, 1)
@@ -505,15 +523,16 @@ export const createPlayMovement = ({ scene, camera, mount, objectsGroup, environ
     return { stand, look: found.look.clone(), hide: found.hide }
   }
 
-  const drawPath = () => {
-    if (!glide?.showMarker) {
-      pathDots.count = 0
+  // a row of dots on the floor from under the visitor to `target` (none for null)
+  const drawDots = (dots: THREE.InstancedMesh, target: THREE.Vector3 | null) => {
+    if (!target) {
+      dots.count = 0
       return
     }
     // drawn just above the room's floor, or a slab floor hides the dots
     const y = getFloorY() + 0.02
     const from = new THREE.Vector3(camera.position.x, y, camera.position.z)
-    const to = new THREE.Vector3(glide.target.x, y, glide.target.z)
+    const to = new THREE.Vector3(target.x, y, target.z)
     // stop at the ring's edge rather than running through it
     const length = Math.max(0, from.distanceTo(to) - 0.33)
     const count = Math.min(MAX_PATH_DOTS, Math.floor(length / PATH_SPACING))
@@ -521,10 +540,36 @@ export const createPlayMovement = ({ scene, camera, mount, objectsGroup, environ
     const point = from.clone()
     for (let index = 0; index < count; index += 1) {
       point.add(step)
-      pathDots.setMatrixAt(index, dotMatrix.compose(point, flat, unitScale))
+      dots.setMatrixAt(index, dotMatrix.compose(point, flat, unitScale))
     }
-    pathDots.count = count
-    pathDots.instanceMatrix.needsUpdate = true
+    dots.count = count
+    dots.instanceMatrix.needsUpdate = true
+  }
+  const drawPath = () => {
+    drawDots(pathDots, glide?.showMarker ? glide.target : null)
+    // the preview, unless it's where the visitor is already going
+    const preview = hoverTarget && !(glide?.showMarker && hoverTarget.distanceTo(glide.target) < 0.3) ? hoverTarget : null
+    drawDots(ghostDots, preview)
+    ghostMarker.visible = !!preview
+    if (preview) ghostMarker.position.set(preview.x, getFloorY() + 0.02, preview.z)
+  }
+
+  /**
+   * Where a ray from the pointer meets the room's floor, or null if it meets something else first
+   * (a wall, a pillar's side, the ceiling): the floor behind it isn't where the visitor pointed.
+   * Anything facing up counts as floor (the room's own floor, a step).
+   */
+  const floorUnder = (ray: THREE.Ray): THREE.Vector3 | null => {
+    const point = ray.intersectPlane(new THREE.Plane(new THREE.Vector3(0, 1, 0), -getFloorY()), new THREE.Vector3())
+    if (!point) return null
+    tapRay.set(ray.origin, ray.direction)
+    tapRay.far = ray.origin.distanceTo(point) + FLOOR_SLACK
+    const first = tapRay.intersectObject(environmentGroup, true).find(({ object }) => (object as THREE.Mesh).isMesh && isShown(object))
+    if (first) {
+      const up = first.face ? first.face.normal.clone().transformDirection(first.object.matrixWorld).y : 0
+      if (up < FLOOR_UP) return null
+    }
+    return point
   }
 
   return {
@@ -534,16 +579,19 @@ export const createPlayMovement = ({ scene, camera, mount, objectsGroup, environ
      * pointed). Anything facing up counts as floor (the room's own floor, a step).
      */
     tapFloor: (ray: THREE.Ray) => {
-      const point = ray.intersectPlane(new THREE.Plane(new THREE.Vector3(0, 1, 0), -getFloorY()), new THREE.Vector3())
+      const point = floorUnder(ray)
       if (!point) return
-      tapRay.set(ray.origin, ray.direction)
-      tapRay.far = ray.origin.distanceTo(point) + FLOOR_SLACK
-      const first = tapRay.intersectObject(environmentGroup, true).find(({ object }) => (object as THREE.Mesh).isMesh && isShown(object))
-      if (first) {
-        const up = first.face ? first.face.normal.clone().transformDirection(first.object.matrixWorld).y : 0
-        if (up < FLOOR_UP) return // a wall, a pillar's side, the ceiling: not the floor
-      }
+      hoverTarget = null // the real path takes over from the preview
       startGlide(point.x, point.z, { showMarker: true })
+    },
+    /**
+     * Tap to go's preview: the floor under the pointer (a ray from it) gets a faint ring and dotted
+     * path from the visitor, where a tap would go. Null, or a ray that isn't on the floor (a wall,
+     * a pillar), hides it.
+     */
+    hoverFloor: (ray: THREE.Ray | null) => {
+      const point = ray ? floorUnder(ray) : null
+      hoverTarget = point ? keepInRoom(point) : null
     },
     /** Tour spots: walk to a spot and turn to face it; onArrive runs once there. */
     goToSpot: (objectId: string, onArrive?: () => void) => {
@@ -722,12 +770,14 @@ export const createPlayMovement = ({ scene, camera, mount, objectsGroup, environ
     dispose: () => {
       standCache.clear()
       jobs.clear()
-      scene.remove(marker, pathDots)
+      scene.remove(marker, pathDots, ghostMarker, ghostDots)
       for (const mesh of [ring, dot, fill]) mesh.geometry.dispose()
       pathDots.geometry.dispose()
       pathDots.dispose()
+      ghostDots.dispose()
       markerMaterial.dispose()
       fillMaterial.dispose()
+      ghostMaterial.dispose()
     },
   }
 }

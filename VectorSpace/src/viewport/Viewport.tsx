@@ -1337,6 +1337,27 @@ const Viewport = forwardRef<ViewportHandle, ViewportProps>(function Viewport(
     renderer.domElement.addEventListener('pointerup', onPickUp)
     // HOVER over a door lights it up and makes the pointer a hand (doorController.ts)
     renderer.domElement.addEventListener('pointermove', doorController.pointerMoved)
+    // TAP TO GO PREVIEW: a mouse over the floor shows where a tap would go (playMovement.hoverFloor).
+    // Not for touch (no hover), nor while a card holds the visitor still, nor over a door (a click
+    // there goes through it)
+    const onTapPreviewMove = (event: PointerEvent) => {
+      const data = dataRef.current
+      const tapping = data.runtimeMode === 'play' && data.playMove === 'tap' && !data.startAt && event.pointerType !== 'touch'
+      const cardHolds = text.store.getSnapshot().panels.length > 0
+      if (!tapping || cardHolds || event.buttons !== 0) {
+        playMovement.hoverFloor(null)
+        return
+      }
+      const rect = renderer.domElement.getBoundingClientRect()
+      const ndc = new THREE.Vector2(((event.clientX - rect.left) / rect.width) * 2 - 1, -((event.clientY - rect.top) / rect.height) * 2 + 1)
+      const picker = new THREE.Raycaster()
+      picker.setFromCamera(ndc, activeCameraRef.current)
+      playMovement.hoverFloor(renderer.domElement.style.cursor === 'pointer' ? null : picker.ray)
+      requestRender()
+    }
+    const onTapPreviewLeave = () => { playMovement.hoverFloor(null); requestRender() }
+    renderer.domElement.addEventListener('pointermove', onTapPreviewMove)
+    renderer.domElement.addEventListener('pointerleave', onTapPreviewLeave)
     renderer.domElement.addEventListener('pointerleave', doorController.pointerLeft)
     renderer.domElement.addEventListener('pointerdown', onGestureUnlock)
     window.addEventListener('keydown', onGestureUnlock)
@@ -1465,6 +1486,8 @@ const Viewport = forwardRef<ViewportHandle, ViewportProps>(function Viewport(
         const keys = getWalkDirection(pressedKeys)
         // walking by hand takes over from a glide in progress
         playMovement.update(delta, playing, joystick.x !== 0 || joystick.z !== 0 || keys.x !== 0 || keys.z !== 0)
+        // the Tap to go preview goes when Tap to go does, or a card opens
+        if (!playing || dataRef.current.playMove !== 'tap' || text.store.getSnapshot().panels.length > 0) playMovement.hoverFloor(null)
         updateWalkCamera(camera, pressedKeys, delta, yawRef.current, {
           groundLocked: dataRef.current.runtimeMode === 'play',
           eyeHeight: walkHeightRef.current,
@@ -1539,6 +1562,8 @@ const Viewport = forwardRef<ViewportHandle, ViewportProps>(function Viewport(
       renderer.domElement.removeEventListener('pointerdown', onPickDown)
       renderer.domElement.removeEventListener('pointerup', onPickUp)
       renderer.domElement.removeEventListener('pointermove', doorController.pointerMoved)
+      renderer.domElement.removeEventListener('pointermove', onTapPreviewMove)
+      renderer.domElement.removeEventListener('pointerleave', onTapPreviewLeave)
       renderer.domElement.removeEventListener('pointerleave', doorController.pointerLeft)
       markers.dispose()
       markersRef.current = null
