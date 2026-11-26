@@ -29,7 +29,7 @@ import { DEFAULT_ROOM_SURFACES, ROOM_STYLE_CHOICES, ROOM_STYLE_OPTIONS, type Roo
 import { isUserAsset } from '../content/userAssets'
 import { audioAssetCatalog, countAudioAssetUses, filterAudioAssets } from '../content/audioAssets'
 import { isUserAudioAsset } from '../content/userAudio'
-import { selectEditorScene } from '../editor/editorOperations'
+import { createEditorObject, selectEditorScene, updateEditorTransform } from '../editor/editorOperations'
 import { ObjectPanel, type Vec3 } from '../sections/objectPanel/objectPanel'
 import { findCard, findVideo, saveObjectInfoCard, removeObjectCard, saveObjectVideo, removeObjectVideo, type CardInput } from '../editor/cardEditorOperations'
 import { addLocalMediaFile, addLocalMediaLink, useLocalMediaLibrary, type LocalMediaEntry } from '../content/localMediaLibrary'
@@ -66,7 +66,8 @@ import { getProject, listSubmissions, setProjectStatus, submitProject, withdrawS
 import { SharePopup, type ShareStatus } from '../sections/share/SharePopup'
 import { isRemoteProject } from '../project/remoteProject'
 import { getProjectSyncStatus } from '../project/projectSync'
-import { markersFor, objectOnSpot, spotAt } from '../editor/teacherTools'
+import { markersFor, moveSpot, objectOnSpot, spotAt, SPOT_REACH } from '../editor/teacherTools'
+import { areaAround, blockedDoorwayMessage, clearedDoorwayMessage, stuckDoorwayMessage } from '../editor/placementRules'
 import { useStressTestKey } from '../debug/stressTest' // STRESS TEST — comment out with the call below
 
 
@@ -781,10 +782,76 @@ export default function EditorPage({ start, preview = false }: { start?: Project
     if (step !== 1) goToStep(1)
     setSelectedId(null)
   }
-  // a catalogue click: onto the picked spot if there is one, swapping out what stands there. The
-  // spot stays picked, so the student can try one thing after another until × or a click away.
+  // PLACING: a catalogue click picks the thing up; it follows the pointer over the room (Viewport,
+  // green where it fits, red in front of a door) until a click on the floor puts it down. Esc, ×
+  // or a second click on the same card lets go. `ghost` is the thing as it would be made.
+  const [placing, setPlacing] = useState<{ asset: Parameters<typeof addObject>[0]; ghost: SceneObject } | null>(null)
+  // a catalogue click: onto the picked spot if there is one, swapping out what stands there (the
+  // spot stays picked, so the student can try one thing after another until × or a click away);
+  // otherwise it is picked up to be placed
   const placeFromCatalogue = (asset: Parameters<typeof addObject>[0]) => {
-    addObject(asset, pickedSpot?.position, onPickedSpot?.id)
+    if (pickedSpot) {
+      addObject(asset, pickedSpot.position, onPickedSpot?.id)
+      return
+    }
+    if (placing?.asset.assetId === asset.assetId) {
+      setPlacing(null)
+      return
+    }
+    const made = createEditorObject(project, scene.id, asset.kind, asset.assetId)
+    const ghost = made.project.scenes.find((item) => item.id === scene.id)?.objects.find((item) => item.id === made.objectId)
+    if (!ghost) return
+    setPlacing({ asset, ghost })
+  }
+  // A NEW DOOR: adding a room puts a door in each room beside it. If this room is one of them and
+  // something in it is too big to move out of that door's way, the room isn't added (the message
+  // says what to move). Otherwise those rooms are noted, and when one is open the Viewport moves
+  // anything in front of its new door out of the way (onClearDoorways). Undo takes the move back;
+  // undo again takes the room away.
+  const [doorwaysToClear, setDoorwaysToClear] = useState<string[]>([])
+  const addRoom = (cell: RoomCell, kind: EnvironmentDefinition) => {
+    const here = roomCell(project, scene)
+    const side = here ? ROOM_SIDES.find((item) => { const next = cellBeside(here, item); return next.x === cell.x && next.z === cell.z }) : undefined
+    const blockers = side ? viewportRef.current?.blockersOfNewDoor(side) ?? [] : []
+    if (blockers.length > 0) {
+      setStepNotice(blockedDoorwayMessage(blockers))
+      return
+    }
+    const beside = ROOM_SIDES.map((item) => roomAt(project, cellBeside(cell, item))?.id).filter((id): id is string => !!id)
+    addScene(cell, kind)
+    setDoorwaysToClear((current) => [...new Set([...current, ...beside])])
+  }
+  const clearDoorways = (moves: { id: string; position: [number, number, number] }[], names: string[], stuck: string[]) => {
+    setDoorwaysToClear((current) => current.filter((id) => id !== scene.id))
+    let next = moves.reduce((draft, move) => updateEditorTransform(draft, scene.id, move.id, { position: move.position }).project, project)
+    // the teacher's suggested spots too, so nothing is put on one in front of the door
+    const moved = [...names]
+    spots.forEach((spot, index) => {
+      const way = viewportRef.current?.wayOutOfDoorways(areaAround(spot.position[0], spot.position[2], SPOT_REACH))
+      if (!way || (way[0] === 0 && way[1] === 0)) return
+      next = moveSpot(next, scene.id, spot.id, way[0], way[1])
+      moved.push(`spot ${index + 1}`)
+    })
+    if (next !== project) commit('Clear the new doorway', next)
+    const message = [clearedDoorwayMessage(moved), stuck.length > 0 ? stuckDoorwayMessage(stuck) : null].filter(Boolean).join(' ')
+    if (message) setStepNotice(message)
+  }
+  const placeAt = (position: [number, number, number]) => {
+    if (!placing) return
+    addObject(placing.asset, position)
+    setPlacing(null)
+  }
+  // Escape lets go of the thing being placed; so does going to another room
+  useEffect(() => {
+    if (!placing) return
+    const onKey = (event: KeyboardEvent) => { if (event.key === 'Escape') setPlacing(null) }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [placing])
+  const [placingSceneId, setPlacingSceneId] = useState(scene.id)
+  if (placingSceneId !== scene.id) {
+    setPlacingSceneId(scene.id)
+    setPlacing(null)
   }
   // where these things stand and how much room a round dome over them needs, measured from the room's floor
   const measureFromFloor = (ids: readonly string[]) => {
@@ -889,7 +956,7 @@ export default function EditorPage({ start, preview = false }: { start?: Project
           roomKinds={roomKinds}
           fromTeacher={limitRooms}
           onSelectScene={openRoom}
-          onAddRoom={addScene}
+          onAddRoom={addRoom}
           onDeleteRoom={removeScene}
           onRenameRoom={renameScene}
           onSetSurfaces={setSceneSurfaces}
@@ -1025,6 +1092,10 @@ export default function EditorPage({ start, preview = false }: { start?: Project
               syncToken={syncToken}
               markers={sceneMarkers}
               onPick={spots.length > 0 ? pickSpot : undefined}
+              placing={placing?.ghost ?? null} // the catalogue thing following the pointer
+              onPlace={placeAt}
+              clearDoorways={doorwaysToClear.includes(scene.id)} // a room was just added beside this one
+              onClearDoorways={clearDoorways}
               // a door on the wall to a room beside this one: clicking it (or its label) opens that room
               doors={roomDoors}
               onDoor={openRoom}
@@ -1178,7 +1249,12 @@ export default function EditorPage({ start, preview = false }: { start?: Project
             <button className="sent-back-chip" onClick={() => setSentBackOpen(true)}>Teacher's comment</button>
           )
         )}
-        {pickedSpot ? (
+        {placing ? (
+          <div className="step-notice" role="status">
+            Click the floor to place the {placing.asset.label}. Green fits; red is kept clear for a door. Esc to cancel.
+            <button onClick={() => setPlacing(null)} aria-label="Stop placing">×</button>
+          </div>
+        ) : pickedSpot ? (
           <div className="step-notice" role="status">
             Spot {spots.indexOf(pickedSpot) + 1}{pickedSpot.text ? ` · ${pickedSpot.text}` : ''}: {onPickedSpot
               ? `pick something from the catalogue to swap the ${onPickedSpot.name}.`
@@ -1341,7 +1417,7 @@ export default function EditorPage({ start, preview = false }: { start?: Project
                   {shownAssets.map((asset, index) => {
                     const Icon = catalogueIcons[asset.kind] ?? Box
                     return (
-                    <button className="asset-card" key={asset.assetId} disabled={asset.unavailable} title={asset.unavailable ? asset.detail : undefined} onClick={() => placeFromCatalogue(asset)}>
+                    <button className={placing?.asset.assetId === asset.assetId ? 'asset-card is-placing' : 'asset-card'} aria-pressed={placing?.asset.assetId === asset.assetId} key={asset.assetId} disabled={asset.unavailable} title={asset.unavailable ? asset.detail : undefined} onClick={() => placeFromCatalogue(asset)}>
                       <span className={`asset-tile ${catalogueTileColours[index % catalogueTileColours.length]}`}><Icon size={20} strokeWidth={1.75} /></span>
                       <span className="asset-copy"><strong>{asset.label}</strong><small>{asset.detail}</small></span>
                       {isUserAsset(asset.assetId)

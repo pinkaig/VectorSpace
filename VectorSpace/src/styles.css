@@ -1528,6 +1528,8 @@ button:disabled {
   border: 1px dashed var(--accent);
   background: var(--accent);
 }
+/* the card whose thing is following the pointer, waiting to be placed */
+.asset-card.is-placing { border: 1.5px solid var(--purple-500, #5b4bdb); background: var(--purple-50, #f1effd); }
 .asset-preview {
   width: 38px;
   height: 38px;

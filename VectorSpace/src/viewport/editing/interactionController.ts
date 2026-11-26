@@ -74,6 +74,8 @@ export interface ViewportInteractionData {
   // Play's Walk and Tap to go: a thing is clicked only by its hotspot dot (playHotspots.ts),
   // not by clicking the thing itself
   clickByDotOnly?: boolean
+  // placing a thing from the catalogue: a click places it (Viewport), so it neither selects nor drags
+  placing?: boolean
   // How the visitor moves in play mode ('tap' to go, 'walk', 'tour' spots); look is a drag
   // in all three. null keeps the older pointer-lock look.
   playMove: 'tap' | 'walk' | 'tour' | null
@@ -392,6 +394,7 @@ export const createViewportInteractionController = (input: ViewportInteractionIn
   const onPointerDown = (event: PointerEvent) => {
     const data = callbacks.getData()
     if (data.modalOpen) return
+    if (data.placing) return
     if (event.button === 0) pointerDownAt = { x: event.clientX, y: event.clientY }
     if (data.cameraMode === 'walk') {
       if (event.button !== 0) return

@@ -50,6 +50,8 @@ import { audioResolver } from '../content/audioResolution'
 // into audioResolver's map. See audioAssets.ts — empty until real clips ship.
 import '../content/audioAssets'
 import { artefactLocalBounds, disposeObjectResources, syncArtefacts } from '../viewport/syncArtefacts'
+import { placementMessage, type FloorArea, type PlacementProblem } from '../editor/placementRules'
+import { createPlacementController } from './placementController'
 import { createZoneVisuals } from '../viewport/zoneVisuals'
 import { ViewportCrosshair, ViewportHint, ViewportOverlay } from '../viewport/ViewportOverlay'
 import { syncGizmo } from '../viewport/editing/syncGizmo'
@@ -179,6 +181,28 @@ interface ViewportProps {
    * For tools that place or pick without the gizmo.
    */
   onPick?: (pick: ViewportPick) => void
+  /**
+   * PLACING from the catalogue: the thing to place, which follows the pointer over the floor with
+   * the space it takes outlined green (fits) or red (in front of a door, off the floor). A click
+   * where it fits calls onPlace with where; elsewhere it says why not. Null or absent: not placing.
+   */
+  placing?: SceneObject | null
+  onPlace?: (position: [number, number, number]) => void
+  /** Shows the floor's green (things can go) and red (kept clear for doors) parts, e.g. while a teacher places spots. */
+  placeGuide?: boolean
+  /**
+   * Outlines the floor under the pointer, this many metres either side of it, green where it fits
+   * and red where not: what a click would take up (e.g. a teacher's new spot). Look only: the click
+   * still goes to onPick. Null or absent: no outline.
+   */
+  pointerReach?: number | null
+  /**
+   * This room just got a new door (a room was added beside it): once it and its things have loaded,
+   * anything standing in a door's clear space is pushed straight back out of it, and
+   * onClearDoorways gets the new positions (none if nothing was in the way) to save as one step.
+   */
+  clearDoorways?: boolean
+  onClearDoorways?: (moves: { id: string; position: [number, number, number] }[], names: string[], stuck: string[]) => void
   /** The doors to the rooms beside this one, on the room's walls (roomDoors.ts). */
   doors?: readonly RoomDoor[]
   /** A click on a door or its label: the room it leads to. */
@@ -320,6 +344,28 @@ export interface ViewportHandle {
   tryItReady: () => boolean
   /** A thing's shape as a box in its own space (before its move, turn and size), or null while it is still loading. */
   localBoundsOf: (objectId: string) => THREE.Box3 | null
+  /**
+   * Where a button under a thing (or under a point on the floor) goes: centred on it, at its lowest
+   * point on screen, in viewport pixels. Null while it is loading or behind the camera.
+   */
+  screenPointBelow: (target: { objectId: string } | { point: [number, number, number] }) => { x: number; y: number } | null
+  /** Whether a thing taking up this floor area may stand there: null if so, else why not (editor/placementRules.ts). */
+  checkPlacement: (area: FloorArea) => PlacementProblem | null
+  /** Says briefly over the room why a place was refused (placementRules' placementMessage). */
+  showPlacementNotice: (problem: PlacementProblem) => void
+  /**
+   * The smallest move (x, z) that takes something taking up this area out of every door's way and
+   * keeps it on the floor: [0, 0] if it isn't in the way, null if it can't be (too big).
+   */
+  wayOutOfDoorways: (area: FloorArea) => [number, number] | null
+  /**
+   * The things (by name) that would block a door on `side` of this room and couldn't be moved clear
+   * of it: a room may not be added there until they are moved or shrunk. Empty if none, or if the
+   * room hasn't loaded yet.
+   */
+  blockersOfNewDoor: (side: DoorSide) => string[]
+  /** Shows a short message over the room for a moment. */
+  showNotice: (text: string) => void
   /** The room floor's height, where zone domes stand. */
   floorHeight: () => number
   /** The room floor's shorter side, so a zone is never made wider than the room. */
@@ -379,6 +425,12 @@ const Viewport = forwardRef<ViewportHandle, ViewportProps>(function Viewport(
     playMove,
     markers,
     onPick,
+    placing = null,
+    onPlace,
+    placeGuide = false,
+    pointerReach = null,
+    clearDoorways = false,
+    onClearDoorways,
     doors,
     onDoor,
     arriveFrom,
@@ -393,8 +445,8 @@ const Viewport = forwardRef<ViewportHandle, ViewportProps>(function Viewport(
   // runtimeMode/rules/zones travel through this same ref rather than a second
   // mechanism, so flipping into play mode never re-runs the setup effect and
   // never tears down the WebGL context.
-  const dataRef = useRef({ objects, selectedId, onSelect, onMove, onScale, onRotate, gizmoMode, scaleSpace, rotateSpace, snap, startCamera, cameraMode, orthographic, onOrthographicChange, showOctaOrb, showAxisIndicator, compactOverlays, overlayInsetTop, showStats, syncToken, runtimeMode, rules, zones, selectedZoneId, focusZoneIds, audioAssets, audioSettings, sceneId, playMove, onPick, doors, onDoor, arriveFrom, tourFocusId, startAt, startPose })
-  dataRef.current = { objects, selectedId, onSelect, onMove, onScale, onRotate, gizmoMode, scaleSpace, rotateSpace, snap, startCamera, cameraMode, orthographic, onOrthographicChange, showOctaOrb, showAxisIndicator, compactOverlays, overlayInsetTop, showStats, syncToken, runtimeMode, rules, zones, selectedZoneId, focusZoneIds, audioAssets, audioSettings, sceneId, playMove, onPick, doors, onDoor, arriveFrom, tourFocusId, startAt, startPose }
+  const dataRef = useRef({ objects, selectedId, onSelect, onMove, onScale, onRotate, gizmoMode, scaleSpace, rotateSpace, snap, startCamera, cameraMode, orthographic, onOrthographicChange, showOctaOrb, showAxisIndicator, compactOverlays, overlayInsetTop, showStats, syncToken, runtimeMode, rules, zones, selectedZoneId, focusZoneIds, audioAssets, audioSettings, sceneId, playMove, onPick, doors, onDoor, arriveFrom, tourFocusId, startAt, startPose, placing, onPlace, placeGuide, pointerReach, clearDoorways, onClearDoorways })
+  dataRef.current = { objects, selectedId, onSelect, onMove, onScale, onRotate, gizmoMode, scaleSpace, rotateSpace, snap, startCamera, cameraMode, orthographic, onOrthographicChange, showOctaOrb, showAxisIndicator, compactOverlays, overlayInsetTop, showStats, syncToken, runtimeMode, rules, zones, selectedZoneId, focusZoneIds, audioAssets, audioSettings, sceneId, playMove, onPick, doors, onDoor, arriveFrom, tourFocusId, startAt, startPose, placing, onPlace, placeGuide, pointerReach, clearDoorways, onClearDoorways }
 
   // One TextSystem for the mounted viewport lifetime, created lazily so React
   // strict/dev re-renders don't build spare instances. TextPanelHost renders
@@ -467,6 +519,11 @@ const Viewport = forwardRef<ViewportHandle, ViewportProps>(function Viewport(
   })
   // Set by the setup effect; measures a thing's shape for wrapping it in a zone (editor/zoneFootprint.ts).
   const localBoundsRef = useRef<(objectId: string) => THREE.Box3 | null>(() => null)
+  const screenPointBelowRef = useRef<ViewportHandle['screenPointBelow']>(() => null)
+  // set by the setup effect once the doors exist; null = anywhere is fine
+  const checkPlacementRef = useRef<ViewportHandle['checkPlacement']>(() => null)
+  const wayOutOfDoorwaysRef = useRef<ViewportHandle['wayOutOfDoorways']>(() => [0, 0])
+  const blockersOfNewDoorRef = useRef<ViewportHandle['blockersOfNewDoor']>(() => [])
   const snapshotRef = useRef<(width: number, height: number) => string | null>(() => null) // set once the renderer is made, below
   const tryItReadyRef = useRef(false) // Try it: set once the room and the things being tried have loaded
   // Set by the setup effect; the room floor's height, for sizing a zone's dome from the floor up.
@@ -543,6 +600,12 @@ const Viewport = forwardRef<ViewportHandle, ViewportProps>(function Viewport(
     },
     clickObject: (objectId) => playActionsRef.current.clickObject(objectId),
     localBoundsOf: (objectId) => localBoundsRef.current(objectId),
+    screenPointBelow: (target) => screenPointBelowRef.current(target),
+    checkPlacement: (area) => checkPlacementRef.current(area),
+    showPlacementNotice: (problem) => showDoorNoticeRef.current(placementMessage(problem)),
+    wayOutOfDoorways: (area) => wayOutOfDoorwaysRef.current(area),
+    blockersOfNewDoor: (side) => blockersOfNewDoorRef.current(side),
+    showNotice: (text) => showDoorNoticeRef.current(text),
     snapshot: (width, height) => snapshotRef.current(width, height),
     tryItReady: () => tryItReadyRef.current,
     floorHeight: () => floorHeightRef.current(),
@@ -779,6 +842,29 @@ const Viewport = forwardRef<ViewportHandle, ViewportProps>(function Viewport(
       return box.isEmpty() ? null : box
     }
 
+    // under a thing: its box's corners on screen, centred across them, at the lowest one
+    screenPointBelowRef.current = (target) => {
+      const points: THREE.Vector3[] = []
+      if ('objectId' in target) {
+        const node = objectsGroup.getObjectByName(target.objectId)
+        const box = node ? new THREE.Box3().setFromObject(node) : null
+        if (!box || box.isEmpty()) return null
+        for (const x of [box.min.x, box.max.x]) for (const y of [box.min.y, box.max.y]) for (const z of [box.min.z, box.max.z]) points.push(new THREE.Vector3(x, y, z))
+      } else {
+        points.push(new THREE.Vector3(...target.point))
+      }
+      camera.updateMatrixWorld()
+      let sumX = 0
+      let lowest = -Infinity
+      for (const point of points) {
+        if (point.clone().applyMatrix4(camera.matrixWorldInverse).z > -0.1) return null // behind the camera
+        const ndc = point.project(camera)
+        sumX += ((ndc.x + 1) / 2) * mount.clientWidth
+        lowest = Math.max(lowest, ((1 - ndc.y) / 2) * mount.clientHeight)
+      }
+      return { x: sumX / points.length, y: lowest }
+    }
+
     // A cloud pack model has no address until the asset manager has asked the server, so an object
     // can be skipped on the first pass. When an address arrives, rebuild once from the data.
     const stopCatalogWatch = subscribeCatalogChanges(() => { synced = null; requestRender() })
@@ -939,8 +1025,29 @@ const Viewport = forwardRef<ViewportHandle, ViewportProps>(function Viewport(
     })
     cancelGlideRef.current = playMovement.cancel
     resumeTourRef.current = playMovement.resumeAfterRoomLoad
-    // Play: the room's walls, the exhibits and the things are solid (collision.ts)
-    const collision = createCollision({ environmentGroup, objectsGroup })
+    // PLACEMENT (placementController.ts): placing from the catalogue, the green and red floor,
+    // keeping doors clear, and which things Play lets visitors walk through
+    const placement = createPlacementController({
+      scene,
+      objectsGroup,
+      canvas: renderer.domElement,
+      floorPlane,
+      getFloorLayout: () => floor.layout,
+      getFloorY: () => grid.position.y,
+      getCamera: () => activeCameraRef.current,
+      getState: () => dataRef.current,
+      getLoadedRoom: () => loadedRoomRef.current,
+      isDragging: () => interactionController?.isDragging() ?? false,
+      showNotice: (text) => showDoorNoticeRef.current(text),
+      requestRender,
+      resync: () => { synced = null },
+    })
+    checkPlacementRef.current = placement.checkPlacement
+    wayOutOfDoorwaysRef.current = placement.wayOutOfDoorways
+    blockersOfNewDoorRef.current = placement.blockersOfNewDoor
+    // Play: the room's walls, the exhibits and the things are solid (collision.ts), except a thing
+    // left in front of a door, which visitors can walk through
+    const collision = createCollision({ environmentGroup, objectsGroup, isPassable: placement.isPassable })
     // Tour spots: the exhibit being visited is spotlit, and the other exhibits and anything in
     // its way hide (exhibitSpotlight.ts)
     const spotlight = createExhibitSpotlight({
@@ -1075,6 +1182,8 @@ const Viewport = forwardRef<ViewportHandle, ViewportProps>(function Viewport(
           // Try it plays as Tour spots (no walking), but its visitor can still drag to look,
           // which Tour spots turns off; 'tap' gives the controller drag-to-look and nothing else
           playMove: dataRef.current.startAt ? 'tap' : dataRef.current.playMove ?? null,
+          // placing from the catalogue: a click places it, so it doesn't select or drag anything
+          placing: !!dataRef.current.placing,
         }),
         pickHotspot: (ray) => {
           const hit = hotspots.pick(ray)
@@ -1084,9 +1193,11 @@ const Viewport = forwardRef<ViewportHandle, ViewportProps>(function Viewport(
           return wall && wall.distance < hit.distance ? null : hit
         },
         select: (id, additive) => dataRef.current.onSelect(id, additive),
-        commitMove: (id, position) => dataRef.current.onMove(id, position),
-        commitScale: (id, scale) => dataRef.current.onScale?.(id, scale),
-        commitRotate: (id, rotation, position) => dataRef.current.onRotate?.(id, rotation, position),
+        // a move, resize or turn that leaves the thing in front of a door or off the floor is
+        // refused: it goes back where it was, and the notice says why
+        commitMove: (id, position) => { if (!placement.refuse(id)) dataRef.current.onMove(id, position) },
+        commitScale: (id, scale) => { if (!placement.refuse(id)) dataRef.current.onScale?.(id, scale) },
+        commitRotate: (id, rotation, position) => { if (!placement.refuse(id)) dataRef.current.onRotate?.(id, rotation, position) },
         applyStartPose: () => applyPoseRef.current(entrancePoseRef.current()),
         applyOrientation: (direction, up) => {
           cameraGlide.cancel()
@@ -1153,6 +1264,7 @@ const Viewport = forwardRef<ViewportHandle, ViewportProps>(function Viewport(
       requestRender: () => requestRenderRef.current(),
     })
     refreshDoorsRef.current = doorController.refresh
+    placement.useDoors(doorController) // where each door's clear space is
     // Try it opens on the editor's view; otherwise the door or the middle of the room, as before
     entrancePoseRef.current = () => dataRef.current.startPose ?? doorController.entrancePose()
     // Try it from the editor: glide to a front view that fits the things in the middle, with walls in the way cut away (tryItView.ts)
@@ -1192,7 +1304,9 @@ const Viewport = forwardRef<ViewportHandle, ViewportProps>(function Viewport(
       const { onPick: handler, onDoor } = dataRef.current
       const start = pressAt
       pressAt = null
-      if ((!handler && !onDoor) || !start || Math.hypot(event.clientX - start.x, event.clientY - start.y) > 5) return
+      if (!start || Math.hypot(event.clientX - start.x, event.clientY - start.y) > 5) return
+      if (placement.handleClick(event)) return // placing from the catalogue: this click places it
+      if (!handler && !onDoor) return
       const rect = renderer.domElement.getBoundingClientRect()
       // while Walk holds the mouse for looking, a click is wherever the crosshair (the middle) is
       const ndc = document.pointerLockElement === renderer.domElement
@@ -1216,7 +1330,7 @@ const Viewport = forwardRef<ViewportHandle, ViewportProps>(function Viewport(
       }
       const point = picker.ray.intersectPlane(floorPlane, new THREE.Vector3())
       // markers draw over everything, so a pin in front of a thing still counts as a pick
-      const spotId = markers.pickSpot(picker)
+      const spotId = markers.pickSpot(picker, { x: event.clientX - rect.left, y: event.clientY - rect.top, width: rect.width, height: rect.height })
       handler({ objectId, floorPoint: point ? [point.x, 0, point.z] : null, spotId })
     }
     renderer.domElement.addEventListener('pointerdown', onPickDown)
@@ -1286,6 +1400,7 @@ const Viewport = forwardRef<ViewportHandle, ViewportProps>(function Viewport(
       const delta = Math.min((now - lastTime) / 1000, 0.1)
       lastTime = now
       syncObjects()
+      placement.update()
       
       // Try it: ready once the room and the things being tried have loaded (the room and things load at different times)
       const tried = dataRef.current.startAt
@@ -1451,6 +1566,11 @@ const Viewport = forwardRef<ViewportHandle, ViewportProps>(function Viewport(
       cardViewRef.current = { boxFor: () => null, hasThing: () => false, lookCloser: () => {}, resumeLook: () => {} }
       lookAroundRef.current = () => {}
       localBoundsRef.current = () => null
+      screenPointBelowRef.current = () => null
+      checkPlacementRef.current = () => null
+      wayOutOfDoorwaysRef.current = () => [0, 0]
+      blockersOfNewDoorRef.current = () => []
+      placement.dispose()
       snapshotRef.current = () => null
       tryItReadyRef.current = false
       floorHeightRef.current = () => 0

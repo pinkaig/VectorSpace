@@ -35,6 +35,8 @@ const PASSES = 3
 export interface CollisionInput {
   environmentGroup: THREE.Group
   objectsGroup: THREE.Group
+  // a thing's mesh the visitor may walk through anyway (one left blocking a door, Viewport)
+  isPassable?: (mesh: THREE.Mesh) => boolean
 }
 
 // shown: it and everything above it visible
@@ -49,7 +51,7 @@ const isSeeThrough = (mesh: THREE.Mesh) => {
   return materials.every((material) => !material || (material.transparent && material.opacity < 0.6))
 }
 
-export const createCollision = ({ environmentGroup, objectsGroup }: CollisionInput) => {
+export const createCollision = ({ environmentGroup, objectsGroup, isPassable }: CollisionInput) => {
   const capsule = new THREE.Line3()
   const reach = new THREE.Box3()
   const meshBox = new THREE.Box3()
@@ -69,7 +71,7 @@ export const createCollision = ({ environmentGroup, objectsGroup }: CollisionInp
       meshes.push(mesh)
     }
     environmentGroup.traverse(take)
-    objectsGroup.traverse(take)
+    objectsGroup.traverse((child) => { if (!isPassable?.(child as THREE.Mesh)) take(child) })
     return meshes
   }
 

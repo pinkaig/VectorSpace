@@ -13,6 +13,7 @@
 
 import * as THREE from 'three'
 import type { CameraPose } from '../project/model'
+import { doorKeepClear, type FloorArea } from '../editor/placementRules'
 import { centrePose, createRoomDoors, entrancePose, findDoorway, type DoorSide, type Doorway, type RoomDoor } from './roomDoors'
 import type { PlayMove } from './Viewport'
 
@@ -89,6 +90,28 @@ export const createDoorController = ({
     const found = loaded ? findDoorway(environmentGroup, loaded, side) : findDoorway(null, getEmptyRoomBox(), side)
     if (room) KNOWN_DOORWAYS.set(key, found)
     return found
+  }
+
+  /**
+   * The floor kept clear in front of each door of this room (editor/placementRules.ts); none until
+   * the room has loaded, as the old room's walls are no guide to where its doors are.
+   */
+  const keepClearDoors = (): { area: FloorArea; inward: THREE.Vector3; label: string }[] => {
+    const room = getLoadedRoom()
+    const state = getState()
+    if (room === null || room.sceneId !== state.sceneId) return []
+    return (state.doors ?? []).map((door) => {
+      const { point, inward } = doorwayOn(door.side)
+      return { area: doorKeepClear(point, inward), inward, label: door.label }
+    })
+  }
+  const keepClearAreas = (): FloorArea[] => keepClearDoors().map((door) => door.area)
+  /** The floor that would be kept clear for a door on `side` of this room (null until the room has loaded). */
+  const keepClearOn = (side: DoorSide): FloorArea | null => {
+    const room = getLoadedRoom()
+    if (room === null || room.sceneId !== getState().sceneId) return null
+    const { point, inward } = doorwayOn(side)
+    return doorKeepClear(point, inward)
   }
 
   /** Redraws the doors; none until this room has loaded, as the old room's walls are no guide. */
@@ -258,6 +281,9 @@ export const createDoorController = ({
 
   return {
     refresh,
+    keepClearAreas,
+    keepClearDoors,
+    keepClearOn,
     entrancePose: startPose,
     handleClick,
     pointerMoved,

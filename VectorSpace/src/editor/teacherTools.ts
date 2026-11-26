@@ -47,6 +47,13 @@ export const setSpotText = (project: ProjectData, sceneId: string, spotId: strin
 export const removeSpot = (project: ProjectData, sceneId: string, spotId: string): ProjectData =>
   setSpots(project, sceneId, (spots) => spots.filter((spot) => spot.id !== spotId))
 
+/** Moves a spot along the floor by (dx, dz), e.g. out of the way of a door added later. */
+export const moveSpot = (project: ProjectData, sceneId: string, spotId: string, dx: number, dz: number): ProjectData =>
+  setSpots(project, sceneId, (spots) => spots.map((spot) => (spot.id === spotId ? { ...spot, position: [round(spot.position[0] + dx), spot.position[1], round(spot.position[2] + dz)] } : spot)))
+
+/** The floor a spot's ring takes up, metres either side of its middle (for the keep-clear check in front of doors). */
+export const SPOT_REACH = 0.6
+
 // how close to a spot's centre a floor click counts as clicking that spot (its ring is 0.6 wide)
 const SPOT_HIT_RADIUS = 0.8
 
