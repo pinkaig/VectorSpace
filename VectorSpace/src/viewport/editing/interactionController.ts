@@ -68,8 +68,12 @@ export interface ViewportInteractionData {
   // for input is decided here: pointer picking, look, drags, runtime key
   // triggers, and walk movement all pause until the panel closes.
   modalOpen: boolean
-  // a text panel or info card is showing: Walk must not take the mouse away from it
+  // a text panel or info card is showing: Walk must not take the mouse away from it, and
+  // Walk and Tap to go hold still (no looking round, no tap to walk) until it's closed
   panelOpen?: boolean
+  // Play's Walk and Tap to go: a thing is clicked only by its hotspot dot (playHotspots.ts),
+  // not by clicking the thing itself
+  clickByDotOnly?: boolean
   // How the visitor moves in play mode ('tap' to go, 'walk', 'tour' spots); look is a drag
   // in all three. null keeps the older pointer-lock look.
   playMove: 'tap' | 'walk' | 'tour' | null
@@ -186,6 +190,16 @@ export const createViewportInteractionController = (input: ViewportInteractionIn
   getSnap: () => callbacks.getData().snap,
   getGridOrigin: () => callbacks.getData().gridOrigin ?? [0, 0],
 })
+  // Play's Walk and Tap to go: only a hotspot dot is clicked, not the thing it's over
+  const pickDot = (event: PointerEvent) => {
+    getPointer(event)
+    if (document.pointerLockElement === element) pointer.set(0, 0) // Walk: the crosshair
+    raycaster.setFromCamera(pointer, activeCamera.current)
+    const hotspot = callbacks.pickHotspot?.(raycaster) ?? null
+    const node = hotspot ? objectsGroup.getObjectByName(hotspot.objectId) ?? null : null
+    if (!node || !node.visible || node.userData.enabled === false) return null
+    return node
+  }
   const pick = (event: PointerEvent) => {
     getPointer(event)
     // Walk holds the mouse for looking around, which freezes the cursor where the lock
@@ -394,6 +408,9 @@ export const createViewportInteractionController = (input: ViewportInteractionIn
       // Play's Tour spots holds the view on the exhibit: no drag-to-look. A tap still clicks
       // things (onPointerUp's runtime click runs off pointerDownAt, not `looking`).
       if (!interactive && data.runtimeActive && data.playMove === 'tour') return
+      // a card open in Walk or Tap to go: the view holds still (no looking round, no tap to
+      // walk) until it's closed; a tap can still click another hotspot
+      if (!interactive && data.runtimeActive && data.panelOpen) return
       looking ={ startPointerX: event.clientX, startPointerY: event.clientY, startYaw: yaw.current, startPitch: pitch.current }
       element.setPointerCapture(event.pointerId)
       return
@@ -528,7 +545,7 @@ export const createViewportInteractionController = (input: ViewportInteractionIn
     if (callbacks.onRuntimeEvent && pointerDownAt && event.button === 0 && callbacks.getData().runtimeActive) {
       const travelled = Math.hypot(event.clientX - pointerDownAt.x, event.clientY - pointerDownAt.y)
       if (travelled < 4) {
-        const hit = pick(event)
+        const hit = callbacks.getData().clickByDotOnly ? pickDot(event) : pick(event)
         if (hit) callbacks.onRuntimeEvent({ kind: 'click', objectId: hit.name })
       }
     }

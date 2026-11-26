@@ -216,6 +216,8 @@ export default function RuntimeView({ project, onExit, title, exitLabel = "Back 
 
   const chooseMove = (mode: PlayMove) => {
     setMoveBy(mode);
+    // Walk with a mouse starts looking around with the crosshair straight away (no click on the view needed)
+    if (mode === "walk" && hasMouse) viewportRef.current?.lookAround();
     // a tour starts by walking to spot 1, the first exhibit
     if (mode === "tour") goToSpot(0);
   };
@@ -269,7 +271,7 @@ export default function RuntimeView({ project, onExit, title, exitLabel = "Back 
     };
   }, [onExit, escapeExits]);
 
-  // Tour markers sit on the floor, so they're re-placed every frame as the visitor moves
+  // Tour spot numbers float above their exhibits (in place of the hotspot dots), so they are re-placed every frame as the visitor moves
   // and looks; hidden while behind the visitor.
   const markerRefs = useRef<(HTMLButtonElement | null)[]>([]);
   // Tour spots can't turn to look, so a door out of view has its label pinned to the edge of
@@ -324,7 +326,8 @@ export default function RuntimeView({ project, onExit, title, exitLabel = "Back 
         if (!marker) return;
         const point = viewportRef.current?.spotScreenPoint(spot.objectId) ?? null;
         marker.style.display = point ? "" : "none";
-        if (point) marker.style.transform = `translate(${point.x}px, ${point.y}px) translate(-50%, -50%)`;
+        // the number stands on the point above its exhibit (where its hotspot dot would be)
+        if (point) marker.style.transform = `translate(${point.x}px, ${point.y}px) translate(-50%, -100%)`;
       });
     };
     place();
@@ -444,7 +447,7 @@ export default function RuntimeView({ project, onExit, title, exitLabel = "Back 
 
       {!tryIt && moveBy === "tap" && (
         <div className="play-hint center">
-          <b>{hasMouse ? "Click" : "Tap"} the floor</b> to walk there · <b>drag</b> to look around · <b>{hasMouse ? "click" : "tap"} things</b> to explore
+          <b>{hasMouse ? "Click" : "Tap"} the floor</b> to walk there · <b>drag</b> to look around · <b>{hasMouse ? "click" : "tap"} a dot</b> to explore
         </div>
       )}
 

@@ -35,6 +35,8 @@ export interface CardView {
   hasThing(attachmentId: string): boolean
   /** Walks the visitor up to the thing. */
   lookCloser(attachmentId: string): void
+  /** A card closed: in Walk, with none left open, back to looking around with the crosshair. */
+  resumeLook(): void
 }
 
 const CARD_GAP = 22 // between the thing and its card, where the pointer sits
@@ -206,6 +208,8 @@ export default function TextPanelHost({ text, cardView }: { text: TextSystem; ca
   useEffect(() => {
     if (!hasOverlay) return
     const release = () => {
+      // closed already (its X takes the mouse back for Walk, CardView.resumeLook): keep that lock
+      if (text.store.getSnapshot().panels.length === 0) return
       if (document.pointerLockElement) document.exitPointerLock()
     }
     release()
@@ -213,7 +217,7 @@ export default function TextPanelHost({ text, cardView }: { text: TextSystem; ca
     // browser grants a moment later; release it then too, for as long as a card is open
     document.addEventListener('pointerlockchange', release)
     return () => document.removeEventListener('pointerlockchange', release)
-  }, [hasOverlay])
+  }, [hasOverlay, text])
   useEffect(() => {
     if (!hasOverlay) return
     // capture phase, so this runs before RuntimeView's Escape ("leave Play") and the
@@ -222,10 +226,11 @@ export default function TextPanelHost({ text, cardView }: { text: TextSystem; ca
       if (!handlePanelKey(event, text)) return
       event.preventDefault()
       event.stopImmediatePropagation()
+      cardView?.current.resumeLook()
     }
     window.addEventListener('keydown', onKeyDown, true)
     return () => window.removeEventListener('keydown', onKeyDown, true)
-  }, [hasOverlay, text])
+  }, [hasOverlay, text, cardView])
 
   if (!hasOverlay) return null
   return (
@@ -238,7 +243,11 @@ export default function TextPanelHost({ text, cardView }: { text: TextSystem; ca
           nodes={text.getNodes(panel.id)}
           cardView={cardView}
           modal={snapshot.modalOpen && panel.id === snapshot.topPanelId}
-          onClose={() => text.close({ panelId: panel.id })}
+          onClose={() => {
+            text.close({ panelId: panel.id })
+            // Walk: closing the card goes straight back to the crosshair (no click on the view needed)
+            cardView?.current.resumeLook()
+          }}
         />
       ))}
     </div>

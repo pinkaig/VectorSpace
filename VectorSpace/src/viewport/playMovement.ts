@@ -28,7 +28,8 @@ const STUCK_TIME = 0.35
 const STUCK_GAIN = 0.01
 // How far from an exhibit's edge the visitor stands.
 const SPOT_STAND_OFF = 1.8
-const SPOT_MARKER_OFF = 0.45
+// Tour spots: a spot's number floats this far (metres) above the top of its exhibit, like a hotspot dot
+const SPOT_NUMBER_GAP = 0.25
 // Where to look for the best view of an exhibit: this many directions around it, at these
 // times the distance that fits it on screen.
 const SPOT_DIRECTIONS = 16
@@ -483,10 +484,9 @@ export const createPlayMovement = ({ scene, camera, mount, objectsGroup, environ
   // OPTIMISE #7 · ASKING FOR A SPOT NEVER WAITS
   // spotFor answers straight away from the cache (#5). If the answer isn't there yet, it does
   // NOT work it out on the spot (that was the freeze): it adds a job to the queue (#6) and
-  // returns null. Callers handle null: the floor marker just stays hidden for a moment, and
-  // goToSpot waits (#8).
+  // returns null. Callers handle null: goToSpot waits (#8).
   //
-  // Where an exhibit's tour spot stands, what it looks at, and where its floor marker goes.
+  // Where an exhibit's tour spot stands and what it looks at.
   // Null until the spot is worked out (it is then started, if it isn't already).
   const spotFor = (objectId: string) => {
     const start = getStartCamera()
@@ -494,9 +494,6 @@ export const createPlayMovement = ({ scene, camera, mount, objectsGroup, environ
     if (!mesh) return null
     const box = new THREE.Box3().setFromObject(mesh)
     if (box.isEmpty()) return null
-    const centre = box.getCenter(new THREE.Vector3())
-    const size = box.getSize(new THREE.Vector3())
-    const radius = Math.max(size.x, size.z) / 2
     const key = [boxKey(box), roomKeyNow(), start.position.join(','), mesh.getWorldQuaternion(new THREE.Quaternion()).toArray().map((value) => value.toFixed(3)).join(',')].join('|')
     const found = standCache.get(objectId)
     if (!found || found.key !== key) {
@@ -505,9 +502,7 @@ export const createPlayMovement = ({ scene, camera, mount, objectsGroup, environ
     }
     const stand = found.stand.clone()
     stand.y = eyeHeight.current
-    const markerPoint = centre.clone().addScaledVector(found.away, radius + SPOT_MARKER_OFF)
-    markerPoint.y = 0
-    return { stand, look: found.look.clone(), marker: markerPoint, hide: found.hide }
+    return { stand, look: found.look.clone(), hide: found.hide }
   }
 
   const drawPath = () => {
@@ -580,12 +575,20 @@ export const createPlayMovement = ({ scene, camera, mount, objectsGroup, environ
     },
     /** The things (by id) that hide while this exhibit is visited, as they'd block its view. */
     inTheWayOf: (objectId: string) => spotFor(objectId)?.hide ?? [],
-    /** A spot's floor marker in viewport pixels, or null when it's behind the visitor. */
+    /**
+     * Where a spot's number sits, in viewport pixels: just above the top of its exhibit, where
+     * its hotspot dot would be (the number takes the dot's place in Tour spots). The bottom of
+     * the number goes here. Null when it's behind the visitor or the exhibit isn't shown. Needs
+     * no stand worked out, so the numbers show as soon as Tour spots opens.
+     */
     spotScreenPoint: (objectId: string) => {
-      const spot = spotFor(objectId)
-      if (!spot) return null
-      if (spot.marker.clone().applyMatrix4(camera.matrixWorldInverse).z > -0.3) return null
-      const ndc = spot.marker.clone().project(camera)
+      const mesh = objectsGroup.getObjectByName(objectId)
+      if (!mesh || !isShown(mesh)) return null
+      const box = new THREE.Box3().setFromObject(mesh)
+      if (box.isEmpty()) return null
+      const top = box.getCenter(new THREE.Vector3()).setY(box.max.y + SPOT_NUMBER_GAP)
+      if (top.clone().applyMatrix4(camera.matrixWorldInverse).z > -0.3) return null
+      const ndc = top.project(camera)
       return { x: ((ndc.x + 1) / 2) * mount.clientWidth, y: ((1 - ndc.y) / 2) * mount.clientHeight }
     },
     /** A thing's outline in viewport pixels, or null when none of it is on screen. */

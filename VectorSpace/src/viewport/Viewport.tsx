@@ -293,6 +293,11 @@ export interface ViewportHandle {
   /** Play: keyboard focus is on this thing's hotspot button (null: on none), so its dot is drawn larger. */
   focusHotspot: (objectId: string | null) => void
   /**
+   * Walk with a mouse: takes the mouse for looking around (the crosshair), as a click on the
+   * view does. Call it from a click or key press: the browser refuses it otherwise.
+   */
+  lookAround: () => void
+  /**
    * Every thing in the room that gets a hotspot, whether it is drawn right now, and what hides it.
    * Empty outside Play. See hotspotSwitches.ts for how hiding works.
    */
@@ -453,7 +458,9 @@ const Viewport = forwardRef<ViewportHandle, ViewportProps>(function Viewport(
     setViewPreset: () => {}, zoomBy: () => {}, focusSelected: () => {}, frameAll: () => {},
   })
   // Set by the setup effect; the info card's side of Play: where its thing is on screen, and Look closer (TextPanelHost).
-  const cardViewRef = useRef<CardView>({ boxFor: () => null, hasThing: () => false, lookCloser: () => {} })
+  const cardViewRef = useRef<CardView>({ boxFor: () => null, hasThing: () => false, lookCloser: () => {}, resumeLook: () => {} })
+  // Set by the setup effect; Walk takes the mouse for looking around (ViewportHandle.lookAround)
+  const lookAroundRef = useRef<() => void>(() => {})
   // Set by the setup effect; play-mode movement the runtime's controls call through the handle.
   const playActionsRef = useRef<Pick<ViewportHandle, 'goToSpot' | 'spotScreenPoint' | 'doorScreenPoint' | 'prepareSpots' | 'focusHotspot' | 'clickObject' | 'glideToTryIt'>>({
     goToSpot: () => {}, spotScreenPoint: () => null, doorScreenPoint: () => null, prepareSpots: () => {}, focusHotspot: () => {}, clickObject: () => {}, glideToTryIt: () => false,
@@ -522,6 +529,7 @@ const Viewport = forwardRef<ViewportHandle, ViewportProps>(function Viewport(
     doorScreenPoint: (sceneId) => playActionsRef.current.doorScreenPoint(sceneId),
     prepareSpots: (objectIds) => playActionsRef.current.prepareSpots(objectIds),
     focusHotspot: (objectId) => playActionsRef.current.focusHotspot(objectId),
+    lookAround: () => lookAroundRef.current(),
     listHotspots: () => {
       const objects = dataRef.current.objects as readonly SceneObject[]
       return hotspotListRef.current().map((info) => ({ ...info, name: objects.find((object) => object.id === info.objectId)?.name ?? info.objectId }))
@@ -942,6 +950,12 @@ const Viewport = forwardRef<ViewportHandle, ViewportProps>(function Viewport(
     playActionsRef.current = {
       goToSpot: (objectId) => {
         if (dataRef.current.runtimeMode !== 'play') return
+        // off to a new exhibit: the cards of the ones before close, so only the new one's card
+        // shows (it opens on arrival, below)
+        const objects = dataRef.current.objects as readonly SceneObject[]
+        for (const panel of text.store.getSnapshot().panels) {
+          if (panelOwner(objects, panel.attachmentId)?.id !== objectId) text.close({ panelId: panel.id })
+        }
         playMovement.goToSpot(objectId, () => emitRuntimeEvent({ kind: 'click', objectId }))
       },
       spotScreenPoint: playMovement.spotScreenPoint,
@@ -957,6 +971,20 @@ const Viewport = forwardRef<ViewportHandle, ViewportProps>(function Viewport(
         emitRuntimeEvent({ kind: 'click', objectId })
       },
     }
+    // Walk with a mouse: take the mouse for looking around (the crosshair), as a click on the
+    // view does (interactionController). The browser allows it only straight after a click or
+    // key press; refused, the visitor clicks the view as before.
+    const lookAround = () => {
+      const element = renderer.domElement
+      if (document.pointerLockElement === element || !window.matchMedia('(pointer: fine)').matches) return
+      try {
+        const asked = element.requestPointerLock() as unknown
+        if (asked instanceof Promise) asked.catch(() => {})
+      } catch {
+        // refused: a click on the view takes the mouse instead
+      }
+    }
+    lookAroundRef.current = lookAround
     cardViewRef.current = {
       boxFor: (attachmentId) => {
         if (dataRef.current.runtimeMode !== 'play') return null
@@ -971,6 +999,13 @@ const Viewport = forwardRef<ViewportHandle, ViewportProps>(function Viewport(
       lookCloser: (attachmentId) => {
         const owner = panelOwner(dataRef.current.objects as readonly SceneObject[], attachmentId)
         if (owner && dataRef.current.runtimeMode === 'play') playMovement.goToSpot(owner.id)
+      },
+      // the last card closed in Walk: back to looking around with the crosshair
+      resumeLook: () => {
+        const data = dataRef.current
+        if (data.runtimeMode !== 'play' || data.playMove !== 'walk' || data.startAt) return
+        if (text.store.getSnapshot().panels.length > 0) return // another card is still open
+        lookAround()
       },
     }
 
@@ -1034,6 +1069,9 @@ const Viewport = forwardRef<ViewportHandle, ViewportProps>(function Viewport(
           // reports, this controller decides what the modal means for input
           modalOpen: text.store.getSnapshot().modalOpen,
           panelOpen: text.store.getSnapshot().panels.length > 0,
+          // Walk and Tap to go open a thing's card (and its other clicks) only from its hotspot dot
+          clickByDotOnly: dataRef.current.runtimeMode === 'play' && !dataRef.current.startAt
+            && (dataRef.current.playMove === 'walk' || dataRef.current.playMove === 'tap'),
           // Try it plays as Tour spots (no walking), but its visitor can still drag to look,
           // which Tour spots turns off; 'tap' gives the controller drag-to-look and nothing else
           playMove: dataRef.current.startAt ? 'tap' : dataRef.current.playMove ?? null,
@@ -1162,8 +1200,11 @@ const Viewport = forwardRef<ViewportHandle, ViewportProps>(function Viewport(
         : new THREE.Vector2(((event.clientX - rect.left) / rect.width) * 2 - 1, -((event.clientY - rect.top) / rect.height) * 2 + 1)
       const picker = new THREE.Raycaster()
       picker.setFromCamera(ndc, activeCameraRef.current)
-      // a door (or its label) goes to its room (doorController.handleClick)
-      if (onDoor && doorController.handleClick(picker, camera.position, onDoor)) return
+      // a door (or its label) goes to its room (doorController.handleClick); not while a card is
+      // open in Walk or Tap to go, where the visitor holds still until it's closed
+      const data = dataRef.current
+      const cardHolds = data.runtimeMode === 'play' && data.playMove !== 'tour' && text.store.getSnapshot().panels.length > 0
+      if (onDoor && !cardHolds && doorController.handleClick(picker, camera.position, onDoor)) return
       if (!handler) return
       // the nearest hit that belongs to an authored object (meshes are nested under one named by its id)
       const ids = new Set(dataRef.current.objects.map((object) => object.id))
@@ -1299,9 +1340,12 @@ const Viewport = forwardRef<ViewportHandle, ViewportProps>(function Viewport(
       }
 
       if (dataRef.current.cameraMode === 'walk') {
-        const joystick = joystickRef.current
+        // Walk with a hotspot card open stands still (WASD and the joystick) until it's closed:
+        // the card is read where it was opened, and closing it goes back to walking
+        const cardOpen = playing && dataRef.current.playMove === 'walk' && text.store.getSnapshot().panels.length > 0
+        const joystick = cardOpen ? { x: 0, z: 0 } : joystickRef.current
         // Tap to go and Tour spots move only by tapping or the tour controls: WASD is off there
-        const keysOff = playing && (dataRef.current.playMove === 'tap' || dataRef.current.playMove === 'tour')
+        const keysOff = cardOpen || (playing && (dataRef.current.playMove === 'tap' || dataRef.current.playMove === 'tour'))
         const pressedKeys = keysOff ? NO_KEYS : interactionController.pressedKeys
         const keys = getWalkDirection(pressedKeys)
         // walking by hand takes over from a glide in progress
@@ -1359,7 +1403,9 @@ const Viewport = forwardRef<ViewportHandle, ViewportProps>(function Viewport(
           if (owner) openCards.add(owner.id)
         }
       }
-      hotspots.update({ camera, viewportHeight: mount.clientHeight, time: now / 1000, active: playing, hidden: openCards })
+      // Tour spots shows each exhibit's spot number in place of its red dot (RuntimeView); Try it keeps its dots
+      const touring = dataRef.current.playMove === 'tour' && !dataRef.current.startAt
+      hotspots.update({ camera, viewportHeight: mount.clientHeight, time: now / 1000, active: playing && !touring, hidden: openCards })
       if (!playing && !statsOn && !scheduler.shouldRender(activeCameraRef.current, controls.target)) return
       syncGizmoFrame()
       drawNow(now)
@@ -1402,7 +1448,8 @@ const Viewport = forwardRef<ViewportHandle, ViewportProps>(function Viewport(
       hotspots.dispose()
       wallFade.dispose()
       playActionsRef.current = { goToSpot: () => {}, spotScreenPoint: () => null, doorScreenPoint: () => null, prepareSpots: () => {}, focusHotspot: () => {}, clickObject: () => {}, glideToTryIt: () => false }
-      cardViewRef.current = { boxFor: () => null, hasThing: () => false, lookCloser: () => {} }
+      cardViewRef.current = { boxFor: () => null, hasThing: () => false, lookCloser: () => {}, resumeLook: () => {} }
+      lookAroundRef.current = () => {}
       localBoundsRef.current = () => null
       snapshotRef.current = () => null
       tryItReadyRef.current = false
