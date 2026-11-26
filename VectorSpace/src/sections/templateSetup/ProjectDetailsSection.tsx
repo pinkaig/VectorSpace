@@ -1,7 +1,7 @@
 /**
  * @file        ProjectDetailsSection.tsx
  * @project     VectorSpace
- * @author      <your name>
+ * @author      Daniel Tee Ming Zhe
  * @brief       Template setup, right panel: a summary box (class, due date, template, Room 1),
  *              switches for what students cannot change, the room types students can add, and
  *              which asset catalogues the project uses. The room types are saved with the
