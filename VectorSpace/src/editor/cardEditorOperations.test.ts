@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import { deserializeProject, serializeProject } from '../project/serializer'
 import { defaultProject, makeObject, type ProjectData } from '../project/model'
-import { createHotspotCard, findCard, findVideo, removeObjectCard, removeObjectVideo, saveObjectCard, saveObjectVideo, type CardInput } from './cardEditorOperations'
+import { cardReactionId } from '../runtime/builtInInteractions'
+import { createHotspotCard, findCard, findVideo, removeObjectCard, removeObjectVideo, saveObjectInfoCard, saveObjectVideo, type CardInput } from './cardEditorOperations'
 
 const build = (): ProjectData => {
   const project = defaultProject()
@@ -21,10 +22,10 @@ const ok = <T extends { ok: boolean }>(result: T) => {
   return result as Extract<T, { ok: true }>
 }
 
-describe('saveObjectCard', () => {
+describe('saveObjectInfoCard', () => {
   it('adds the card and its text in one project value that saves and loads', () => {
     const before = build()
-    const { project, attachmentId } = ok(saveObjectCard(before, sceneId(before), 'obj-1', card))
+    const { project, attachmentId } = ok(saveObjectInfoCard(before, sceneId(before), 'obj-1', card))
     const found = findCard(project, project.scenes[0].objects[0])
     expect(found?.attachment).toMatchObject({ id: attachmentId, presentation: { mode: 'card', title: 'The Rosetta Stone', media: { caption: 'Found near Rashid' } } })
     expect(found?.meta).toMatchObject({ format: 'markdown-lite', content: 'Found in **1799**.' })
@@ -34,9 +35,18 @@ describe('saveObjectCard', () => {
     expect(loaded.textAssets).toEqual(project.textAssets)
   })
 
+  it('saves the card\'s own click reaction with a new card, and removes it with the card', () => {
+    const { project, attachmentId } = ok(saveObjectInfoCard(build(), 'scene-gallery', 'obj-1', card))
+    expect(project.rules).toContainEqual({ id: cardReactionId(attachmentId), objectId: 'obj-1', triggers: ['click'], actions: [{ kind: 'showPanel', params: { attachmentId } }] })
+    const edited = ok(saveObjectInfoCard(project, 'scene-gallery', 'obj-1', { title: 'Renamed', body: 'New text' }))
+    expect(edited.project.rules?.filter((rule) => rule.id === cardReactionId(attachmentId))).toHaveLength(1)
+    expect(deserializeProject(serializeProject(project)).rules).toEqual(project.rules)
+    expect(removeObjectCard(project, 'scene-gallery', 'obj-1').rules?.some((rule) => rule.id === cardReactionId(attachmentId))).toBe(false)
+  })
+
   it('edits the existing card instead of adding a second one', () => {
-    const first = ok(saveObjectCard(build(), 'scene-gallery', 'obj-1', card))
-    const second = ok(saveObjectCard(first.project, 'scene-gallery', 'obj-1', { title: 'Renamed', body: 'New text' }))
+    const first = ok(saveObjectInfoCard(build(), 'scene-gallery', 'obj-1', card))
+    const second = ok(saveObjectInfoCard(first.project, 'scene-gallery', 'obj-1', { title: 'Renamed', body: 'New text' }))
     expect(second.attachmentId).toBe(first.attachmentId)
     expect(second.project.scenes[0].objects[0].attachments).toHaveLength(1)
     expect(findCard(second.project, second.project.scenes[0].objects[0])?.attachment.presentation.media).toBeUndefined()
@@ -46,17 +56,17 @@ describe('saveObjectCard', () => {
 
   it('refuses input the save file would reject', () => {
     const project = build()
-    expect(saveObjectCard(project, 'scene-gallery', 'obj-1', { ...card, title: '  ' })).toMatchObject({ ok: false })
-    expect(saveObjectCard(project, 'scene-gallery', 'obj-1', { ...card, title: 'x'.repeat(201) })).toMatchObject({ ok: false })
-    expect(saveObjectCard(project, 'scene-gallery', 'obj-1', { ...card, body: 'x'.repeat(65_537) })).toMatchObject({ ok: false })
-    expect(saveObjectCard(project, 'scene-gallery', 'obj-1', { ...card, media: { kind: 'image', assetId: 'm', alt: '', caption: ' ' } })).toMatchObject({ ok: false, error: /Add a caption/ })
-    expect(saveObjectCard(project, 'scene-gallery', 'missing', card)).toMatchObject({ ok: false })
+    expect(saveObjectInfoCard(project, 'scene-gallery', 'obj-1', { ...card, title: '  ' })).toMatchObject({ ok: false })
+    expect(saveObjectInfoCard(project, 'scene-gallery', 'obj-1', { ...card, title: 'x'.repeat(201) })).toMatchObject({ ok: false })
+    expect(saveObjectInfoCard(project, 'scene-gallery', 'obj-1', { ...card, body: 'x'.repeat(65_537) })).toMatchObject({ ok: false })
+    expect(saveObjectInfoCard(project, 'scene-gallery', 'obj-1', { ...card, media: { kind: 'image', assetId: 'm', alt: '', caption: ' ' } })).toMatchObject({ ok: false, error: /Add a caption/ })
+    expect(saveObjectInfoCard(project, 'scene-gallery', 'missing', card)).toMatchObject({ ok: false })
   })
 })
 
 describe('removeObjectCard', () => {
   it('removes the card and its text together', () => {
-    const { project } = ok(saveObjectCard(build(), 'scene-gallery', 'obj-1', card))
+    const { project } = ok(saveObjectInfoCard(build(), 'scene-gallery', 'obj-1', card))
     const removed = removeObjectCard(project, 'scene-gallery', 'obj-1')
     expect(removed.scenes[0].objects[0].attachments).toEqual([])
     expect(removed.textAssets).toEqual([])
@@ -89,7 +99,7 @@ describe('createHotspotCard', () => {
 
 describe('picture captions', () => {
   it('uses the caption as the picture description when none is given', () => {
-    const { project } = ok(saveObjectCard(build(), 'scene-gallery', 'obj-1', { title: 'Stone', body: '', media: { kind: 'image', assetId: 'm', caption: 'A dark slab' } }))
+    const { project } = ok(saveObjectInfoCard(build(), 'scene-gallery', 'obj-1', { title: 'Stone', body: '', media: { kind: 'image', assetId: 'm', caption: 'A dark slab' } }))
     expect(findCard(project, project.scenes[0].objects[0])?.attachment.presentation.media).toEqual({ kind: 'image', assetId: 'm', caption: 'A dark slab', alt: 'A dark slab' })
   })
 })

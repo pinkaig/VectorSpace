@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { defaultProject, makeObject, type CardTask } from '../project/model'
 import { deserializeProject, serializeProject } from '../project/serializer'
-import { findCard, saveObjectCard } from '../editor/cardEditorOperations'
+import { findCard, saveObjectInfoCard } from '../editor/cardEditorOperations'
 import { ALL_TASKS, MAX_FACT_TASKS, MAX_TASK_FIELDS, OWN_TEXT, blankCount, blanksText, cardBody, factCardBody, fieldsForTasks, groupByTask, isComplete, parseBlanks, promptFields, startFields, taskStatus, tidyCardTasks } from './cardTasks'
 import { tidyBrief } from './missionBrief'
 
@@ -63,7 +63,7 @@ describe('tasks on every fact card', () => {
     project.scenes[0].objects.push(thing)
     const fields = [...fieldsForTasks([blanksTask, promptsTask]), { key: OWN_TEXT, label: '', value: '' }]
     for (const field of fields) if (field.key.startsWith('task-2:')) field.value = 'x'
-    const saved = saveObjectCard(project, project.scenes[0].id, 'obj-1', { title: 'T', body: factCardBody('', fields), fields, taskId: ALL_TASKS })
+    const saved = saveObjectInfoCard(project, project.scenes[0].id, 'obj-1', { title: 'T', body: factCardBody('', fields), fields, taskId: ALL_TASKS })
     if (!saved.ok) throw new Error(saved.error)
     const loaded = deserializeProject(serializeProject(saved.project))
     expect(taskStatus(loaded, promptsTask).state).toBe('done')
@@ -84,7 +84,7 @@ describe('tasks on every fact card', () => {
     thing.id = 'obj-1'
     project.scenes[0].objects.push(thing)
     const card = [...fields, { key: OWN_TEXT, label: '', value: '' }]
-    const saved = saveObjectCard(project, project.scenes[0].id, 'obj-1', { title: 'T', body: factCardBody('', card), fields: card, taskId: ALL_TASKS })
+    const saved = saveObjectInfoCard(project, project.scenes[0].id, 'obj-1', { title: 'T', body: factCardBody('', card), fields: card, taskId: ALL_TASKS })
     if (!saved.ok) throw new Error(saved.error)
     expect(() => deserializeProject(serializeProject(saved.project))).not.toThrow()
   })
@@ -95,7 +95,7 @@ describe('tasks on every fact card', () => {
     thing.id = 'obj-1'
     project.scenes[0].objects.push(thing)
     const fields = [...fieldsForTasks([promptsTask]), { key: OWN_TEXT, label: '', value: 'a'.repeat(2001) }]
-    const saved = saveObjectCard(project, project.scenes[0].id, 'obj-1', { title: 'T', body: factCardBody('', fields), fields, taskId: ALL_TASKS })
+    const saved = saveObjectInfoCard(project, project.scenes[0].id, 'obj-1', { title: 'T', body: factCardBody('', fields), fields, taskId: ALL_TASKS })
     expect(saved).toEqual({ ok: false, error: 'Your text can be at most 2,000 characters' })
   })
 })
@@ -122,7 +122,7 @@ describe('tidying and saving', () => {
 
     const fields = startFields(blanksTask)
     fields[1].value = '66'
-    const saved = saveObjectCard(project, project.scenes[0].id, 'obj-1', { title: 'Meet the T-rex', body: cardBody('blanks', fields), fields, taskId: 'task-1' })
+    const saved = saveObjectInfoCard(project, project.scenes[0].id, 'obj-1', { title: 'Meet the T-rex', body: cardBody('blanks', fields), fields, taskId: 'task-1' })
     if (!saved.ok) throw new Error(saved.error)
 
     const loaded = deserializeProject(serializeProject(saved.project))

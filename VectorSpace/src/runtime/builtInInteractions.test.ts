@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { createActionRegistry, createEffectRegistry, createRuntimeState } from '../../packages/interaction/src/index'
 import { TextLibrary, TextSystem } from '../../packages/text/src/index'
 import { makeObject, type SceneObject, type TextAttachment, type VideoAttachment } from '../project/model'
-import { cardReactionId, clickPanelFor, interactiveObjects, panelOwner, registerMediaActions, videoPopup } from './builtInInteractions'
+import { cardReactionId, clickPanelFor, defaultCardReaction, isUntouchedCardReaction, interactiveObjects, panelOwner, registerMediaActions, videoPopup } from './builtInInteractions'
 
 const card: TextAttachment = { id: 'att-card', kind: 'text', assetId: 'card-text', presentation: { mode: 'card', title: 'T-rex' } }
 const video: VideoAttachment = { id: 'att-video', kind: 'video', assetId: 'media-clip' }
@@ -36,6 +36,15 @@ describe("the card's own reaction", () => {
   it('takes over from the built-in click once edited; any other reaction runs beside it', () => {
     expect(clickPanelFor(thing([card]), [rule('rule-1')])).toBe(card)
     expect(clickPanelFor(thing([card]), [rule(cardReactionId('att-card'))])).toBeUndefined()
+  })
+  it("tells a card's own reaction the student has not changed from one they have", () => {
+    const own = defaultCardReaction('obj', 'att-card')
+    expect(isUntouchedCardReaction(own)).toBe(true)
+    expect(isUntouchedCardReaction({ ...own, firstTimeOnly: true })).toBe(false)
+    expect(isUntouchedCardReaction({ ...own, delaySeconds: 2 })).toBe(false)
+    expect(isUntouchedCardReaction({ ...own, triggers: ['zoneEnter'] })).toBe(false)
+    expect(isUntouchedCardReaction({ ...own, actions: [{ kind: 'showPanel', params: { attachmentId: 'att-card', autoCloseMs: 5000 } }] })).toBe(false)
+    expect(isUntouchedCardReaction({ ...own, id: 'rule-1' })).toBe(false)
   })
 })
 
