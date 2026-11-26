@@ -23,7 +23,6 @@
 /******************************************************************************/
 
 import { useEffect } from "react";
-import { useUiSoundIn } from "../../audio";
 import "./reactionsTip.css";
 
 // the three example rules, as in the prototype: "When <someone clicks it> then <play a sound>"
@@ -62,8 +61,7 @@ type ReactionsTipProps = {
 };
 
 export function ReactionsTip({ onClose, onMakeFirst, recommended = true }: ReactionsTipProps) {
-  // the masterlist Tip sound, as the tip appears
-  useUiSoundIn("ui.tip");
+  // no sound as this tip appears: only the tutorial opening chimes (V5.03a audio pass)
   // Escape works like Got it
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {

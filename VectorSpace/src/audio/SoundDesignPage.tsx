@@ -12,9 +12,9 @@
  * downloads cue-map.json and someone commits it over src/audio/cue-map.json; until then the page
  * shows a banner, and leaving or reloading the site asks first.
  *
- * The five sounds are the masterlist's (V3.05): Tip, Brief, Success, Error, Next. Each is one
- * entry in cue-map.json's "sounds", and the cues name them, so changing Tip's file changes every
- * moment that plays Tip.
+ * The five sounds since the V5.03a audio pass (instructor feedback: sound only where it tells the
+ * user something): Notice, Brief, To-do done, Success, Error. Each is one entry in cue-map.json's
+ * "sounds", and the cues name them, so changing a sound's file changes every moment that plays it.
  *
  * @copyright   Copyright (C) 2026 DigiPen Institute of Technology.
  *              Reproduction or disclosure of this file or its contents without the
@@ -36,13 +36,13 @@ import "./soundDesignPage.css";
 
 const shipped = cueMapJson as unknown as CueMap;
 
-/** The masterlist's five sounds, in its order, with when each plays. */
+/** The five sounds, with when each plays (V5.03a audio pass). */
 const FIVE: { id: string; name: string; when: string }[] = [
-  { id: "tip", name: "Tip", when: "A tip appears (tutorial, Reactions, Zones), a card or video rule is auto-added, or sound is switched back on." },
+  { id: "notification-d", name: "Notice", when: "The kick-off tutorial or the spotlight tour opens." },
   { id: "brief", name: "Brief", when: "The tutorial ends and the student lands in the editor with the Mission brief." },
+  { id: "click-positive-1", name: "To-do done", when: "A Mission brief to-do ticks itself off." },
   { id: "success", name: "Success", when: "A project is submitted, or a teacher approves one." },
-  { id: "error", name: "Error", when: "The “Oops, that won't fit inside a wall” popup opens." },
-  { id: "next", name: "Next", when: "In Play, the visitor walks somewhere, jumps to a tour spot or changes room." },
+  { id: "quit-c-4", name: "Error", when: "A popup says something went wrong. Never for selection, arrows or closing." },
 ];
 
 const RULES = [

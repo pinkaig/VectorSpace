@@ -16,7 +16,7 @@
 
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type DragEvent as ReactDragEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react'
 import { Link } from 'react-router'
-import { AlertTriangle, Box, Check, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, DoorOpen, House, User, Circle, Clock, Cylinder, Lock, MoreHorizontal, Pencil, Music, Palette, Plus, Play, Redo2, Search, Settings, Undo2, X, type LucideIcon } from 'lucide-react'
+import { AlertTriangle, Box, Check, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, DoorOpen, House, User, Circle, Clock, Cylinder, Lock, MoreHorizontal, Pencil, Music, Palette, Plus, Play, Redo2, Search, Settings, Square, Undo2, X, type LucideIcon } from 'lucide-react'
 import { ProjectData, SceneObject, environmentLibrary, type AssetKind, type CameraPose, type EnvironmentDefinition, type RoomCell, type RoomSurfaces, type TourStopSetting, zoneSizeInfo, zoneSizeSteps, type ZoneDefinition, type ZoneSize } from '../project/model'
 import { downloadProject, loadProjectWithSource, type ProjectLoadResult, type ProjectSharing } from '../project/serializer'
 import { isTypingTarget } from '../viewport/viewportTypes' // Esc in a text box should not drop the selection
@@ -1489,22 +1489,31 @@ const ROOMS_TABS: { id: RoomsTab; label: string }[] = [
   { id: 'rooms', label: 'Rooms' }, { id: 'style', label: 'Style' }, { id: 'music', label: 'Music' }, { id: 'tour', label: 'Tour' },
 ]
 
-// The background tracks on offer (ON SCREEN ONLY for now: no sound files yet).
-type MusicMood = 'Calm' | 'Curious' | 'Lively' | 'Nature'
-const MUSIC_MOODS: readonly MusicMood[] = ['Calm', 'Curious', 'Lively', 'Nature']
+// The background tracks on offer: real files in public/audio/music (see "names of soundly audio.txt"
+// there). Picking one plays a short preview; the choice itself is still ON SCREEN ONLY (not saved
+// with the project, not played in Play) until room music is built.
+type MusicMood = 'Calm' | 'Mysterious' | 'Lively' | 'Spooky'
+const MUSIC_MOODS: readonly MusicMood[] = ['Calm', 'Mysterious', 'Lively', 'Spooky']
 const MUSIC_TRACKS: { id: string; name: string; mood: MusicMood; length: string; pack: string }[] = [
-  { id: 'museum-hum', name: 'Museum hum', mood: 'Calm', length: '1:20', pack: 'Museum basics' },
-  { id: 'soft-piano', name: 'Soft piano', mood: 'Calm', length: '2:05', pack: 'Museum basics' },
-  { id: 'ancient-echoes', name: 'Ancient echoes', mood: 'Curious', length: '1:45', pack: 'Museum basics' },
-  { id: 'starlight-drift', name: 'Starlight drift', mood: 'Curious', length: '2:10', pack: 'Museum basics' },
-  { id: 'brass-parade', name: 'Brass parade', mood: 'Lively', length: '1:30', pack: 'Museum basics' },
-  { id: 'jungle-morning', name: 'Jungle morning', mood: 'Nature', length: '1:50', pack: 'Nature sounds' },
+  { id: 'zen-garden', name: 'Zen garden', mood: 'Calm', length: '1:04', pack: 'Museum music' },
+  { id: 'happy-piano', name: 'Happy piano', mood: 'Calm', length: '1:20', pack: 'Museum music' },
+  { id: 'medieval-strings', name: 'Medieval strings', mood: 'Calm', length: '1:08', pack: 'Museum music' },
+  { id: 'desert-flute', name: 'Desert flute', mood: 'Mysterious', length: '0:58', pack: 'Museum music' },
+  { id: 'mystery-tune', name: 'Mystery tune', mood: 'Mysterious', length: '0:44', pack: 'Museum music' },
+  { id: 'jazz-lounge', name: 'Jazz lounge', mood: 'Lively', length: '0:30', pack: 'Museum music' },
+  { id: 'spooky-forest', name: 'Spooky forest', mood: 'Spooky', length: '0:48', pack: 'Atmospheres' },
+  { id: 'deep-cave', name: 'Deep cave', mood: 'Spooky', length: '2:00', pack: 'Atmospheres' },
+  { id: 'lonely-space', name: 'Lonely space', mood: 'Spooky', length: '2:00', pack: 'Atmospheres' },
 ]
+const musicUrl = (trackId: string) => `/audio/music/music-${trackId}.ogg`
+// how loud a preview plays for each Volume choice, and how long before it stops by itself
+const PREVIEW_VOLUME = { Quiet: 0.3, Normal: 0.6, Loud: 0.9 } as const
+const PREVIEW_SECONDS = 12
 const MUSIC_PACKS = [...new Set(MUSIC_TRACKS.map((track) => track.pack))]
 const VOLUME_OPTIONS = ['Quiet', 'Normal', 'Loud'] as const
 // music: a track id, or null for "No music"
 type RoomSound = { music: string | null; volume: (typeof VOLUME_OPTIONS)[number] }
-const DEFAULT_ROOM_SOUND: RoomSound = { music: 'museum-hum', volume: 'Quiet' }
+const DEFAULT_ROOM_SOUND: RoomSound = { music: 'zen-garden', volume: 'Quiet' }
 
 // swatch colour per room kind, in library order (the same colours as template setup's room chips)
 const KIND_TONES = ['blue', 'green', 'peach', 'lilac', 'rose', 'sky']
@@ -1534,6 +1543,35 @@ function SceneRoomPopUp({ project, roomKinds, fromTeacher, onSelectScene, onAddR
   const [allSound, setAllSound] = useState<RoomSound>(DEFAULT_ROOM_SOUND)
   const [sounds, setSounds] = useState<Record<string, RoomSound>>({})
   const [mood, setMood] = useState<MusicMood | null>(null)
+  // the track whose preview is playing, or null; one preview at a time
+  const [previewing, setPreviewing] = useState<string | null>(null)
+  const previewRef = useRef<{ audio: HTMLAudioElement; timer: number } | null>(null)
+  const stopPreview = useCallback(() => {
+    const current = previewRef.current
+    if (current) {
+      current.audio.pause()
+      window.clearTimeout(current.timer)
+    }
+    previewRef.current = null
+    setPreviewing(null)
+  }, [])
+  const startPreview = (trackId: string, volume: RoomSound['volume']) => {
+    stopPreview()
+    const audio = new Audio(musicUrl(trackId))
+    audio.volume = PREVIEW_VOLUME[volume]
+    audio.play().catch(() => setPreviewing(null)) // a blocked or missing file just shows as not playing
+    previewRef.current = { audio, timer: window.setTimeout(stopPreview, PREVIEW_SECONDS * 1000) }
+    setPreviewing(trackId)
+  }
+  // closing the pop-up (any way) or leaving the Music tab stops the preview; so does leaving the editor
+  const closePopup = useCallback(() => {
+    stopPreview()
+    setIsOpen(false)
+  }, [stopPreview])
+  useEffect(() => () => {
+    previewRef.current?.audio.pause()
+    if (previewRef.current) window.clearTimeout(previewRef.current.timer)
+  }, [])
   const anchorRef = useRef<HTMLDivElement>(null)
   // the cube goes home: /teacher for a teacher, /student for a student (the same rule as sign-in)
   const { role, admin } = useSession()
@@ -1542,9 +1580,9 @@ function SceneRoomPopUp({ project, roomKinds, fromTeacher, onSelectScene, onAddR
   // Escape, or a click anywhere outside, closes it
   useEffect(() => {
     if (!isOpen) return
-    const onKey = (event: KeyboardEvent) => event.key === 'Escape' && setIsOpen(false)
+    const onKey = (event: KeyboardEvent) => event.key === 'Escape' && closePopup()
     const onPointer = (event: PointerEvent) => {
-      if (!anchorRef.current?.contains(event.target as Node)) setIsOpen(false)
+      if (!anchorRef.current?.contains(event.target as Node)) closePopup()
     }
     window.addEventListener('keydown', onKey)
     document.addEventListener('pointerdown', onPointer)
@@ -1552,7 +1590,7 @@ function SceneRoomPopUp({ project, roomKinds, fromTeacher, onSelectScene, onAddR
       window.removeEventListener('keydown', onKey)
       document.removeEventListener('pointerdown', onPointer)
     }
-  }, [isOpen])
+  }, [isOpen, closePopup])
 
   // "Room 2 · Fossil lab": numbered in visit order
   const labelOf = (sceneId: string) => {
@@ -1722,7 +1760,7 @@ function SceneRoomPopUp({ project, roomKinds, fromTeacher, onSelectScene, onAddR
   return (
     <div className="rooms-anchor" ref={anchorRef}>
       <Link to={home} className="rooms-home" title="Back to home"><Box size={20} /></Link>{/* THE CUBE: back to the home page (the editor saves as you go, so nothing is lost) */}
-      <button type="button" className="rooms-trigger" data-tour="rooms" onClick={() => setIsOpen(!isOpen)} aria-expanded={isOpen}>{/* THE BUTTON: project name, then which room is being edited; opens "Your rooms" */}
+      <button type="button" className="rooms-trigger" data-tour="rooms" onClick={() => (isOpen ? closePopup() : setIsOpen(true))} aria-expanded={isOpen}>{/* THE BUTTON: project name, then which room is being edited; opens "Your rooms" */}
         <span className="rooms-trigger-text">
           <strong>{project.name}</strong>
           <span className="rooms-trigger-room">
@@ -1737,11 +1775,11 @@ function SceneRoomPopUp({ project, roomKinds, fromTeacher, onSelectScene, onAddR
               <h2 className="rooms-title">Your rooms</h2>
               <p className="rooms-sub">{subtitle}</p>
             </div>
-            <button type="button" className="rooms-close" onClick={() => setIsOpen(false)} title="Close"><X size={16} /></button>
+            <button type="button" className="rooms-close" onClick={closePopup} title="Close"><X size={16} /></button>
           </div>
           <div className="rooms-tabs" role="tablist" aria-label="Your rooms">{/* TABS */}
             {ROOMS_TABS.map((item) => (
-              <button key={item.id} type="button" role="tab" aria-selected={tab === item.id} className={tab === item.id ? 'rooms-tab is-on' : 'rooms-tab'} onClick={() => setTab(item.id)}>
+              <button key={item.id} type="button" role="tab" aria-selected={tab === item.id} className={tab === item.id ? 'rooms-tab is-on' : 'rooms-tab'} onClick={() => { if (item.id !== 'music') stopPreview(); setTab(item.id) }}>
                 {item.label}
               </button>
             ))}
@@ -1897,14 +1935,18 @@ function SceneRoomPopUp({ project, roomKinds, fromTeacher, onSelectScene, onAddR
               </div>
               <div className="rooms-tracks">
                 {!mood && (
-                  <button type="button" className={sound.music === null ? 'rooms-track is-on' : 'rooms-track'} aria-pressed={sound.music === null} onClick={() => setSound({ music: null })}>
+                  <button type="button" className={sound.music === null ? 'rooms-track is-on' : 'rooms-track'} aria-pressed={sound.music === null} onClick={() => { setSound({ music: null }); stopPreview() }}>
                     <span className="rooms-track-dot is-silent" aria-hidden="true" />
                     <span><strong>No music</strong><small>Silence</small></span>
                   </button>
                 )}
                 {tracks.map((track) => (
-                  <button key={track.id} type="button" className={sound.music === track.id ? 'rooms-track is-on' : 'rooms-track'} aria-pressed={sound.music === track.id} onClick={() => setSound({ music: track.id })}>
-                    <span className="rooms-track-dot" aria-hidden="true"><Play size={12} fill="currentColor" /></span>
+                  <button key={track.id} type="button" className={sound.music === track.id ? 'rooms-track is-on' : 'rooms-track'} aria-pressed={sound.music === track.id} title={previewing === track.id ? 'Stop the preview' : 'Pick and hear a preview'} onClick={() => {
+                    setSound({ music: track.id })
+                    if (previewing === track.id) stopPreview()
+                    else startPreview(track.id, sound.volume)
+                  }}>
+                    <span className="rooms-track-dot" aria-hidden="true">{previewing === track.id ? <Square size={11} fill="currentColor" /> : <Play size={12} fill="currentColor" />}</span>
                     <span><strong>{track.name}</strong><small>{track.mood} · {track.length}</small></span>
                   </button>
                 ))}
@@ -1913,7 +1955,7 @@ function SceneRoomPopUp({ project, roomKinds, fromTeacher, onSelectScene, onAddR
                 <span className="rooms-choice-label">Volume</span>
                 <div className="rooms-choice-options">
                   {VOLUME_OPTIONS.map((option) => (
-                    <button key={option} type="button" className={`rooms-choice-option ${option === sound.volume ? 'rooms-choice-on' : ''}`} aria-pressed={option === sound.volume} onClick={() => setSound({ volume: option })}>
+                    <button key={option} type="button" className={`rooms-choice-option ${option === sound.volume ? 'rooms-choice-on' : ''}`} aria-pressed={option === sound.volume} onClick={() => { setSound({ volume: option }); if (previewRef.current) previewRef.current.audio.volume = PREVIEW_VOLUME[option] }}>
                       {option}
                     </button>
                   ))}

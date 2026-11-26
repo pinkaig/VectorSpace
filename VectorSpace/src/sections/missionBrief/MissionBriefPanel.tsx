@@ -31,13 +31,14 @@
  */
 /******************************************************************************/
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Check, ChevronDown, ChevronRight, ClipboardList } from "lucide-react";
 import type { CardTask, ProjectData } from "../../project/model";
 import type { MissionBrief } from "../../mission/missionBrief";
 import { parseTodo } from "../../mission/parseTodo";
 import { checkGoal, progressLabel, type GoalProgress, type IsExhibit } from "../../mission/checkTodo";
 import { blanksText, taskStatus } from "../../mission/cardTasks";
+import { uiSound } from "../../audio";
 import "./missionBriefPanel.css";
 
 type MissionBriefPanelProps = {
@@ -77,6 +78,15 @@ export function MissionBriefPanel({ brief, project, isExhibit, teacherName, onOp
   });
   const doneCount = todos.filter((todo) => todo.progress?.complete).length;
   const doneText = `${doneCount} of ${todos.length} done`;
+  // the one reward sound while building: a to-do ticking itself off (ui.task-complete). Only a rise
+  // in the same brief counts, so opening a half-done project, or the teacher changing the brief, is silent
+  const todoKey = todos.map((todo) => todo.id).join("|");
+  const lastDone = useRef<{ key: string; count: number } | null>(null);
+  useEffect(() => {
+    const last = lastDone.current;
+    if (last && last.key === todoKey && doneCount > last.count) uiSound.play("ui.task-complete");
+    lastDone.current = { key: todoKey, count: doneCount };
+  }, [todoKey, doneCount]);
   // "Friday, 6 Nov" → "Friday": the prototype shows only the day
   const dueDay = brief.due ? brief.due.split(",")[0].trim() : "";
   // "From Ms Tan · due Friday", or just "Due Friday" when the teacher isn't known

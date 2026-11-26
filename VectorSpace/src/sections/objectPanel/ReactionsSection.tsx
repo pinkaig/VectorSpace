@@ -103,8 +103,11 @@ const volumeLevel = (volume: number | undefined): VolumeLevel => {
 const CARD_AUTO_CLOSE_MS = 5000 // "After 5s"
 const MAX_WAIT_SECONDS = 30 // "Wait first" goes 0-30s
 
-// the first sound effect in the catalog, a sensible default, falling back to any sound
-const defaultSoundId = audioAssetCatalog.find((asset) => asset.defaultChannel === 'sfx')?.assetId ?? audioAssetCatalog[0]?.assetId ?? ''
+// the sound a new "play a sound" starts on: the triceratops roar (it suits the museum and reads as a
+// reward, not a fail), else the first sound effect in the catalog, else any sound
+const PREFERRED_SOUND_ID = 'sfx-triceratops-roar'
+const defaultSoundId = audioAssetCatalog.find((asset) => asset.assetId === PREFERRED_SOUND_ID)?.assetId
+  ?? audioAssetCatalog.find((asset) => asset.defaultChannel === 'sfx')?.assetId ?? audioAssetCatalog[0]?.assetId ?? ''
 
 // the picks a saved reaction shows; used when it opens and again when undo/redo changes it
 const picksFrom = (rule: InteractionRule, textAssets: readonly TextAssetMeta[]) => {

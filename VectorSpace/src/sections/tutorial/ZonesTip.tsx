@@ -21,7 +21,6 @@
 /******************************************************************************/
 
 import { useEffect, type CSSProperties, type ReactNode } from "react";
-import { useUiSoundIn } from "../../audio";
 import { ZoneDomeIcon } from "../zonePanel/ZoneDomeIcon";
 import { useTargetRect } from "./useTargetRect";
 import "./zonesTip.css";
@@ -62,7 +61,7 @@ type ZonesTipProps = {
 };
 
 export function ZonesTip({ onClose, onTry, tryOn = null, recommended = true }: ZonesTipProps) {
-  useUiSoundIn("ui.tip");
+  // no sound as this tip appears: only the tutorial opening chimes (V5.03a audio pass)
   // the Zones chip, tagged data-tour="zones-chip" in EditorPage
   const chip = useTargetRect("zones-chip");
 
