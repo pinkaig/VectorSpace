@@ -222,11 +222,12 @@ export const createViewportInteractionController = (input: ViewportInteractionIn
     const mode = callbacks.getData().gizmoMode
     if (mode === 'move') {
       if (raycaster.intersectObject(originHandle.mesh, true)[0]) return { kind: 'origin' }
-      for (const arrow of axisArrows) if (raycaster.intersectObjects(arrow.group.children, true)[0]) return { axis: arrow.axis, kind: 'arrow' }
+      // an arrow faded out (pointing at the camera, syncGizmo) can't be grabbed: three.js picks hidden meshes too
+      for (const arrow of axisArrows) if (arrow.group.visible && raycaster.intersectObjects(arrow.group.children, true)[0]) return { axis: arrow.axis, kind: 'arrow' }
     }
     if (mode === 'scale') {
       if (raycaster.intersectObject(uniformScaleHandle.mesh, true)[0]) return { kind: 'uniformScale' }
-      for (const handle of scaleHandles) if (raycaster.intersectObjects(handle.group.children, true)[0]) return { axis: handle.axis, kind: 'scale' }
+      for (const handle of scaleHandles) if (handle.group.visible && raycaster.intersectObjects(handle.group.children, true)[0]) return { axis: handle.axis, kind: 'scale' }
     }
     if (mode === 'rotate') {
       for (const handle of rotateHandles) if (raycaster.intersectObject(handle.mesh, true)[0]) return { axis: handle.axis, kind: 'rotate' }
@@ -418,19 +419,14 @@ export const createViewportInteractionController = (input: ViewportInteractionIn
         dragSessions.beginFreeDrag({ id: selected.id, plane, offset: origin.clone().sub(dragPoint) })
       }
     } else if (gizmoHit.kind === 'uniformScale') { // clicked the center scale cube, start a uniform-scale drag
-      const cameraForward = camera.getWorldDirection(new THREE.Vector3())
-      const plane = new THREE.Plane().setFromNormalAndCoplanarPoint(cameraForward, origin) // camera-facing plane, same technique as free-move
-      const hitPoint = new THREE.Vector3()
-      if (raycaster.ray.intersectPlane(plane, hitPoint)) {
-        controls.enabled = false
-        dragSessions.beginUniformScaleDrag({
-          id: selected.id,
-          origin,
-          cameraForward,
-          grabDistance: Math.max(0.01, hitPoint.distanceTo(origin)), // baseline distance, ratio to this drives the scale factor
-          startScale: [selectedMesh.scale.x, selectedMesh.scale.y, selectedMesh.scale.z],
-        })
-      }
+      // sized by how far the mouse moves on screen from here (dragSessions.ts)
+      controls.enabled = false
+      dragSessions.beginUniformScaleDrag({
+        id: selected.id,
+        startX: event.clientX,
+        startY: event.clientY,
+        startScale: [selectedMesh.scale.x, selectedMesh.scale.y, selectedMesh.scale.z],
+      })
     } else if (gizmoHit.kind === 'arrow') {
         const arrow = axisArrows.find((item) => item.axis === gizmoHit.axis)!
         getPointer(event); raycaster.setFromCamera(pointer, activeCamera.current)

@@ -208,7 +208,7 @@ export const viewportHintText = (cameraMode: CameraMode, interactive: boolean, g
       : gizmoMode === 'move'
         ? 'Drag an axis arrow to move on one axis, or drag the object to move freely'
         : gizmoMode === 'scale'
-          ? 'Drag a scale handle to resize along one axis'
+          ? 'Drag the white cube up/right to grow, down/left to shrink : drag a coloured handle to resize along one axis'
           : gizmoMode === 'rotate'
             ? 'Drag a ring to rotate around that axis'
             : 'Click to select : Drag to move'

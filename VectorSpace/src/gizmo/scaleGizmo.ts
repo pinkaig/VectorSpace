@@ -13,7 +13,7 @@
  /******************************************************************************/
 import * as THREE from "three";
 import { AxisName } from "./types";
-import { AXIS_COLORS } from "./colors";
+import { AXIS_COLORS, CENTRE_GAP } from "./colors";
 import { addOutline } from "./outline";
 
 export interface AxisScaleHandle {
@@ -29,14 +29,14 @@ export interface AxisScaleHandle {
 export const makeAxisScaleHandle = (axis: AxisName): AxisScaleHandle => {
   const color = AXIS_COLORS[axis];
   const shaft = new THREE.Mesh(
-    new THREE.CylinderGeometry(0.03, 0.03, 0.9, 12), // same shaft dimensions as the move arrow, for visual consistency
+    new THREE.CylinderGeometry(0.03, 0.03, 0.9 - CENTRE_GAP, 12), // same shaft as the move arrow, for visual consistency
     new THREE.MeshBasicMaterial({ color, depthTest: false }),
   );
   const cube = new THREE.Mesh(
     new THREE.BoxGeometry(0.12, 0.12, 0.12),
     new THREE.MeshBasicMaterial({ color, depthTest: false }),
   );
-  shaft.position.y = 0.45; // shift shaft so its base sits at the group's origin, matching the arrow
+  shaft.position.y = (0.9 + CENTRE_GAP) / 2; // starts CENTRE_GAP out, matching the arrow, so the centre cube stays clear
   cube.position.y = 0.95; // sit the cube just past the end of the shaft
 
   shaft.renderOrder = 999;

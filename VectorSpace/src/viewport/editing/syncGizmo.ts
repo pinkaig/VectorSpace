@@ -34,6 +34,32 @@ export type GizmoMode = "select" | "move" | "rotate" | "scale";
 export type TransformSpace = "world" | "local";
 
 const GIZMO_REFERENCE_DISTANCE = 8; // this is the distance from the camera at which the gizmo will be at its reference size (GIZMO_SCREEN_SCALE * viewport height in world units)
+// close up, the rotate rings grow to go round the object, up to this many times their usual size on screen
+const ROTATE_RING_MAX_GROWTH = 1.6;
+
+// An arrow pointing (nearly) straight at the camera shrinks to a blob over the middle, hiding the
+// centre handle, and can't be dragged sensibly. It fades out from FADE_FROM (how much it points at
+// the camera, 1 = straight at it) and is gone by FADE_TO, as in Blender and Unity.
+const FADE_FROM = 0.9;
+const FADE_TO = 0.97;
+const ALONG_SHAFT = new THREE.Vector3(0, 1, 0); // arrows and scale handles are built pointing up their group's +Y
+
+const fadeTowardCamera = (group: THREE.Object3D, viewDirection: THREE.Vector3) => {
+  const along = Math.abs(ALONG_SHAFT.clone().applyQuaternion(group.quaternion).dot(viewDirection));
+  const opacity = 1 - THREE.MathUtils.clamp((along - FADE_FROM) / (FADE_TO - FADE_FROM), 0, 1);
+  // gone: hidden, so it isn't drawn or picked (interactionController skips hidden handles)
+  group.visible = opacity > 0.05;
+  group.traverse((child) => {
+    const material = (child as THREE.Mesh).material as THREE.Material | undefined;
+    if (!material || Array.isArray(material)) return;
+    const transparent = opacity < 1;
+    if (material.transparent !== transparent) {
+      material.transparent = transparent;
+      material.needsUpdate = true;
+    }
+    material.opacity = opacity;
+  });
+};
 
 export interface GizmoSyncInput {
   gizmoGroup: THREE.Group;
@@ -111,6 +137,11 @@ export const syncGizmo = ({
   uniformScaleHandle.mesh.position.set(0, 0, 0);
   uniformScaleHandle.mesh.scale.setScalar(screenScaleFactor);
 
+  // the way the camera looks at the gizmo, for fading arrows that point straight at it (below)
+  const viewDirection = isOrtho
+    ? camera.getWorldDirection(new THREE.Vector3())
+    : gizmoGroup.position.clone().sub(camera.position).normalize();
+
   const isLocalScale = scaleSpace === "local";
   scaleHandles.forEach((handle) => {
     handle.group.position.set(0, 0, 0);
@@ -124,12 +155,20 @@ export const syncGizmo = ({
     }
   });
 
+  if (mode === "move") axisArrows.forEach((arrow) => fadeTowardCamera(arrow.group, viewDirection));
+  if (mode === "scale") scaleHandles.forEach((handle) => fadeTowardCamera(handle.group, viewDirection));
+
   if (mode !== "rotate") return;
+  // The rings keep the same size on screen as the move arrows, like the other handles. Close
+  // up they grow to go round the object (so they're not lost inside it), but only so far
+  // (ROTATE_RING_MAX_GROWTH), so a big object's rings never grow off the screen.
   const box = new THREE.Box3().setFromObject(selectedMesh);
   const size = new THREE.Vector3();
   box.getSize(size);
-  const targetRadius = Math.max(size.x, size.y, size.z) / 2 + GIZMO_GAP + 0.2;
-  const scale = (targetRadius / ROTATE_RING_BASE_RADIUS) * screenScaleFactor;
+  const aroundObject = Math.max(size.x, size.y, size.z) / 2 + GIZMO_GAP;
+  const onScreen = ROTATE_RING_BASE_RADIUS * screenScaleFactor;
+  const radius = THREE.MathUtils.clamp(aroundObject, onScreen, onScreen * ROTATE_RING_MAX_GROWTH);
+  const scale = radius / ROTATE_RING_BASE_RADIUS;
   const isLocalRotate = rotateSpace === "local";
   const objectQuaternion = isLocalRotate
     ? new THREE.Quaternion().setFromEuler(
