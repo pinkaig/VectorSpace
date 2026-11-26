@@ -14,9 +14,9 @@
  */
 /****************************************************************************************************/
 
-import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type DragEvent as ReactDragEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type DragEvent as ReactDragEvent, type PointerEvent as ReactPointerEvent } from 'react'
 import { Link } from 'react-router'
-import { AlertTriangle, Box, Check, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, DoorOpen, House, User, Circle, Clock, Cylinder, Lock, MoreHorizontal, Pencil, Music, Palette, Plus, Play, Redo2, Search, Settings, Undo2, X, type LucideIcon } from 'lucide-react'
+import { AlertTriangle, Box, Check, ChevronDown, ChevronLeft, ChevronUp, DoorOpen, House, User, Circle, Clock, Cylinder, LocateFixed, Lock, LockOpen, MoreHorizontal, Pencil, Music, Palette, Plus, Play, Redo2, Search, Settings, Undo2, X, type LucideIcon } from 'lucide-react'
 import { ProjectData, SceneObject, environmentLibrary, type AssetKind, type CameraPose, type EnvironmentDefinition, type RoomCell, type RoomSurfaces, type TourStopSetting, zoneSizeInfo, zoneSizeSteps, type ZoneDefinition, type ZoneSize } from '../project/model'
 import { downloadProject, loadProjectWithSource, type ProjectLoadResult, type ProjectSharing } from '../project/serializer'
 import { isTypingTarget } from '../viewport/viewportTypes' // Esc in a text box should not drop the selection
@@ -33,7 +33,6 @@ import { ObjectPanel, type Vec3 } from '../sections/objectPanel/objectPanel'
 import { findCard, findVideo, saveObjectInfoCard, removeObjectCard, saveObjectVideo, removeObjectVideo, type CardInput } from '../editor/cardEditorOperations'
 import { addLocalMediaFile, addLocalMediaLink, useLocalMediaLibrary, type LocalMediaEntry } from '../content/localMediaLibrary'
 import { buildThingsList, canNestUnder, canPlaceBeside, orderBeside, toggleObjectOwnLock, toggleZoneOwnLock, zoneChangeBlocked, zoneMoves, zoneNesting, zoneWrapping, type RowDropPlace, type ZoneLine } from '../editor/thingsList'
-import { buildSceneTree, previousSibling, type SceneTreeRow } from '../editor/sceneTree'
 import { cellBeside, doorsFor, roomAt, roomCell, ROOM_SIDES, studentRoomEnv, type RoomSide } from '../editor/roomLayout'
 import { tourSettings, tourStopsFor } from '../editor/tourStops'
 import RuntimeView from '../../apps/runtime/src/RuntimeApplication'
@@ -366,8 +365,8 @@ export default function EditorPage({ start, preview = false }: { start?: Project
   const {
     addObject, updateSelected, moveObject, scaleObject, rotateObject,
     renameSelected, setSelectedAssetId, deleteSelected, duplicateSelected, reparentObjectTo,
-    indentObject, outdentObject, setSelectedVisible, setSelectedEnabled,
-    addRule, updateRuleById, removeRuleById, addScene, removeScene, moveSceneInOrder,renameScene, setSceneSurfaces, moveRoomTo, setSceneTour,
+    setSelectedVisible, setSelectedEnabled,
+    addRule, updateRuleById, removeRuleById, addScene, removeScene, renameScene, setSceneSurfaces, moveRoomTo, setSceneTour,
   } = useSceneEditing({
     project, scene, selected, setSelectedId, commit, runCommand, viewportRef,
     // a student (or a teacher previewing as one) can't change what the teacher locked
@@ -811,54 +810,6 @@ export default function EditorPage({ start, preview = false }: { start?: Project
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [scene.zones])
 
-  // Things in this room: a thing is listed under the smallest zone around it, and a zone under the zone around it, like folders
-  const zoneOfThing = (objectId: string) => (scene.zones ?? []).filter((zone) => zone.objectIds?.includes(objectId)).sort((a, b) => (a.objectIds?.length ?? 0) - (b.objectIds?.length ?? 0))[0]
-  const isInnerZone = (zoneId: string) => (scene.zones ?? []).some((zone) => zone.zoneIds?.includes(zoneId))
-  const toggleZoneFold = (zoneId: string) => setFoldedZoneIds((ids) => ids.includes(zoneId) ? ids.filter((id) => id !== zoneId) : [...ids, zoneId])
-  const thingRows = buildSceneTree(scene.objects)
-  // one thing's row; under a zone it gets the zone's line down its left side, as in the prototype (`zoneDepth`: how many zones it's in)
-  const thingRow = (row: SceneTreeRow, zoneDepth: number) => (
-    <div key={row.object.id} className={[row.object.id === selectedId ? 'tree-item selected' : pickedIds.includes(row.object.id) ? 'tree-item picked' : 'tree-item', zoneDepth > 0 && 'in-zone'].filter(Boolean).join(' ')} style={{ paddingLeft: row.depth * 16, ...inZoneStyle(zoneDepth) }}>
-      <div className="tree-indent-controls">
-        <button className="tree-indent-btn" title="Outdent" disabled={row.object.parentId === undefined} onClick={() => outdentObject(row.object.id)}>⇤</button>
-        <button className="tree-indent-btn" title="Indent under previous sibling" disabled={previousSibling(scene.objects, row.object.id) === null} onClick={() => indentObject(row.object.id)}>⇥</button>
-      </div>
-      {/* tick to pick more than one thing, e.g. to wrap them in one zone */}
-      <input type="checkbox" className="tree-pick" checked={pickedIds.includes(row.object.id)} onChange={() => togglePick(row.object.id)} aria-label={`Pick ${row.object.name}`} title="Pick more than one thing" />
-      <button className="tree-item-select" onClick={(event) => (event.shiftKey ? togglePick(row.object.id) : selectOnly(row.object.id))}>
-        <span className={`object-dot ${row.object.assetKind}`} /><span className="tree-name">{row.object.name}</span>
-        <span className="tree-chevron">›</span>
-      </button>
-    </div>
-  )
-
-  // each zone it's inside moves a row in a little more
-  const inZoneStyle = (zoneDepth: number): CSSProperties => (zoneDepth > 0 ? { marginLeft: zoneDepth * 10, width: `calc(100% - ${zoneDepth * 10}px)` } : {})
-  // a zone's folder row, then (unless folded) the zones inside it and its own things
-  const zoneRow = (zone: ZoneDefinition, zoneDepth: number): ReactNode => {
-    const innerZones = (scene.zones ?? []).filter((item) => zone.zoneIds?.includes(item.id))
-    const things = thingRows.filter((row) => zoneOfThing(row.object.id)?.id === zone.id)
-    const folded = foldedZoneIds.includes(zone.id)
-    const count = innerZones.length + things.length // what's directly inside, as in the prototype
-    return (
-      <Fragment key={zone.id}>
-        <div className={[zone.id === selectedZoneId ? 'tree-item selected' : 'tree-item', zoneDepth > 0 && 'in-zone'].filter(Boolean).join(' ')} style={inZoneStyle(zoneDepth)}>
-          <button className="tree-fold" onClick={() => toggleZoneFold(zone.id)} aria-expanded={!folded} aria-label={folded ? `Open ${zone.name}` : `Fold ${zone.name}`}>{folded ? <ChevronRight size={14} /> : <ChevronDown size={14} />}</button>
-          {/* tick zones (and things) then press Zone to wrap them in a bigger zone */}
-          <input type="checkbox" className="tree-pick" checked={pickedZoneIds.includes(zone.id)} onChange={() => togglePickZone(zone.id)} aria-label={`Pick ${zone.name}`} title="Pick to put inside a bigger zone" />
-          <button className="tree-item-select" onClick={() => selectZone(zone.id)}>
-            <span className="object-dot zone" /><span className="tree-name">{zone.name}</span>
-            <span className="tree-count" title={`${count} inside this zone`}>{count}</span>
-            {zone.locked && <Lock size={11} aria-label="Locked by your teacher" />}
-            <span className="tree-chevron">›</span>
-          </button>
-        </div>
-        {!folded && innerZones.map((inner) => zoneRow(inner, zoneDepth + 1))}
-        {!folded && things.map((row) => thingRow(row, zoneDepth + 1))}
-      </Fragment>
-    )
-  }
-
   // a card the teacher assigned, clicked in the mission brief: go to its thing, on Info
   const openCardTask = (objectId: string) => {
     const room = project.scenes.find((item) => item.objects.some((object) => object.id === objectId))
@@ -1196,7 +1147,7 @@ export default function EditorPage({ start, preview = false }: { start?: Project
           <div className="floating-controls bottom-left">
             <div className="float-group things-in-room">
               <button className="float-button things-toggle" aria-expanded={thingsOpen} onClick={() => setThingsOpen((open) => !open)}>
-                Things in this room · {scene.objects.length + (scene.zones ?? []).length}{step === 2 && reactable.length > 0 && <em className="things-info-count">{withInfo} with info</em>}{pickedIds.length + pickedZoneIds.length > 1 && <em className="things-picked-count">{pickedIds.length + pickedZoneIds.length} picked</em>}<span>{thingsOpen ? '▾' : '▴'}</span>
+                Things in this room · {scene.objects.length + (scene.zones ?? []).length}{step === 2 && reactable.length > 0 && <em className="things-info-count">{withInfo} with info</em>}{pickedIds.length + pickedZoneIds.length > 1 && <em className="things-picked-count">{pickedIds.length + pickedZoneIds.length} picked</em>}<ChevronDown className={thingsOpen ? 'things-toggle-chevron open' : 'things-toggle-chevron'} size={16} strokeWidth={2.6} aria-hidden="true" />
               </button>
               {thingsOpen && <div className="tree-list">
                 {scene.objects.length === 0 && (scene.zones ?? []).length === 0
@@ -1298,9 +1249,6 @@ export default function EditorPage({ start, preview = false }: { start?: Project
                         <button className="tree-item-select" onClick={(event) => (event.shiftKey && !lockedForMe ? togglePick(object.id) : selectOnly(object.id))}>
                           <span className={`object-dot ${object.assetKind}`} /><span className="tree-name">{object.name}</span>
                           {/* step 2 (Add info): a tick once it has a fact card */}
-                          {step === 2 && (findCard(project, object)
-                            ? <span className="info-status done" title="Has a fact card" aria-label="Has a fact card"><Check size={11} strokeWidth={3.5} /></span>
-                            : <span className="info-status todo" title="No fact card yet" aria-label="No fact card yet" />)}
                         </button>
                         {renderRowLock(object, () => commit(object.ownLock ? 'Unlock object' : 'Lock object', toggleObjectOwnLock(project, scene.id, object.id)))}
                       </div>
@@ -1735,7 +1683,7 @@ type RoomDrag = { sceneId: string; pointerId: number; startX: number; startY: nu
 // how far (px) a press must travel before it counts as a drag rather than a tap
 const DRAG_START = 6
 
-function SceneRoomPopUp({ project, roomKinds, fromTeacher, onSelectScene, onAddRoom, onDeleteRoom, onRenameRoom, onSetSurfaces, onMoveRoomTo, onSetTour }: RoomPopupProps) {
+function SceneRoomPopUp({ project, roomKinds, fromTeacher, onSelectScene, onAddRoom, onDeleteRoom, onRenameRoom, onSetSurfaces, showNew, onNewSeen, onMoveRoomTo, onSetTour }: RoomPopupProps) {
   const [isOpen, setIsOpen] = useState(false)
   const [tab, setTab] = useState<RoomsTab>('rooms')
   // the empty cell whose "+" was tapped, waiting on "What kind of room?"; null when not adding
@@ -1946,9 +1894,8 @@ function SceneRoomPopUp({ project, roomKinds, fromTeacher, onSelectScene, onAddR
         <span className="rooms-trigger-text">
           <strong>{project.name}</strong>
           <span className="rooms-trigger-room">
-            {labelOf(current.id)}{project.scenes.length > 1 ? ` (${project.scenes.length} rooms)` : ''} <ChevronDown size={14} />
-            {showNew && <span className="rooms-new-badge">New</span>}
             <DoorOpen size={14} /> {labelOf(current.id)}{project.scenes.length > 1 ? ` (${project.scenes.length} rooms)` : ''} <ChevronDown size={14} />
+            {showNew && <span className="rooms-new-badge">New</span>}
           </span>
         </span>
       </button>
@@ -2170,27 +2117,6 @@ function SceneRoomPopUp({ project, roomKinds, fromTeacher, onSelectScene, onAddR
           )}
         </div>
       )}
-    </div>
-  )
-}
-
-// a label, then a row of buttons where the picked one is purple
-function RoomChoiceRow<T extends string>({ label, options, value, onPick }: { label: string; options: readonly T[]; value: T; onPick: (value: T) => void }) {
-  return (
-    <div className="rooms-choice">
-      <span className="rooms-choice-label">{label}</span>
-      <div className="rooms-choice-options">
-        {options.map((option) => (
-          <button
-            key={option}
-            type="button"
-            className={`rooms-choice-option ${option === value ? 'rooms-choice-on' : ''}`}
-            onClick={() => onPick(option)}
-          >
-            {option}
-          </button>
-        ))}
-      </div>
     </div>
   )
 }
