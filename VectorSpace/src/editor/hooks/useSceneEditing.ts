@@ -29,7 +29,7 @@
  */
 import type { RefObject } from 'react'
 import { DEFAULT_ROOM_SURFACES } from '../../content/roomSurfaces'
-import { ProjectData, type EnvironmentDefinition, type RoomSurfaces, type RoomCell, SceneData, SceneObject, makeScene } from '../../project/model'
+import { ProjectData, type EnvironmentDefinition, type RoomSurfaces, type RoomCell, type TourStopSetting, SceneData, SceneObject, makeScene } from '../../project/model'
 import { AssetDefinition } from '../../content/assets'
 import type { ViewportHandle } from '../../viewport/Viewport'
 import {
@@ -39,7 +39,6 @@ import {
   moveEditorObjectCommand,
   removeEditorObject,
   removeEditorScene,
-  moveEditorScene,
   renameEditorObject,
   reparentEditorObject,
   rotateEditorObjectAboutPivotCommand,
@@ -181,9 +180,9 @@ export function useSceneEditing({ project, scene, selected, setSelectedId, commi
   }
 
   // adds a reaction with any WHEN to the selected object as one undoable step; returns its id, or null if nothing is selected
-  const addRule = (when: ReactionWhen, choice: ReactionChoice): string | null => {
+  const addRule = (when: ReactionWhen, choice: ReactionChoice, ruleId?: string): string | null => {
     if (!selected) return null
-    const result = addEditorRule(project, scene.id, selected.id, when, choice)
+    const result = addEditorRule(project, scene.id, selected.id, when, choice, ruleId)
     commit('Add reaction', result.project) // one undo removes the reaction (and its message, if any)
     return result.ruleId // lets the Reactions tab track the saved reaction it just made
   }
@@ -228,14 +227,29 @@ export function useSceneEditing({ project, scene, selected, setSelectedId, commi
     const surfaces: RoomSurfaces = { ...DEFAULT_ROOM_SURFACES, ...current.surfaces, ...change }
     commit('Change room style', updateEditorScene(project, sceneId, { surfaces }).project)
   }
-  // Moves a room earlier (-1) or later (+1) in the visit order.
-  const moveSceneInOrder = (sceneId: string, step: -1 | 1) => {
-    const index = project.scenes.findIndex((item) => item.id === sceneId)
-    const target = index + step
-    if (index < 0 || target < 0 || target >= project.scenes.length) return
-    // the first room's origin cell is implicit until stored, so store it before it can move
-    const base = withStoredCell(project, project.scenes[0])
-    commit('Reorder scenes', moveEditorScene(base, sceneId, target).project)
+  // Moves a room to another cell of the rooms map (dragged there, a side picked, or "Make it
+  // the lobby" = the middle). A room already there swaps into the moved room's old cell, so the
+  // map never loses a room and the middle is never left empty.
+  const moveRoomTo = (sceneId: string, cell: RoomCell) => {
+    if (!isAllowedCell(cell)) return
+    // store every room's cell first: an implicit or missing one could move on its own otherwise
+    let next = project
+    for (const room of project.scenes) next = withStoredCell(next, next.scenes.find((item) => item.id === room.id) ?? room)
+    const moving = next.scenes.find((item) => item.id === sceneId)
+    if (!moving?.layout) return
+    const from = moving.layout
+    if (from.x === cell.x && from.z === cell.z) return
+    const there = roomAt(next, cell)
+    // a room swapped out of the map's five cells would vanish from it, so only swap into an allowed cell
+    if (there && !isAllowedCell(from)) return
+    next = updateEditorScene(next, sceneId, { layout: cell }).project
+    if (there) next = updateEditorScene(next, there.id, { layout: from }).project
+    commit('Move room', next)
+  }
+  // Saves a room's tour stops: their order and which are on.
+  const setSceneTour = (sceneId: string, tour: TourStopSetting[]) => {
+    if (!project.scenes.some((item) => item.id === sceneId)) return
+    commit('Change tour', updateEditorScene(project, sceneId, { tour }).project)
   }
   const removeScene = (sceneId: string) => {
     if (project.scenes.length === 1) return
@@ -247,6 +261,7 @@ export function useSceneEditing({ project, scene, selected, setSelectedId, commi
     setEnvironment, captureStartView, addObject, updateSelected, moveObject, scaleObject, rotateObject,
     renameSelected, setSelectedAssetId, deleteSelected, duplicateSelected, reparentObjectTo,
     indentObject, outdentObject, setSelectedVisible, addRule, updateRuleById, removeRuleById,
-    setSelectedEnabled, addScene, removeScene, moveSceneInOrder, renameScene, setSceneSurfaces,
+    setSelectedEnabled, addScene, removeScene, renameScene, setSceneSurfaces,
+    moveRoomTo, setSceneTour,
   }
 }

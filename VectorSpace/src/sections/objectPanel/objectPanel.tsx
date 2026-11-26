@@ -23,6 +23,7 @@ import type { CardTask } from '../../project/model'
 import { InfoCardSection, type MediaChoice } from './InfoCardSection'
 export type { MediaChoice } from './InfoCardSection'
 import { ReactionsSection, type RoomCard } from './ReactionsSection'
+import { cardReaction } from '../../runtime/builtInInteractions'
 import './objectPanel.css'
 
 export type Vec3 = [number, number, number]
@@ -70,11 +71,12 @@ export type ObjectPanelProps = {
   // Move tool, no position numbers). Absent = it moves freely.
   onSpot?: number
   rules: InteractionRule[]
-  onAddRule: (when: ReactionWhen, choice: ReactionChoice) => string | null // returns the new rule's id
+  onAddRule: (when: ReactionWhen, choice: ReactionChoice, ruleId?: string) => string | null // returns the new rule's id
   onUpdateRule?: (ruleId: string, when: ReactionWhen, choice: ReactionChoice) => void // absent = edits aren't saved (layout test)
   onRemoveRule: (ruleId: string) => void
   makeFirst? : number // "Make my first one" for this object: open a draft with  WHEN showing
   makeFirstZone?: string // set when the zone panel asked: the new reaction starts on walking into this zone
+  onTryRule?: (ruleId: string) => void // a saved reaction's Try it
   onMakeFirstHandled?: () => void // the Reactions tab used the request
   roomName?: string // the object's room, for "Which room?"
   roomCards?: readonly RoomCard[] // every fact card in the room, for "Which Card?" dropdown
@@ -179,11 +181,11 @@ export function ObjectPanel(props: ObjectPanelProps) {
         <InfoCardSection
           key={object.id}
           card={props.infoCard ?? null}
+          cardRule={props.infoCardId ? cardReaction(props.rules, props.infoCardId) : undefined}
           video={props.video ?? null}
           mediaChoices={props.mediaChoices ?? []}
           addMedia={{ upload: props.onUploadMedia, link: props.onAddMediaLink }}
           cardTasks={props.cardTasks ?? []}
-          objectId={object.id}
           onSaveCard={props.onSaveCard}
           onRemoveCard={props.onRemoveCard}
           onSaveVideo={props.onSaveVideo}
@@ -205,6 +207,7 @@ export function ObjectPanel(props: ObjectPanelProps) {
           onRemove={props.onRemoveRule}
           makeFirst={props.makeFirst}
           makeFirstZone={props.makeFirstZone}
+          onTryIt={props.onTryRule}
           onMakeFirstHandled={props.onMakeFirstHandled}
           roomName={props.roomName}
           roomCards={props.roomCards}

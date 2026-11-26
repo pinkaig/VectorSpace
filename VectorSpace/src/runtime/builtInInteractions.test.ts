@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { createActionRegistry, createEffectRegistry, createRuntimeState } from '../../packages/interaction/src/index'
 import { TextLibrary, TextSystem } from '../../packages/text/src/index'
 import { makeObject, type SceneObject, type TextAttachment, type VideoAttachment } from '../project/model'
-import { clickPanelFor, registerMediaActions, videoPopup } from './builtInInteractions'
+import { cardReactionId, clickPanelFor, defaultCardReaction, isUntouchedCardReaction, interactiveObjects, panelOwner, registerMediaActions, videoPopup } from './builtInInteractions'
 
 const card: TextAttachment = { id: 'att-card', kind: 'text', assetId: 'card-text', presentation: { mode: 'card', title: 'T-rex' } }
 const video: VideoAttachment = { id: 'att-video', kind: 'video', assetId: 'media-clip' }
@@ -27,6 +27,45 @@ describe('clickPanelFor', () => {
     expect(clickPanelFor(thing([card], { visible: false }))).toBeUndefined()
     expect(clickPanelFor(thing(undefined))).toBeUndefined()
     expect(clickPanelFor(undefined)).toBeUndefined()
+  })
+})
+
+describe("the card's own reaction", () => {
+  const rule = (id: string) => ({ id, objectId: 'obj', triggers: ['click'], actions: [{ kind: 'showPanel', params: { attachmentId: 'att-card' } }] })
+
+  it('takes over from the built-in click once edited; any other reaction runs beside it', () => {
+    expect(clickPanelFor(thing([card]), [rule('rule-1')])).toBe(card)
+    expect(clickPanelFor(thing([card]), [rule(cardReactionId('att-card'))])).toBeUndefined()
+  })
+  it("tells a card's own reaction the student has not changed from one they have", () => {
+    const own = defaultCardReaction('obj', 'att-card')
+    expect(isUntouchedCardReaction(own)).toBe(true)
+    expect(isUntouchedCardReaction({ ...own, firstTimeOnly: true })).toBe(false)
+    expect(isUntouchedCardReaction({ ...own, delaySeconds: 2 })).toBe(false)
+    expect(isUntouchedCardReaction({ ...own, triggers: ['zoneEnter'] })).toBe(false)
+    expect(isUntouchedCardReaction({ ...own, actions: [{ kind: 'showPanel', params: { attachmentId: 'att-card', autoCloseMs: 5000 } }] })).toBe(false)
+    expect(isUntouchedCardReaction({ ...own, id: 'rule-1' })).toBe(false)
+  })
+})
+
+describe('hotspots', () => {
+  it('marks things with a card, a video or a reaction, and nothing else', () => {
+    const plain = thing(undefined, { id: 'plain' })
+    const reacts = thing(undefined, { id: 'reacts' })
+    const starts = thing(undefined, { id: 'starts' })
+    const rules = [
+      { id: 'a', objectId: 'reacts', triggers: ['click'], actions: [] },
+      { id: 'b', objectId: 'starts', triggers: ['sceneStart'], actions: [] },
+    ]
+    const marked = interactiveObjects([plain, reacts, starts, thing([card], { id: 'card' }), thing([video], { id: 'video' }), thing([card], { id: 'hidden', visible: false })], rules)
+    expect(marked.map((object) => object.id)).toEqual(['reacts', 'card', 'video'])
+  })
+
+  it('finds the thing a card or a video pop-up belongs to', () => {
+    const objects = [thing([card]), thing([video], { id: 'v' })]
+    expect(panelOwner(objects, 'att-card')?.id).toBe('obj')
+    expect(panelOwner(objects, 'video:att-video')?.id).toBe('v')
+    expect(panelOwner(objects, 'other')).toBeUndefined()
   })
 })
 

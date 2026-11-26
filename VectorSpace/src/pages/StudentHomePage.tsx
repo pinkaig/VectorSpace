@@ -25,7 +25,7 @@
  */
 /******************************************************************************/
 
-import { useState, useEffect, useRef } from "react";
+import { useState, useEffect } from "react";
 import { useNavigate } from "react-router";
 import { useSession } from "../session/session";
 import { LandingPageTopBar } from "../ui/LandingPageTopBar";
@@ -159,7 +159,6 @@ export default function StudentHomePage() {
   // the pop-up: a review notification, or "legacy" for a sent-back hand-in with no notification
   const [dialog, setDialog] = useState<StudentNotification | "legacy" | null>(null);
   const [copied, setCopied] = useState(false);
-  const assignedRef = useRef<HTMLElement>(null);
 
   const openNotice = (n: StudentNotification) => {
     markRead(n);
@@ -198,14 +197,13 @@ export default function StudentHomePage() {
   const legacySentBack =
     sentBack && !feed.some((n) => isReview(n) && n.project_id === assignedProject?.id);
 
-  // a bell row: a review opens its pop-up, a reminder opens the project, a new project shows its card
+  // a bell row: a review opens its pop-up; a reminder or a new project opens the project
   const selectNotification = (item: AppNotification) => {
     const n = feed.find((f) => f.id === item.id);
     if (!n) return;
     if (isReview(n)) return openNotice(n);
     markRead(n);
-    if (n.kind === "reminder" && n.project_id) return navigate(`/editor/${n.project_id}`);
-    assignedRef.current?.scrollIntoView({ behavior: "smooth", block: "center" });
+    if (n.project_id) navigate(`/editor/${n.project_id}`);
   };
 
   // what the pop-up shows
@@ -213,6 +211,7 @@ export default function StudentHomePage() {
   const noticeTeacher = notice?.payload.teacher || teacher;
   const noticeTitle = notice?.payload.title || assignedProject?.name || "project";
   const noticeComment = notice ? notice.payload.comment : assignedProject?.review_comment;
+  const noticeGrade = notice ? notice.payload.grade : assignedProject?.review_grade;
   const noticeProjectId = notice?.project_id ?? assignedProject?.id;
   const noticeLink =
     notice?.kind === "approved" && notice.payload.slug ? shareLink(notice.payload.slug) : null;
@@ -301,7 +300,7 @@ export default function StudentHomePage() {
         )}
 
         {assignedProject && (
-          <article className="student-home-assigned" ref={assignedRef}>
+          <article className="student-home-assigned">
             <div className="student-home-assigned-image">
               <MuseumPreview title={assignedProject.name} />
             </div>
@@ -448,14 +447,13 @@ export default function StudentHomePage() {
                 <div>
                   <h2 id="student-home-comment-title" className="student-home-dialog-title">
                     {notice?.kind === "approved"
-                      ? `${noticeTeacher} approved your ${noticeTitle}`
+                      ? `${noticeTeacher} approved it!`
                       : `${noticeTeacher} sent it back`}
                   </h2>
-                  {notice?.kind !== "approved" && (
-                    <p className="student-home-dialog-text">
-                      {noticeTitle} · {noticeComment}
-                    </p>
-                  )}
+                  <p className="student-home-dialog-text">
+                    {noticeTitle}
+                    {notice?.kind === "approved" && " · live now"}
+                  </p>
                 </div>
                 <button
                   type="button"
@@ -467,32 +465,38 @@ export default function StudentHomePage() {
                 </button>
               </div>
 
-              {notice?.kind === "approved" && (
-                <div className="student-home-feedback">
-                  {notice.payload.grade && (
-                    <div className="student-home-grade">
-                      <strong>Grade {notice.payload.grade}</strong>
-                      <small>
-                        Only you, {noticeTeacher} and VThere staff can see this. Visitors never do.
-                      </small>
-                    </div>
-                  )}
-                  {noticeComment && (
-                    <div className="student-home-says">
-                      <span>{noticeTeacher.toUpperCase()} SAYS</span>
-                      <p>{noticeComment}</p>
-                    </div>
-                  )}
-                  {noticeLink && (
+              <div className="student-home-feedback">
+                {noticeGrade && (
+                  <div className="student-home-grade">
+                    <span className="student-home-feedback-label">Grade</span>
+                    <strong>{noticeGrade}</strong>
+                    <small>
+                      Only you, {noticeTeacher} and VThere staff can see this. Visitors never do.
+                    </small>
+                  </div>
+                )}
+                {noticeComment ? (
+                  <div className="student-home-says">
+                    <span className="student-home-feedback-label">{noticeTeacher} says</span>
+                    <p>{noticeComment}</p>
+                  </div>
+                ) : (
+                  notice?.kind !== "approved" && (
+                    <p className="student-home-dialog-text">Make your changes, then send it again.</p>
+                  )
+                )}
+                {noticeLink && (
+                  <div>
+                    <span className="student-home-feedback-label">Share your museum</span>
                     <div className="student-home-share">
                       <input readOnly value={noticeLink} aria-label="Share link" onFocus={(e) => e.target.select()} />
                       <button type="button" className="student-home-secondary" onClick={copyLink}>
                         {copied ? "Copied" : "Copy"}
                       </button>
                     </div>
-                  )}
-                </div>
-              )}
+                  </div>
+                )}
+              </div>
 
               <div className="student-home-dialog-actions">
                 <button

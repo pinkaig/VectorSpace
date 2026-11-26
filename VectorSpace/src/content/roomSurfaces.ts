@@ -2,6 +2,7 @@
  * @file       roomSurfaces.ts
  * @project    Spatial Experience Builder
  * @author     Daniel
+ * @author     Goh Pin Kai
  * @brief      Wall and floor styles for room environments, picked per room in "Your rooms".
  *
  *             How it works, step by step:
@@ -32,13 +33,30 @@ import wallPlasterUrl from './textures/wall_plaster.png?url'
 import wallBricksUrl from './textures/wall_bricks.png?url'
 import wallWoodSidingUrl from './textures/wall_wood_siding.png?url'
 import floorWoodUrl from './textures/floor_wood.png?url'
-import floorPlanksUrl from './textures/floor_planks.png?url'
 import floorTilesUrl from './textures/floor_tiles.png?url'
 
 // The style buttons in "Your rooms", in order
 export const ROOM_STYLE_OPTIONS = ['Style 1', 'Style 2', 'Style 3', 'Style 4'] as const
 export type RoomStyle = (typeof ROOM_STYLE_OPTIONS)[number]
 export type SurfacePart = keyof RoomSurfaces // 'walls' | 'floor'
+
+// What each style is called in "Your rooms" > Style, per part, in the order the buttons show
+// them. The names are still saved as 'Style N', so older projects keep their look; `swatch` is
+// the CSS class of the little pattern on the button (styles.css, .rooms-swatch-*).
+export const ROOM_STYLE_CHOICES: Record<SurfacePart, readonly { style: RoomStyle; label: string; swatch: string }[]> = {
+  walls: [
+    { style: 'Style 1', label: 'Lilac', swatch: 'lilac' },
+    { style: 'Style 3', label: 'Stone', swatch: 'stone' },
+    { style: 'Style 4', label: 'Wood', swatch: 'wood' },
+    { style: 'Style 2', label: 'Mint', swatch: 'mint' },
+  ],
+  floor: [
+    { style: 'Style 1', label: 'Grass', swatch: 'grass' },
+    { style: 'Style 4', label: 'Tiles', swatch: 'tiles' },
+    { style: 'Style 2', label: 'Wood', swatch: 'planks' },
+    { style: 'Style 3', label: 'Sand', swatch: 'sand' },
+  ],
+}
 
 // A room with no style picked yet
 export const DEFAULT_ROOM_SURFACES: RoomSurfaces = { walls: 'Style 1', floor: 'Style 1' }
@@ -49,18 +67,19 @@ interface SurfaceTexture {
   // [width, height] for an image that is not square, e.g. the 1024x512 bricks.
   tileSize: number | [number, number]
   roughness: number  // 0 = shiny, 1 = completely matte
+  color?: string     // tints the image (multiplies it), e.g. pale plaster -> mint
 }
 
 // Style 1 has no entry: it keeps the room's own plain look from its model.
 const STYLE_TEXTURES: Record<SurfacePart, Partial<Record<string, SurfaceTexture>>> = {
   walls: {
-    'Style 2': { url: wallPlasterUrl, tileSize: 2, roughness: 0.9 },
+    'Style 2': { url: wallPlasterUrl, tileSize: 2, roughness: 0.9, color: '#c4ecd8' }, // Mint
     'Style 3': { url: wallBricksUrl, tileSize: [2, 1], roughness: 0.9 },
     'Style 4': { url: wallWoodSidingUrl, tileSize: 2, roughness: 0.8 },
   },
   floor: {
     'Style 2': { url: floorWoodUrl, tileSize: 2, roughness: 0.7 },
-    'Style 3': { url: floorPlanksUrl, tileSize: 2, roughness: 0.8 },
+    'Style 3': { url: wallPlasterUrl, tileSize: 2, roughness: 0.95, color: '#f2dca8' }, // Sand
     'Style 4': { url: floorTilesUrl, tileSize: 1.5, roughness: 0.5 },
   },
 }
@@ -150,7 +169,7 @@ export const styleRoomSurfaces = (room: THREE.Object3D, surfaces: RoomSurfaces =
     if (style) {
       let styled = data.styledMaterials.get(style)
       if (!styled) {
-        styled = new THREE.MeshStandardMaterial({ name: data.modelMaterial.name, map: textureFor(style), roughness: style.roughness, metalness: 0 })
+        styled = new THREE.MeshStandardMaterial({ name: data.modelMaterial.name, map: textureFor(style), roughness: style.roughness, metalness: 0, ...(style.color ? { color: style.color } : {}) })
         data.styledMaterials.set(style, styled)
       }
       material = styled
