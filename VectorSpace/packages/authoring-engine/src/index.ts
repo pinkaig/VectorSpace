@@ -1,26 +1,37 @@
 /**
- * @file        index.ts
- * @author      Sherman Goh Wee Hao
- * @date        2026-09-13
- * @reviewed    2026-09-13
- * @brief       Renderer-independent command timeline for editor history.
+ * @file       index.ts
+ * @project    Spatial Experience Builder
+ * @author     Sherman Goh Wee Hao
+ * @author     Weian Ching
+ * @author     Goh Pin Kai
+ * @author     Chloe Lau Rey En
+ * @date       2026-09-13
+ * @reviewed   2026-11-25
+ * @brief      Renderer-independent command timeline for editor history, plus the
+ *             project operations the editor commits through it.
  *
  * @responsibility
  * Stores immutable past and future snapshots and provides commit, undo, and
- * redo operations without depending on React, Three.js, or persistence.
+ * redo operations without depending on React, Three.js, or persistence. Every
+ * operation returns a new ProjectData, so one edit is one undo step.
  *
  * @inputs
- * Generic state values, a clone function, labels, and a history limit.
+ * Generic state values, a clone function, labels, and a history limit; ProjectData
+ * and the ids and values each operation needs.
  *
  * @outputs
- * CommandTimeline snapshots with current state and undo/redo capabilities.
+ * CommandTimeline snapshots with current state and undo/redo capabilities, and
+ * ObjectOperationResult values (the new project plus the changed object).
  *
  * @members
- * HistoryEntry, CommandTimeline, createCommandTimeline, object operations
- * (create, duplicate, remove, reparent, transform, rename, visible, enabled),
- * attachment operations (add, remove, update, reorder — host-addressed),
- * scene operations, commit, undo, and redo, plus the re-exported command path
- * (executeCommand, transform commands, and the shared object access helpers).
+ * HistoryEntry, CommandTimeline, createCommandTimeline (commit, undo, redo).
+ * Object operations: create, duplicate, remove, reparent, transform, rename,
+ * asset id, visible, enabled.
+ * Scene operations: update (name, environment, start view, layout, surfaces, tour),
+ * create, set active, remove, move.
+ * Attachment operations: add, remove, update, reorder (host-addressed).
+ * Re-exported: the command path (command types, transform commands, executeCommand),
+ * rule operations, zone operations, the shared object access helpers, and transform math.
  *
  * @boundary
  * This file is the package's only entry point: package.json declares
@@ -28,9 +39,14 @@
  * `@vectorspace/authoring-engine/commands` do not resolve. Anything consumers need
  * must be re-exported here.
  *
+ * @copyright  Copyright (C) 2026 DigiPen Institute of Technology.
+ *             Reproduction or disclosure of this file or its contents without the
+ *             prior written consent of DigiPen Institute of Technology is prohibited.
+ *
  * @documentation
  * Larger system guide: https://github.com/gsherman01/Project5_Team17_DoReMi-yaki/wiki/Authoring-Engine
  */
+/****************************************************************************************************/
 import {
   AssetKind,
   Attachment,
@@ -65,6 +81,7 @@ export * from './commands/types'
 export * from './commands/transformCommands'
 export * from './commands/commandService'
 export * from './ruleOperations'
+export * from './zoneOperations' // wrap, rename, resize, delete and follow for zones
 export { composeWorldTransform, localTransformForNewParent } from './transformMath'
 export type { Quaternion, Vector3, WorldTransform } from './transformMath'
 
@@ -245,13 +262,24 @@ export const removeObject = (
   // removing an object removes its whole subtree so no child is left orphaned
   const subtreeIds = collectSubtreeIds(scene.objects, object.id)
   scene.objects = scene.objects.filter((item) => !subtreeIds.has(item.id))
-  // a rule referencing a removed object would fail validateRules on the next
-  // load, so it must be dropped alongside the object it targets
+  // zones keep only the things still here; an unlocked zone left wrapping nothing goes too
+  const emptiedZoneIds = new Set<string>()
+  for (const zone of scene.zones ?? []) {
+    if (!zone.objectIds) continue // free zones don't wrap anything
+    zone.objectIds = zone.objectIds.filter((id) => !subtreeIds.has(id)) // drop the removed things
+    if (zone.objectIds.length === 0 && !zone.locked) emptiedZoneIds.add(zone.id) // a teacher's locked zone stays even when empty
+  }
+  if (emptiedZoneIds.size > 0) scene.zones = (scene.zones ?? []).filter((zone) => !emptiedZoneIds.has(zone.id))
+  // a rule referencing a removed object or zone would fail validateRules on the
+  // next load, so it must be dropped alongside the thing it targets
+  const goesWith = (rule: InteractionRule): boolean =>
+    (rule.objectId !== undefined && subtreeIds.has(rule.objectId)) // aimed at a removed thing
+    || (rule.zoneId !== undefined && emptiedZoneIds.has(rule.zoneId)) // aimed at a removed zone
   let removedRules: InteractionRule[] | undefined
   if (Array.isArray(next.rules)) {
-    removedRules = next.rules.filter((rule) => rule.objectId !== undefined && subtreeIds.has(rule.objectId))
+    removedRules = next.rules.filter(goesWith)
     if (removedRules.length > 0) {
-      next.rules = next.rules.filter((rule) => !(rule.objectId !== undefined && subtreeIds.has(rule.objectId)))
+      next.rules = next.rules.filter((rule) => !goesWith(rule))
     } else {
       removedRules = undefined
     }
@@ -342,7 +370,7 @@ export const setObjectEnabled = (project: ProjectData, input: ObjectFlagInput): 
 export const updateScene = (
   project: ProjectData,
   input: SceneUpdateInput,
-  changes: Partial<Pick<ProjectData['scenes'][number], 'name' | 'environmentId' | 'startCamera' | 'layout' | 'surfaces'>>,
+  changes: Partial<Pick<ProjectData['scenes'][number], 'name' | 'environmentId' | 'startCamera' | 'layout' | 'surfaces' | 'tour'>>,
 ): ObjectOperationResult => {
   const next = cloneProject(project)
   const scene = requireScene(next, input.sceneId)

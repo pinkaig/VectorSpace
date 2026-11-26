@@ -125,7 +125,8 @@ const newStart = (newProject: NewProject, returnedBrief?: MissionBrief, returned
   const [year, month, day] = newProject.due.split("-").map(Number);
   return {
     project: { ...SAMPLE_PROJECT, title: newProject.name, className: newProject.className },
-    brief: returnedBrief ?? { ...SAMPLE_BRIEF, due: formatDueDate(new Date(year, month - 1, day)) },
+    // a cleared date box sends "", which would show as "Invalid Date": leave the due date empty instead
+    brief: returnedBrief ?? { ...SAMPLE_BRIEF, due: newProject.due ? formatDueDate(new Date(year, month - 1, day)) : "" },
     draft: returnedDraft ?? withFirstRoom(onlyFirstRoom(loadProject()), newProject.firstRoom),
     projectId: newProject.projectId,
     revision: 0,

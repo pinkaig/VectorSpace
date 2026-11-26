@@ -1,0 +1,183 @@
+/**
+ * @file        zonesTip.css
+ * @project     VectorSpace
+ * @author      Daniel
+ * @brief       Styles for ZonesTip, as in the approved prototype: a white card with an amber
+ *              outline above the Zone button, a pointer on its bottom edge, numbered how-to
+ *              steps in amber circles, and two equal buttons (Got it outlined, the try button
+ *              amber). The room behind is not dimmed.
+ *
+ * @copyright   Copyright (C) 2026 DigiPen Institute of Technology.
+ *              Reproduction or disclosure of this file or its contents without the
+ *              prior written consent of DigiPen Institute of Technology is prohibited.
+ */
+/******************************************************************************/
+
+.zones-tip-card {
+  position: fixed;
+  z-index: 200;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  width: 380px; /* CARD_WIDTH in ZonesTip.tsx */
+  max-width: calc(100vw - 32px);
+  box-sizing: border-box;
+  padding: 18px;
+  border: 2px solid var(--amber-600);
+  border-radius: 20px;
+  background: var(--surface);
+  box-shadow: var(--shadow-popup);
+  font-family: var(--font-body);
+  color: var(--ink);
+  animation: zones-tip-pop 400ms ease-out;
+}
+
+/* the pointer: a white square turned 45°, amber on its two lower sides.
+   --pointer-left is set from ZonesTip.tsx so it lands on the chip. */
+.zones-tip-card::after {
+  content: "";
+  position: absolute;
+  bottom: -11px;
+  left: calc(var(--pointer-left, 50%) - 9px);
+  width: 18px;
+  height: 18px;
+  border-right: 2px solid var(--amber-600);
+  border-bottom: 2px solid var(--amber-600);
+  background: var(--surface);
+  transform: rotate(45deg);
+}
+
+.zones-tip-label {
+  font-size: 13px;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--amber-800);
+}
+
+.zones-tip-head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.zones-tip-icon {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  border-radius: 50%;
+  background: var(--amber-50);
+  color: var(--amber-600);
+  width: 80px;
+  height: 56px;
+}
+
+.zones-tip-title {
+  margin: 0;
+  font-family: var(--font-heading);
+  font-size: 20px;
+  font-weight: 600;
+  line-height: 1.2;
+}
+
+.zones-tip-text {
+  margin: 0;
+  font-size: 15px;
+  line-height: 1.5;
+  color: var(--ink-2);
+}
+
+/* numbered steps with the numbers in small amber circles */
+.zones-tip-steps {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  counter-reset: zone-step;
+}
+
+.zones-tip-steps li {
+  display: flex;
+  gap: 10px;
+  font-size: 14px;
+  line-height: 1.4;
+  color: var(--ink-2);
+  counter-increment: zone-step;
+}
+
+.zones-tip-steps li::before {
+  content: counter(zone-step);
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  background: var(--amber-50);
+  color: var(--amber-900);
+  font-size: 12px;
+  font-weight: 800;
+}
+
+.zones-tip-actions {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+  margin-top: 6px;
+}
+
+/* the "No zones" version: one wide Got it */
+.zones-tip-actions--one {
+  grid-template-columns: 1fr;
+}
+
+.zones-tip-close,
+.zones-tip-try {
+  min-height: 48px;
+  border-radius: var(--radius-btn-lg);
+  font-family: var(--font-body);
+  font-size: 15px;
+  font-weight: 800;
+  cursor: pointer;
+  transition: background-color 250ms ease-in-out;
+}
+
+.zones-tip-close {
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--ink);
+}
+
+.zones-tip-close:hover {
+  background: color-mix(in srgb, var(--surface), var(--Black) 4%);
+}
+
+.zones-tip-try {
+  border: none;
+  background: var(--amber-600);
+  color: var(--surface);
+}
+
+.zones-tip-try:hover {
+  background: var(--amber-700);
+}
+
+.zones-tip-close:focus-visible,
+.zones-tip-try:focus-visible {
+  outline: 2px solid var(--amber-600);
+  outline-offset: 2px;
+}
+
+@keyframes zones-tip-pop {
+  0%   { opacity: 0; transform: translateY(8px) scale(0.97); }
+  70%  { opacity: 1; transform: translateY(-2px) scale(1.01); }
+  100% { transform: none; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .zones-tip-card { animation: none; }
+}

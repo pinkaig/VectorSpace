@@ -271,11 +271,31 @@ function needs(goal: MissionGoal): [GoalKind, number][] {
   return [[goal.kind, goal.target]]
 }
 
+// stands for the template's starter objects in findConflicts' result
+export const STARTERS = -1
+
+// Fact cards, sounds and reactions hang ON an object or a zone (checkTodo.ts counts them there),
+// so a goal for them needs somewhere to hang. How many places it needs: one card per place
+// (a second card replaces the first), but any number of sounds or reactions can share one.
+function placesNeeded(goal: MissionGoal): number {
+  if (goal.compare === 'atMost') return 0
+  if (goal.target === 'eachExhibit') return 1
+  if (goal.kind === 'factCards') return goal.target
+  if (goal.kind === 'sounds' || goal.kind === 'reactions') return goal.target > 0 ? 1 : 0
+  return 0
+}
+
 /**
  * For each to-do (by position) that clashes, the positions of the to-dos it clashes with.
  * A null goal (one the teacher ticks) never clashes. To-dos that clash with nothing are absent.
+ *
+ * Besides two to-dos asking for opposite things, it catches knock-on clashes:
+ *   - the starter objects already break an object limit (STARTERS in the result), since
+ *     checkTodo counts every object, starters included
+ *   - "Add 3 reactions" when objects AND zones are both limited so far that there is
+ *     nowhere to put a reaction (or not enough places for the fact cards asked for)
  */
-export function findConflicts(goals: (MissionGoal | null)[]): Map<number, number[]> {
+export function findConflicts(goals: (MissionGoal | null)[], starterObjects = 0): Map<number, number[]> {
   const clashes = new Map<number, number[]>()
   const note = (a: number, b: number) => {
     const list = clashes.get(a) ?? []
@@ -292,5 +312,34 @@ export function findConflicts(goals: (MissionGoal | null)[]): Map<number, number
       }
     })
   })
+
+  // the tightest limit covering any of these kinds, and which to-do sets it
+  const tightest = (kinds: GoalKind[]) => {
+    let best: { at: number; most: number } | null = null
+    goals.forEach((goal, at) => {
+      if (goal && goal.compare === 'atMost' && typeof goal.target === 'number' && kinds.includes(goal.kind)
+        && (!best || goal.target < best.most)) best = { at, most: goal.target }
+    })
+    return best as { at: number; most: number } | null
+  }
+  // exhibits count as objects here, as checkTodo does unless told which objects are exhibits
+  const objectLimit = tightest(['things', 'exhibits'])
+  const zoneLimit = tightest(['zones'])
+
+  // the starter objects are already more than the limit allows
+  if (objectLimit && starterObjects > objectLimit.most) note(objectLimit.at, STARTERS)
+
+  // nowhere (or not enough places) to hang fact cards, sounds or reactions. Students can always
+  // add a zone unless zones are limited too, so this only happens when both are limited.
+  if (objectLimit && zoneLimit) {
+    const places = objectLimit.most + zoneLimit.most
+    goals.forEach((goal, j) => {
+      if (!goal || placesNeeded(goal) <= places) return
+      for (const limit of [objectLimit, zoneLimit]) {
+        note(j, limit.at)
+        note(limit.at, j)
+      }
+    })
+  }
   return clashes
 }

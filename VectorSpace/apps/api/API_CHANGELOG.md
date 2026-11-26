@@ -12,6 +12,16 @@ The rules:
 - `/health` stays unversioned for the infrastructure probes (Render `healthCheckPath`, Docker
   `HEALTHCHECK`). `/api/v1/health` is the same answer for clients.
 
+## v1, tutorial seen (16 Nov 2026)
+
+- `GET /api/v1/me` answers a new field, `tutorial_seen` (boolean): the editor's "Getting started"
+  tips were already shown to this account. Existing accounts start at `false` (migration 0012).
+- Added `POST /api/v1/me/tutorial-seen` (any signed-in account, no body): sets `tutorial_seen` to
+  `true` and answers **204**. Setting it again is harmless. Nothing turns it back off.
+- Clients: the editor opens the tips only when `tutorial_seen` is `false`, then calls the POST when
+  they are closed. A client that ignores the field keeps working.
+- Postman collection: two requests added to the Me folder (write requests), 150 in all.
+
 ## v1, pack asset resolve (7 Nov 2026)
 
 - Added `POST /api/v1/packs/resolve`, **no token needed**. Body `{ids: ["pack:<slug>:<asset id>", ...]}`

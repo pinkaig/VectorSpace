@@ -14,6 +14,7 @@
  */
 /****************************************************************************************************/
 import * as THREE from 'three'
+import { shrinkWhenFar } from '../shrinkWhenFar'
 
 export type SceneMarker =
   | { kind: 'spot'; id: string; number: number; text: string; position: [number, number, number]; picked?: boolean }
@@ -46,6 +47,7 @@ const sprite = (texture: THREE.Texture, aspect: number, height: number, center: 
   const material = new THREE.SpriteMaterial({ map: texture, depthTest: false, depthWrite: false, sizeAttenuation: false })
   const result = new THREE.Sprite(material)
   result.scale.set(height * aspect, height, 1)
+  shrinkWhenFar(result) // zoomed far out, smaller, so the markers don't cover the room
   result.center.set(...center)
   result.renderOrder = 1000
   return result

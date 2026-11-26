@@ -126,8 +126,6 @@ const fromModel = (assetId: string) => (project: ProjectData, sceneId: string) =
 
 export const STARTER_OBJECTS: StarterObject[] = [
   { id: 'pedestal', label: 'Pedestal', swatch: '#e9d3a9', build: fromModel('bundled-model-pedestal') },
-  // no Bench.glb yet: this id is a three.js stand-in (content/placeholderModels.ts) until the
-  // real model is dropped into src/content/assets/, which then replaces it everywhere
   { id: 'bench', label: 'Bench', swatch: '#c8915a', build: fromModel('bundled-model-bench') },
   { id: 'fact-board', label: 'Fact board', swatch: '#f4f6fb', build: fromModel('bundled-model-sign') },
 ]

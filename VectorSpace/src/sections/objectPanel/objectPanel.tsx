@@ -16,13 +16,14 @@
  */
 /******************************************************************************/
 import { useState } from 'react'
-import type { InteractionRule } from '@vectorspace/project'
-import type { ClickRuleChoice } from '../../editor/ruleEditorOperations'
+import type { InteractionRule, TextAssetMeta } from '@vectorspace/project'
+import type { ReactionChoice, ReactionWhen } from '../../editor/ruleEditorOperations'
 import type { CardInput } from '../../editor/cardEditorOperations'
 import type { CardTask } from '../../project/model'
 import { InfoCardSection, type MediaChoice } from './InfoCardSection'
 export type { MediaChoice } from './InfoCardSection'
-import { ReactionsSection } from './ReactionsSection'
+import { ReactionsSection, type RoomCard } from './ReactionsSection'
+import { cardReaction } from '../../runtime/builtInInteractions'
 import './objectPanel.css'
 
 export type Vec3 = [number, number, number]
@@ -67,8 +68,18 @@ export type ObjectPanelProps = {
   // Move tool, no position numbers). Absent = it moves freely.
   onSpot?: number
   rules: InteractionRule[]
-  onAddRule: (choice: ClickRuleChoice) => void
+  onAddRule: (when: ReactionWhen, choice: ReactionChoice, ruleId?: string) => string | null // returns the new rule's id
+  onUpdateRule?: (ruleId: string, when: ReactionWhen, choice: ReactionChoice) => void // absent = edits aren't saved (layout test)
   onRemoveRule: (ruleId: string) => void
+  makeFirst? : number // "Make my first one" for this object: open a draft with  WHEN showing
+  makeFirstZone?: string // set when the zone panel asked: the new reaction starts on walking into this zone
+  onTryRule?: (ruleId: string) => void // a saved reaction's Try it
+  onMakeFirstHandled?: () => void // the Reactions tab used the request
+  roomName?: string // the object's room, for "Which room?"
+  roomCards?: readonly RoomCard[] // every fact card in the room, for "Which Card?" dropdown
+  roomVideos?: readonly RoomCard[] // every video in the room, for "Which video?"
+  roomZones?: readonly RoomCard[] // every zone in the room, for "Which zone?"
+  textAssets?: readonly TextAssetMeta[] // so Edit can show an older reaction's message
   // Info tab. All optional, so a caller that has not connected them yet still works.
   // onSaveCard and onSaveVideo return an error to show, or null when saved.
   infoCard?: CardInput | null
@@ -91,9 +102,9 @@ const tabs = [
 ] as const
 
 const tools: { tool: ObjectPanelTool; label: string; hint: string }[] = [
-  { tool: 'move', label: 'Move', hint: 'Drag the coloured arrows. The yellow square slides it along the floor.' },
+  { tool: 'move', label: 'Move', hint: 'Drag a coloured arrow to move it one way, or the white ball to move it freely.' },
   { tool: 'rotate', label: 'Rotate', hint: 'Drag the green ring to spin it around.' },
-  { tool: 'scale', label: 'Size', hint: 'Drag a white corner to make it bigger or smaller.' },
+  { tool: 'scale', label: 'Size', hint: 'Drag the white cube up or right to make it bigger, down or left to make it smaller. The coloured handles stretch it one way.' },
 ]
 
 // X, Y and Z keep the colours of the 3D view's axes: red, green, blue
@@ -167,11 +178,11 @@ export function ObjectPanel(props: ObjectPanelProps) {
         <InfoCardSection
           key={object.id}
           card={props.infoCard ?? null}
+          cardRule={props.infoCardId ? cardReaction(props.rules, props.infoCardId) : undefined}
           video={props.video ?? null}
           mediaChoices={props.mediaChoices ?? []}
           addMedia={{ upload: props.onUploadMedia, link: props.onAddMediaLink }}
           cardTasks={props.cardTasks ?? []}
-          objectId={object.id}
           onSaveCard={props.onSaveCard}
           onRemoveCard={props.onRemoveCard}
           onSaveVideo={props.onSaveVideo}
@@ -189,7 +200,17 @@ export function ObjectPanel(props: ObjectPanelProps) {
           suggest={suggestFor === object.id}
           onDismissSuggest={() => setSuggestFor(null)}
           onAdd={props.onAddRule}
+          onUpdate={props.onUpdateRule}
           onRemove={props.onRemoveRule}
+          makeFirst={props.makeFirst}
+          makeFirstZone={props.makeFirstZone}
+          onTryIt={props.onTryRule}
+          onMakeFirstHandled={props.onMakeFirstHandled}
+          roomName={props.roomName}
+          roomCards={props.roomCards}
+          roomVideos={props.roomVideos}
+          roomZones={props.roomZones}
+          textAssets={props.textAssets}
         />
       )}
     </section>

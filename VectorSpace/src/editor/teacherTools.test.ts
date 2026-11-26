@@ -73,7 +73,6 @@ describe('locks and starter objects', () => {
     const next = addStarterObject(project, sceneId, starter('bench'), [3, 0, 4])
     const bench = next.scenes[0].objects[before]
     expect(next.scenes[0].objects).toHaveLength(before + 1)
-    // the real model's id, drawn as a three.js stand-in until Bench.glb is added
     expect(bench).toMatchObject({ name: 'Bench', locked: true, assetKind: 'model', assetId: 'bundled-model-bench' })
     expect([bench.transform.position[0], bench.transform.position[2]]).toEqual([3, 4])
   })

@@ -2,6 +2,7 @@
  * @file        TeacherReviewPage.tsx
  * @project     VectorSpace
  * @author      Chloe Lau Rey En
+ * @contributor Weian Ching ("Send a reminder" for a student who has not started or is building)
  * @brief       Teacher Review tab: every student in the class with status
  *              tabs and pages of 8 on the left; the selected museum on the
  *              right with grade, comment, quick comments, and Approve and
@@ -22,7 +23,8 @@ import { useLocation, useNavigate, useOutletContext } from "react-router";
 import type { ReviewReturn } from "./TeacherWalkPage";
 import type { TeacherOutletContext } from "./TeacherLayout";
 import { Check, ChevronLeft, ChevronRight, Lock } from "lucide-react";
-import { apiUrl } from "../api/client";
+import { apiUrl, describeError } from "../api/client";
+import { remindStudent } from "../api/notifications";
 import { uiSound } from "../audio";
 import {
   approveProject,
@@ -207,6 +209,24 @@ export default function TeacherReviewPage() {
 
   // only a museum that was sent can be approved or sent back
   const canDecide = selected?.status === "Waiting";
+
+  // "Send a reminder": the student gets a notification that takes them into the project.
+  // A second press the same day writes nothing on the server and still reads as sent.
+  const [reminded, setReminded] = useState<Set<string>>(() => new Set());
+  const [reminding, setReminding] = useState(false);
+  const [remindError, setRemindError] = useState<string | null>(null);
+  const remind = async (projectId: string) => {
+    setReminding(true);
+    setRemindError(null);
+    try {
+      await remindStudent(getToken, projectId);
+      setReminded((current) => new Set(current).add(projectId));
+    } catch (error) {
+      setRemindError(`Could not send the reminder: ${describeError(error)}`);
+    } finally {
+      setReminding(false);
+    }
+  };
 
   // tapping a quick comment adds it to the end of the comment
   const addQuickComment = (text: string) => {
@@ -414,6 +434,29 @@ export default function TeacherReviewPage() {
                 {selected.update && selected.status === "Waiting" && (
                   <p className="review-detail-note">
                     Visitors still see the approved version until you approve this update.
+                  </p>
+                )}
+                {/* a student who has not started or is still building can be nudged back in, once a day */}
+                {(selected.status === "Not started" || selected.status === "Building") && apiUrl && (
+                  <div className="review-remind">
+                    <span>
+                      {selected.status === "Not started"
+                        ? `${firstName} hasn't started yet`
+                        : `${firstName} is still building`}
+                    </span>
+                    <button
+                      type="button"
+                      className={`review-remind-button${reminded.has(selected.id) ? " is-sent" : ""}`}
+                      disabled={reminded.has(selected.id) || reminding}
+                      onClick={() => void remind(selected.id)}
+                    >
+                      {reminded.has(selected.id) ? "Reminder sent ✓" : "Send a reminder"}
+                    </button>
+                  </div>
+                )}
+                {remindError && (
+                  <p className="review-showcase-error" role="alert">
+                    {remindError}
                   </p>
                 )}
               </div>

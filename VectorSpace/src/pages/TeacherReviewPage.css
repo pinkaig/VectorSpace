@@ -706,3 +706,40 @@
   color: var(--ink-2);
   white-space: nowrap;
 }
+/* ── "Send a reminder" under the student's name (Weian Ching, prototype V3.06) ── */
+.review-remind {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 8px;
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--text-muted);
+}
+
+.review-remind-button {
+  height: 34px;
+  padding: 0 14px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-btn);
+  background: var(--surface);
+  color: var(--ink);
+  font-family: var(--font-body);
+  font-size: 13px;
+  font-weight: 800;
+  cursor: pointer;
+}
+
+.review-remind-button:hover:not(:disabled) {
+  background: var(--purple-50);
+}
+
+.review-remind-button:disabled {
+  cursor: default;
+}
+
+.review-remind-button.is-sent {
+  cursor: default;
+  color: var(--green-800);
+}

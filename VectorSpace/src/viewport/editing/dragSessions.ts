@@ -83,11 +83,17 @@ export interface FreeDragParams {
 // params captured once when the uniform-scale handle is grabbed
 export interface UniformScaleDragParams {
   id: string;
-  origin: THREE.Vector3;
-  cameraForward: THREE.Vector3;
-  grabDistance: number;
+  /** where on screen (window pixels) the handle was grabbed */
+  startX: number;
+  startY: number;
   startScale: [number, number, number];
 }
+
+// Uniform scale: dragging this many pixels right (or up) doubles the size, as many left (or
+// down) halves it. Measured on screen, not from the object's middle: the handle sits ON the
+// middle, so a distance from there started near zero and any small move blew the size up.
+const UNIFORM_SCALE_DOUBLE_PX = 200;
+const UNIFORM_SCALE_MIN_RATIO = 0.05; // never shrinks to nothing (or inside out)
 
 /**
  * Creates a drag-session manager holding all five transform drag types
@@ -383,20 +389,13 @@ export const createDragSessions = (input: DragSessionsInput) => {
       return;
     }
     if (uniformScaleDragging) {
-      getPointer(event);
-      raycaster.setFromCamera(pointer, activeCamera.current);
-      const plane = new THREE.Plane().setFromNormalAndCoplanarPoint(
-        uniformScaleDragging.cameraForward,
-        uniformScaleDragging.origin,
-      );
-      const hitPoint = new THREE.Vector3();
-      // Camera-parallel ray this frame, skip rather than jump.
-      if (!raycaster.ray.intersectPlane(plane, hitPoint)) return;
-      const currentDistance = hitPoint.distanceTo(uniformScaleDragging.origin);
-      // Clamp so it can't invert or vanish.
+      // right and up grow it, left and down shrink it; back where it started is the start size
+      const moved =
+        event.clientX - uniformScaleDragging.startX -
+        (event.clientY - uniformScaleDragging.startY);
       const rawRatio = Math.max(
-        0.05,
-        currentDistance / uniformScaleDragging.grabDistance,
+        UNIFORM_SCALE_MIN_RATIO,
+        Math.pow(2, moved / UNIFORM_SCALE_DOUBLE_PX),
       );
       // with Snap on, the whole object grows in steps of 0.25 of its original size; all three
       // axes keep their proportions

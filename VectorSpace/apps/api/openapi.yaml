@@ -122,6 +122,449 @@ paths:
                 role: student
                 class_ids:
                 - db5997cb-29cd-4715-90a6-efc4182d4cba
+                tutorial_seen: false
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                detail: 'Not signed in: send an Authorization: Bearer <token> header'
+                code: unauthorised
+                apiVersion: v1
+                source: vectorspace-api
+                timestamp: '2026-11-08T09:30:00+00:00'
+                requestId: 3f6c1f0e-0000-4000-8000-000000000000
+        '403':
+          description: Forbidden
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                detail: You are not allowed to do that
+                code: forbidden
+                apiVersion: v1
+                source: vectorspace-api
+                timestamp: '2026-11-08T09:30:00+00:00'
+                requestId: 3f6c1f0e-0000-4000-8000-000000000000
+        '404':
+          description: Not Found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                detail: Not found
+                code: not_found
+                apiVersion: v1
+                source: vectorspace-api
+                timestamp: '2026-11-08T09:30:00+00:00'
+                requestId: 3f6c1f0e-0000-4000-8000-000000000000
+        '413':
+          description: Request Entity Too Large
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                detail: The request is too large to send. Shorten it and try again.
+                code: too_large
+                apiVersion: v1
+                source: vectorspace-api
+                timestamp: '2026-11-08T09:30:00+00:00'
+                requestId: 3f6c1f0e-0000-4000-8000-000000000000
+        '422':
+          description: The request is not valid
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                detail: Name must be at most 200 characters
+                code: invalid_request
+                apiVersion: v1
+                source: vectorspace-api
+                timestamp: '2026-11-08T09:30:00+00:00'
+                requestId: 3f6c1f0e-0000-4000-8000-000000000000
+                fields:
+                - field: name
+                  message: must be at most 200 characters
+        '500':
+          description: Internal Server Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                detail: Something went wrong on our side. Please try again; if it keeps happening, quote
+                  the request id.
+                code: server_error
+                apiVersion: v1
+                source: vectorspace-api
+                timestamp: '2026-11-08T09:30:00+00:00'
+                requestId: 3f6c1f0e-0000-4000-8000-000000000000
+      security:
+      - HTTPBearer: []
+  /api/v1/me/notifications:
+    get:
+      tags:
+      - me
+      summary: My Notifications
+      operationId: my_notifications_api_v1_me_notifications_get
+      security:
+      - HTTPBearer: []
+      parameters:
+      - name: limit
+        in: query
+        required: false
+        schema:
+          type: integer
+          maximum: 50
+          minimum: 1
+          default: 20
+          title: Limit
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/NotificationFeed'
+              example:
+                items:
+                - id: 20dd75fa-c246-448b-9424-7bb15f6cb023
+                  kind: approved
+                  project_id: null
+                  submission_id: null
+                  payload:
+                    title: Dinosaur museum
+                    teacher: t1
+                    grade: A
+                    comment: Lovely
+                  created_at: '2026-11-16T11:27:02'
+                  seen_at: null
+                  read_at: null
+                - id: 2cfb3afb-f2f9-4ab8-bb56-32600dc1e4f3
+                  kind: assigned
+                  project_id: null
+                  submission_id: null
+                  payload:
+                    title: Dinosaur museum
+                    teacher: t1
+                  created_at: '2026-11-01T00:00:00'
+                  seen_at: null
+                  read_at: null
+                unseen: 2
+        '422':
+          description: The request is not valid
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                detail: Name must be at most 200 characters
+                code: invalid_request
+                apiVersion: v1
+                source: vectorspace-api
+                timestamp: '2026-11-08T09:30:00+00:00'
+                requestId: 3f6c1f0e-0000-4000-8000-000000000000
+                fields:
+                - field: name
+                  message: must be at most 200 characters
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                detail: 'Not signed in: send an Authorization: Bearer <token> header'
+                code: unauthorised
+                apiVersion: v1
+                source: vectorspace-api
+                timestamp: '2026-11-08T09:30:00+00:00'
+                requestId: 3f6c1f0e-0000-4000-8000-000000000000
+        '403':
+          description: Forbidden
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                detail: You are not allowed to do that
+                code: forbidden
+                apiVersion: v1
+                source: vectorspace-api
+                timestamp: '2026-11-08T09:30:00+00:00'
+                requestId: 3f6c1f0e-0000-4000-8000-000000000000
+        '404':
+          description: Not Found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                detail: Not found
+                code: not_found
+                apiVersion: v1
+                source: vectorspace-api
+                timestamp: '2026-11-08T09:30:00+00:00'
+                requestId: 3f6c1f0e-0000-4000-8000-000000000000
+        '413':
+          description: Request Entity Too Large
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                detail: The request is too large to send. Shorten it and try again.
+                code: too_large
+                apiVersion: v1
+                source: vectorspace-api
+                timestamp: '2026-11-08T09:30:00+00:00'
+                requestId: 3f6c1f0e-0000-4000-8000-000000000000
+        '500':
+          description: Internal Server Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                detail: Something went wrong on our side. Please try again; if it keeps happening, quote
+                  the request id.
+                code: server_error
+                apiVersion: v1
+                source: vectorspace-api
+                timestamp: '2026-11-08T09:30:00+00:00'
+                requestId: 3f6c1f0e-0000-4000-8000-000000000000
+  /api/v1/me/notifications/seen:
+    post:
+      tags:
+      - me
+      summary: Mark Notifications Seen
+      description: 'The student opened the bell: everything they have is seen, so the red dot clears.'
+      operationId: mark_notifications_seen_api_v1_me_notifications_seen_post
+      responses:
+        '204':
+          description: Successful Response
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                detail: 'Not signed in: send an Authorization: Bearer <token> header'
+                code: unauthorised
+                apiVersion: v1
+                source: vectorspace-api
+                timestamp: '2026-11-08T09:30:00+00:00'
+                requestId: 3f6c1f0e-0000-4000-8000-000000000000
+        '403':
+          description: Forbidden
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                detail: You are not allowed to do that
+                code: forbidden
+                apiVersion: v1
+                source: vectorspace-api
+                timestamp: '2026-11-08T09:30:00+00:00'
+                requestId: 3f6c1f0e-0000-4000-8000-000000000000
+        '404':
+          description: Not Found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                detail: Not found
+                code: not_found
+                apiVersion: v1
+                source: vectorspace-api
+                timestamp: '2026-11-08T09:30:00+00:00'
+                requestId: 3f6c1f0e-0000-4000-8000-000000000000
+        '413':
+          description: Request Entity Too Large
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                detail: The request is too large to send. Shorten it and try again.
+                code: too_large
+                apiVersion: v1
+                source: vectorspace-api
+                timestamp: '2026-11-08T09:30:00+00:00'
+                requestId: 3f6c1f0e-0000-4000-8000-000000000000
+        '422':
+          description: The request is not valid
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                detail: Name must be at most 200 characters
+                code: invalid_request
+                apiVersion: v1
+                source: vectorspace-api
+                timestamp: '2026-11-08T09:30:00+00:00'
+                requestId: 3f6c1f0e-0000-4000-8000-000000000000
+                fields:
+                - field: name
+                  message: must be at most 200 characters
+        '500':
+          description: Internal Server Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                detail: Something went wrong on our side. Please try again; if it keeps happening, quote
+                  the request id.
+                code: server_error
+                apiVersion: v1
+                source: vectorspace-api
+                timestamp: '2026-11-08T09:30:00+00:00'
+                requestId: 3f6c1f0e-0000-4000-8000-000000000000
+      security:
+      - HTTPBearer: []
+  /api/v1/me/notifications/{notification_id}/read:
+    post:
+      tags:
+      - me
+      summary: Mark Notification Read
+      description: 'The student opened this item''s pop-up: it is read (and seen), so its banner clears.'
+      operationId: mark_notification_read_api_v1_me_notifications__notification_id__read_post
+      security:
+      - HTTPBearer: []
+      parameters:
+      - name: notification_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Notification Id
+        example: df5c6795-8665-43eb-a330-6d9346c6f51f
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/NotificationItem'
+              example:
+                id: df5c6795-8665-43eb-a330-6d9346c6f51f
+                kind: sent_back
+                project_id: null
+                submission_id: null
+                payload:
+                  title: Dinosaur museum
+                  teacher: t1
+                  comment: Add a sign
+                created_at: '2026-11-16T11:27:02'
+                seen_at: '2026-11-16T11:27:02.732334'
+                read_at: '2026-11-16T11:27:02.732334'
+        '422':
+          description: The request is not valid
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                detail: Name must be at most 200 characters
+                code: invalid_request
+                apiVersion: v1
+                source: vectorspace-api
+                timestamp: '2026-11-08T09:30:00+00:00'
+                requestId: 3f6c1f0e-0000-4000-8000-000000000000
+                fields:
+                - field: name
+                  message: must be at most 200 characters
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                detail: 'Not signed in: send an Authorization: Bearer <token> header'
+                code: unauthorised
+                apiVersion: v1
+                source: vectorspace-api
+                timestamp: '2026-11-08T09:30:00+00:00'
+                requestId: 3f6c1f0e-0000-4000-8000-000000000000
+        '403':
+          description: Forbidden
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                detail: You are not allowed to do that
+                code: forbidden
+                apiVersion: v1
+                source: vectorspace-api
+                timestamp: '2026-11-08T09:30:00+00:00'
+                requestId: 3f6c1f0e-0000-4000-8000-000000000000
+        '404':
+          description: Not Found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                detail: Not found
+                code: not_found
+                apiVersion: v1
+                source: vectorspace-api
+                timestamp: '2026-11-08T09:30:00+00:00'
+                requestId: 3f6c1f0e-0000-4000-8000-000000000000
+        '413':
+          description: Request Entity Too Large
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                detail: The request is too large to send. Shorten it and try again.
+                code: too_large
+                apiVersion: v1
+                source: vectorspace-api
+                timestamp: '2026-11-08T09:30:00+00:00'
+                requestId: 3f6c1f0e-0000-4000-8000-000000000000
+        '500':
+          description: Internal Server Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                detail: Something went wrong on our side. Please try again; if it keeps happening, quote
+                  the request id.
+                code: server_error
+                apiVersion: v1
+                source: vectorspace-api
+                timestamp: '2026-11-08T09:30:00+00:00'
+                requestId: 3f6c1f0e-0000-4000-8000-000000000000
+  /api/v1/me/tutorial-seen:
+    post:
+      tags:
+      - me
+      summary: Mark Tutorial Seen
+      description: 'The editor''s "Getting started" tips were closed: never open them by themselves again
+        for
+
+        this account. Setting it again is harmless, so a retry after a dropped reply is safe.'
+      operationId: mark_tutorial_seen_api_v1_me_tutorial_seen_post
+      responses:
+        '204':
+          description: Successful Response
         '401':
           description: Unauthorized
           content:
@@ -8456,6 +8899,118 @@ paths:
                 source: vectorspace-api
                 timestamp: '2026-11-08T09:30:00+00:00'
                 requestId: 3f6c1f0e-0000-4000-8000-000000000000
+  /api/v1/projects/{project_id}/remind:
+    post:
+      tags:
+      - submissions
+      summary: Remind Student
+      description: 'Review''s "Send a reminder": nudges the student who owns this copy back into it, while
+        they
+
+        have not started or are still building. At most one reminder a day per copy.'
+      operationId: remind_student_api_v1_projects__project_id__remind_post
+      security:
+      - HTTPBearer: []
+      parameters:
+      - name: project_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Project Id
+        example: 002d7145-fd4c-47f1-a15d-c899ca0d8588
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RemindResponse'
+              example:
+                already_sent: false
+        '422':
+          description: The request is not valid
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                detail: Name must be at most 200 characters
+                code: invalid_request
+                apiVersion: v1
+                source: vectorspace-api
+                timestamp: '2026-11-08T09:30:00+00:00'
+                requestId: 3f6c1f0e-0000-4000-8000-000000000000
+                fields:
+                - field: name
+                  message: must be at most 200 characters
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                detail: 'Not signed in: send an Authorization: Bearer <token> header'
+                code: unauthorised
+                apiVersion: v1
+                source: vectorspace-api
+                timestamp: '2026-11-08T09:30:00+00:00'
+                requestId: 3f6c1f0e-0000-4000-8000-000000000000
+        '403':
+          description: Forbidden
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                detail: You are not allowed to do that
+                code: forbidden
+                apiVersion: v1
+                source: vectorspace-api
+                timestamp: '2026-11-08T09:30:00+00:00'
+                requestId: 3f6c1f0e-0000-4000-8000-000000000000
+        '404':
+          description: Not Found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                detail: Not found
+                code: not_found
+                apiVersion: v1
+                source: vectorspace-api
+                timestamp: '2026-11-08T09:30:00+00:00'
+                requestId: 3f6c1f0e-0000-4000-8000-000000000000
+        '413':
+          description: Request Entity Too Large
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                detail: The request is too large to send. Shorten it and try again.
+                code: too_large
+                apiVersion: v1
+                source: vectorspace-api
+                timestamp: '2026-11-08T09:30:00+00:00'
+                requestId: 3f6c1f0e-0000-4000-8000-000000000000
+        '500':
+          description: Internal Server Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                detail: Something went wrong on our side. Please try again; if it keeps happening, quote
+                  the request id.
+                code: server_error
+                apiVersion: v1
+                source: vectorspace-api
+                timestamp: '2026-11-08T09:30:00+00:00'
+                requestId: 3f6c1f0e-0000-4000-8000-000000000000
   /api/v1/projects/{project_id}/submissions:
     get:
       tags:
@@ -9461,6 +10016,9 @@ components:
             format: uuid
           type: array
           title: Class Ids
+        tutorial_seen:
+          type: boolean
+          title: Tutorial Seen
       type: object
       required:
       - id
@@ -9468,6 +10026,7 @@ components:
       - display_name
       - role
       - class_ids
+      - tutorial_seen
       title: MeResponse
     MediaApprovalRequest:
       properties:
@@ -9794,6 +10353,73 @@ components:
       required:
       - name
       title: NewSchoolRequest
+    NotificationFeed:
+      properties:
+        items:
+          items:
+            $ref: '#/components/schemas/NotificationItem'
+          type: array
+          title: Items
+        unseen:
+          type: integer
+          title: Unseen
+      type: object
+      required:
+      - items
+      - unseen
+      title: NotificationFeed
+    NotificationItem:
+      properties:
+        id:
+          type: string
+          format: uuid
+          title: Id
+        kind:
+          type: string
+          title: Kind
+        project_id:
+          anyOf:
+          - type: string
+            format: uuid
+          - type: 'null'
+          title: Project Id
+        submission_id:
+          anyOf:
+          - type: string
+            format: uuid
+          - type: 'null'
+          title: Submission Id
+        payload:
+          additionalProperties: true
+          type: object
+          title: Payload
+        created_at:
+          type: string
+          format: date-time
+          title: Created At
+        seen_at:
+          anyOf:
+          - type: string
+            format: date-time
+          - type: 'null'
+          title: Seen At
+        read_at:
+          anyOf:
+          - type: string
+            format: date-time
+          - type: 'null'
+          title: Read At
+      type: object
+      required:
+      - id
+      - kind
+      - project_id
+      - submission_id
+      - payload
+      - created_at
+      - seen_at
+      - read_at
+      title: NotificationItem
     OverviewResponse:
       properties:
         tiles:
@@ -10359,6 +10985,15 @@ components:
       - updated
       - skipped
       title: PushSetupResponse
+    RemindResponse:
+      properties:
+        already_sent:
+          type: boolean
+          title: Already Sent
+      type: object
+      required:
+      - already_sent
+      title: RemindResponse
     ResolveRequest:
       properties:
         ids:

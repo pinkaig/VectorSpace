@@ -137,6 +137,36 @@ export const frameFloorPlan = (
   return true
 }
 
+// The Front and Side views of a room: the room's face as seen from `direction` (level, from
+// the camera toward the room's middle) fits the viewport, centred, with the same breathing room
+// as the Top view. Without this the view kept the old pivot on the floor, so the room sat in
+// the top half of the view.
+export const frameFaceView = (
+  camera: THREE.PerspectiveCamera,
+  controls: OrbitControls,
+  box: THREE.Box3,
+  direction: THREE.Vector3,
+): boolean => {
+  if (box.isEmpty()) return false
+  const size = box.getSize(new THREE.Vector3())
+  const centre = box.getCenter(new THREE.Vector3())
+  const flat = new THREE.Vector3(direction.x, 0, direction.z).normalize()
+  // how wide the room looks from this side, and how deep it goes away from the camera
+  const across = Math.abs(flat.z) * size.x + Math.abs(flat.x) * size.z
+  const depth = Math.abs(flat.x) * size.x + Math.abs(flat.z) * size.z
+  const halfHeight = Math.max(size.y / 2, across / 2 / camera.aspect, 0.5) * PLAN_PADDING
+  const distance = THREE.MathUtils.clamp(
+    halfHeight / Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)) + depth / 2,
+    controls.minDistance,
+    controls.maxDistance,
+  )
+  controls.target.copy(centre)
+  camera.position.copy(centre).addScaledVector(flat, distance)
+  camera.lookAt(controls.target)
+  controls.update()
+  return true
+}
+
 // Moves the camera toward (factor < 1) or away from (factor > 1) the orbit pivot along the
 // current view direction — the +/- zoom buttons. Clamped to the controls' distance limits.
 export const dollyBy = (
@@ -183,6 +213,84 @@ export const realignOrbitUp = (
   camera.up.set(0, 1, 0)
   camera.position.copy(controls.target).addScaledVector(direction, distance)
   camera.lookAt(controls.target)
+}
+
+// How long the View buttons take to swing the camera to a new view.
+const GLIDE_SECONDS = 0.6
+
+interface OrbitState {
+  position: THREE.Vector3
+  quaternion: THREE.Quaternion
+  up: THREE.Vector3
+  target: THREE.Vector3
+}
+
+const readOrbitState = (camera: THREE.PerspectiveCamera, controls: OrbitControls): OrbitState => ({
+  position: camera.position.clone(),
+  quaternion: camera.quaternion.clone(),
+  up: camera.up.clone(),
+  target: controls.target.clone(),
+})
+
+const writeOrbitState = (camera: THREE.PerspectiveCamera, controls: OrbitControls, state: OrbitState) => {
+  camera.position.copy(state.position)
+  camera.quaternion.copy(state.quaternion)
+  camera.up.copy(state.up)
+  controls.target.copy(state.target)
+}
+
+const easeInOutCubic = (t: number) => (t < 0.5 ? 4 * t * t * t : 1 - (-2 * t + 2) ** 3 / 2)
+
+export interface CameraGlide {
+  /** Runs `jump` (any instant camera move), then swings the camera there smoothly instead. */
+  start: (jump: () => void) => void
+  /** Advances the glide; returns true while it is running (OrbitControls must not update then). */
+  update: () => boolean
+  /** Stops where it is, e.g. when the user grabs the camera. */
+  cancel: () => void
+}
+
+// Swings the orbit camera from where it is to where an instant move would have put it: the
+// view direction turns (quaternion slerp) around a pivot that slides, at an eased distance.
+export const createCameraGlide = (camera: THREE.PerspectiveCamera, controls: OrbitControls): CameraGlide => {
+  let glide: { from: OrbitState; to: OrbitState; fromDistance: number; toDistance: number; startedAt: number } | null = null
+  const forward = new THREE.Vector3()
+  return {
+    start: (jump) => {
+      const from = readOrbitState(camera, controls)
+      jump()
+      const to = readOrbitState(camera, controls)
+      writeOrbitState(camera, controls, from)
+      glide = {
+        from,
+        to,
+        fromDistance: from.position.distanceTo(from.target),
+        toDistance: to.position.distanceTo(to.target),
+        startedAt: performance.now(),
+      }
+    },
+    update: () => {
+      if (!glide) return false
+      const { from, to } = glide
+      const t = Math.min((performance.now() - glide.startedAt) / (GLIDE_SECONDS * 1000), 1)
+      if (t >= 1) {
+        writeOrbitState(camera, controls, to)
+        glide = null
+        controls.update()
+        return false
+      }
+      const k = easeInOutCubic(t)
+      controls.target.lerpVectors(from.target, to.target, k)
+      camera.quaternion.slerpQuaternions(from.quaternion, to.quaternion, k)
+      const distance = THREE.MathUtils.lerp(glide.fromDistance, glide.toDistance, k)
+      forward.set(0, 0, -1).applyQuaternion(camera.quaternion)
+      camera.position.copy(controls.target).addScaledVector(forward, -distance)
+      // hand the final up over halfway, so a drag mid-glide orbits sensibly
+      camera.up.copy(k < 0.5 ? from.up : to.up)
+      return true
+    },
+    cancel: () => { glide = null },
+  }
 }
 
 export const snapCameraTo = (

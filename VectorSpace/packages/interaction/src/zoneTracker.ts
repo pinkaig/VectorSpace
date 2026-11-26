@@ -56,7 +56,7 @@ const isInside = (zone: ZoneDefinition, position: Vector3Tuple): boolean => {
   const dz = position[2] - zone.position[2]
   if (zone.shape.kind === 'sphere') {
     const r = zone.shape.radius
-    return dx * dx + dy * dy + dz * dz <= r * r
+    return dx * dx + dz * dz <= r * r // a zone is a done on the floor: standing anywhere inside its circle counts, whatever the height (eyes are 1.75m up, above Small/Medium domes)
   }
   // Box extents are full sizes, so each half-extent is the comparison bound.
   const [sx, sy, sz] = zone.shape.size

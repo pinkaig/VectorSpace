@@ -30,7 +30,7 @@ import { X } from "lucide-react";
 import { Button } from "../../ui/button";
 import { StatusChip } from "../../ui/statusChip";
 import { newBriefId, type MissionBrief } from "../../mission/missionBrief";
-import { describeGoal, findConflicts, parseTodo } from "../../mission/parseTodo";
+import { STARTERS, describeGoal, findConflicts, parseTodo } from "../../mission/parseTodo";
 import { CardTasksSection } from "./CardTasksSection";
 // the text boxes use the shared .ui-input look, which lives in field.css
 import "../../ui/field.css";
@@ -42,7 +42,7 @@ const MAX_TEXT = 200;
 type MissionBriefSectionProps = {
   brief: MissionBrief;
   onChange: (next: MissionBrief) => void;
-  // the template's things, so an info card task can be suggested for one
+  // the template's things, so a limit they already break is pointed out
   things?: { id: string; name: string; room: string }[];
 };
 
@@ -55,15 +55,24 @@ type Tab = "brief" | "cards";
 export function MissionBriefSection({ brief, onChange, things = [] }: MissionBriefSectionProps) {
   // the row just added, so its text box can take the cursor straight away
   const [focusId, setFocusId] = useState<string | null>(null);
-  // which tab of the panel shows: the brief itself, or the info cards students complete
+  // which tab of the panel shows: the brief itself, or the fact card tasks
   const [tab, setTab] = useState<Tab>("brief");
   const taskCount = brief.cardTasks?.length ?? 0;
 
-  // to-dos that cannot both be ticked; worked out again on every keystroke
-  const clashes = findConflicts(brief.todos.map((todo) => (todo.text.trim() ? parseTodo(todo.text) : null)));
+  // to-dos and rules that cannot all be kept, worked out again on every keystroke. Rules go in
+  // too ("No reactions" clashes with "Add 3 reactions"), after the to-dos, so rule n is at
+  // todos.length + n. The starter objects count as well (a limit they already break).
+  const lines = [...brief.todos, ...brief.rules];
+  const clashes = findConflicts(lines.map((line) => (line.text.trim() ? parseTodo(line.text) : null)), things.length);
   const clashText = (index: number): string | undefined => {
     const others = clashes.get(index);
-    return others?.map((other) => `"${brief.todos[other].text.trim()}"`).join(", ");
+    return others
+      ?.map((other) =>
+        other === STARTERS
+          ? `your ${things.length} starter object${things.length === 1 ? "" : "s"}`
+          : `"${lines[other].text.trim()}"`,
+      )
+      .join(", ");
   };
 
   // ── adding, editing and removing rows (to-dos and rules work the same way) ──
@@ -85,18 +94,21 @@ export function MissionBriefSection({ brief, onChange, things = [] }: MissionBri
     }
   };
 
-  const tabs: { id: Tab; label: string }[] = [
+  const tabs: { id: Tab; label: string; count?: number }[] = [
     { id: "brief", label: "Brief" },
-    { id: "cards", label: `Info card tasks${taskCount > 0 ? ` · ${taskCount}` : ""}` },
+    { id: "cards", label: "Fact card tasks", count: taskCount },
   ];
 
   return (
     <section className="ui-panel setup-panel">
       <h2 className="setup-panel-title">Mission brief</h2>
+      <p className="setup-panel-note">
+        {tab === "cards" ? "Optional questions students answer on each fact card." : "Students see this after the tutorial. It folds up while they work."}
+      </p>
 
-      {/* TABS: the brief, or the info cards students complete */}
+      {/* TABS: the brief, or the questions on every fact card */}
       <div className="brief-tabs" role="tablist">
-        {tabs.map(({ id, label }) => (
+        {tabs.map(({ id, label, count }) => (
           <button
             key={id}
             type="button"
@@ -106,11 +118,11 @@ export function MissionBriefSection({ brief, onChange, things = [] }: MissionBri
             onClick={() => setTab(id)}
           >
             {label}
+            {count ? <span className="brief-tab-count">{count}</span> : null}
           </button>
         ))}
       </div>
-      {tab === "cards" ? <CardTasksSection brief={brief} onChange={onChange} things={things} /> : <>
-      <p className="setup-panel-note">Students see this after the tutorial. It folds up while they work.</p>
+      {tab === "cards" ? <CardTasksSection brief={brief} onChange={onChange} /> : <>
       <label className="brief-due">{/*DUE DATE: a plain text box*/}
         <span className="brief-due-label">Due</span>
         <input className="ui-input brief-due-input" maxLength={MAX_TEXT} value={brief.due} onChange={(event) => onChange({ ...brief, due: event.target.value })} />
@@ -141,10 +153,10 @@ export function MissionBriefSection({ brief, onChange, things = [] }: MissionBri
           </ul>
           <Button variant="add" size="small" className="brief-add" onClick={() => addRow("todos")}>+ Add a to-do</Button>
 
-          {/* RULES: free text; students read these, nothing checks them */}
+          {/* RULES: free text students read; a rule only gets a chip when it clashes with something */}
           <h3 className="setup-heading">Rules</h3>
           <ul className="brief-list">
-            {brief.rules.map((rule) => (
+            {brief.rules.map((rule, index) => (
               <li key={rule.id} className="brief-item">
                 <input
                   className="ui-input brief-input"
@@ -155,6 +167,9 @@ export function MissionBriefSection({ brief, onChange, things = [] }: MissionBri
                   onChange={(event) => editRow("rules", rule.id, event.target.value)}
                   onKeyDown={enterAdds("rules")}
                 />
+                {clashText(brief.todos.length + index) && (
+                  <TodoChip text={rule.text} clashesWith={clashText(brief.todos.length + index)} />
+                )}
                 <button type="button" className="ui-icon-btn brief-remove" onClick={() => removeRow("rules", rule.id)}>
                   <X size={16} />
                 </button>
