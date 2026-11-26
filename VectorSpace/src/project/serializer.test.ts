@@ -433,3 +433,24 @@ describe('deserializeProject attachments and text assets', () => {
     expect(() => deserializeProject(projectJson([objectJson('cube-1')], { textAssets }))).toThrow(/512 KB/)
   })
 })
+
+describe('deserializeProject room music', () => {
+  const withMusic = (music: unknown) => JSON.stringify({
+    schemaVersion: 1,
+    id: 'project-music',
+    name: 'Music Draft',
+    activeSceneId: 'scene-a',
+    scenes: [{ id: 'scene-a', name: 'Room', objects: [], music }],
+  })
+
+  it('keeps a room\'s track and volume, and "no music"', () => {
+    expect(deserializeProject(withMusic({ track: 'zen-garden', volume: 'Loud' })).scenes[0].music).toEqual({ track: 'zen-garden', volume: 'Loud' })
+    expect(deserializeProject(withMusic({ track: null, volume: 'Quiet' })).scenes[0].music).toEqual({ track: null, volume: 'Quiet' })
+  })
+
+  it('rejects room music with a volume that is not Quiet, Normal or Loud, or a track that is not text', () => {
+    expect(() => deserializeProject(withMusic({ track: 'zen-garden', volume: 'Max' }))).toThrow(/room music/)
+    expect(() => deserializeProject(withMusic({ track: 5, volume: 'Quiet' }))).toThrow(/room music/)
+    expect(() => deserializeProject(withMusic('zen-garden'))).toThrow(/room music/)
+  })
+})

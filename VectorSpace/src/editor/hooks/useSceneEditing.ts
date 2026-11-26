@@ -29,7 +29,7 @@
  */
 import type { RefObject } from 'react'
 import { DEFAULT_ROOM_SURFACES } from '../../content/roomSurfaces'
-import { ProjectData, type EnvironmentDefinition, type RoomSurfaces, type RoomCell, type TourStopSetting, SceneData, SceneObject, makeScene } from '../../project/model'
+import { ProjectData, type EnvironmentDefinition, type RoomSurfaces, type RoomMusic, type RoomCell, type TourStopSetting, SceneData, SceneObject, makeScene } from '../../project/model'
 import { AssetDefinition } from '../../content/assets'
 import type { ViewportHandle } from '../../viewport/Viewport'
 import {
@@ -210,7 +210,8 @@ export function useSceneEditing({ project, scene, selected, setSelectedId, commi
     // pin the first room where the map shows it, so adding at the origin can't move it
     const base = project.scenes[0] ? withStoredCell(project, project.scenes[0]) : project
     if (!isAllowedCell(cell) || roomAt(base, cell)) return
-    const room = { ...makeScene(`scene-${number}`, environment.name), environmentId: environment.id, layout: cell }
+    // a new room starts with the music of the room it was added from (so "Same music in every room" stays true)
+    const room = { ...makeScene(`scene-${number}`, environment.name), environmentId: environment.id, layout: cell, ...(scene.music ? { music: scene.music } : {}) }
     // createScene makes the new scene active; switch back in the same undo step
     commit('Create scene', selectEditorScene(createEditorScene(base, room).project, scene.id).project)
   }
@@ -226,6 +227,16 @@ export function useSceneEditing({ project, scene, selected, setSelectedId, commi
     if (!current) return
     const surfaces: RoomSurfaces = { ...DEFAULT_ROOM_SURFACES, ...current.surfaces, ...change }
     commit('Change room style', updateEditorScene(project, sceneId, { surfaces }).project)
+  }
+  // Saves the background music of these rooms (one room, or every room for "Same music in every room").
+  const setRoomMusic = (sceneIds: string[], music: RoomMusic) => {
+    let next = project
+    for (const sceneId of sceneIds) {
+      const room = next.scenes.find((item) => item.id === sceneId)
+      if (!room || (room.music?.track === music.track && room.music?.volume === music.volume)) continue
+      next = updateEditorScene(next, sceneId, { music }).project
+    }
+    if (next !== project) commit('Change room music', next)
   }
   // Moves a room to another cell of the rooms map (dragged there, a side picked, or "Make it
   // the lobby" = the middle). A room already there swaps into the moved room's old cell, so the
@@ -261,7 +272,7 @@ export function useSceneEditing({ project, scene, selected, setSelectedId, commi
     setEnvironment, captureStartView, addObject, updateSelected, moveObject, scaleObject, rotateObject,
     renameSelected, setSelectedAssetId, deleteSelected, duplicateSelected, reparentObjectTo,
     indentObject, outdentObject, setSelectedVisible, addRule, updateRuleById, removeRuleById,
-    setSelectedEnabled, addScene, removeScene, renameScene, setSceneSurfaces,
+    setSelectedEnabled, addScene, removeScene, renameScene, setSceneSurfaces, setRoomMusic,
     moveRoomTo, setSceneTour,
   }
 }

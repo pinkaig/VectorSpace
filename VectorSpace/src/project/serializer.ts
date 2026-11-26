@@ -27,7 +27,7 @@
  * deserializeProject, importProjectFile, loadProjectWithSource, loadProject,
  * saveProject, downloadProject, and copyProject.
  * Validation (on load only) covers the object hierarchy, zones and zones in zones,
- * suggested spots, room surfaces, tour stops, rules, audio, attachments and cards,
+ * suggested spots, room surfaces, room music, tour stops, rules, audio, attachments and cards,
  * text assets, the mission brief and card tasks, and the environment.
  *
  * @copyright  Copyright (C) 2026 DigiPen Institute of Technology.
@@ -264,6 +264,16 @@ const validateSceneSurfaces = (scene: ProjectData['scenes'][number]): void => {
   const { surfaces } = scene
   if (!surfaces || typeof surfaces !== 'object' || !isShortText(surfaces.walls, MAX_LABEL_LENGTH) || !isShortText(surfaces.floor, MAX_LABEL_LENGTH)) {
     throw new Error('Project contains an invalid room style')
+  }
+}
+
+/** A room's background music: absent, or a short track id (or null for none) and one of the three volumes. */
+const validateSceneMusic = (scene: ProjectData['scenes'][number]): void => {
+  if (scene.music === undefined) return
+  const { music } = scene
+  const trackOk = music?.track === null || isShortText(music?.track, MAX_LABEL_LENGTH)
+  if (!music || typeof music !== 'object' || !trackOk || !['Quiet', 'Normal', 'Loud'].includes(music.volume)) {
+    throw new Error('Project contains invalid room music')
   }
 }
 
@@ -529,6 +539,7 @@ const validateProject = (parsed: unknown): ProjectData => {
     validateSceneZones(scene, zoneIds, attachmentTracker)
     validateSceneSpots(scene)
     validateSceneSurfaces(scene)
+    validateSceneMusic(scene)
     validateSceneTour(scene)
   }
   if (!sceneIds.has(candidate.activeSceneId)) throw new Error('Project active scene does not exist')

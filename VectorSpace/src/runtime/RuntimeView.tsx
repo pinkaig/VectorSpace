@@ -27,6 +27,7 @@
 import { useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import AudioControls from "./AudioControls";
+import { useRoomMusic } from "./useRoomMusic";
 import Viewport, { type PlayMove, type ViewportHandle } from "../viewport/Viewport";
 import { ProjectData, type CameraPose, type InteractionRule } from "../project/model";
 import { AssetGate } from "../content/AssetGate";
@@ -168,6 +169,8 @@ export default function RuntimeView({ project, onExit, title, exitLabel = "Back 
 
   useEffect(() => writeStored(VOLUME_KEY, String(volume)), [volume]);
   useEffect(() => writeStored(MUTED_KEY, String(muted)), [muted]);
+  // this room's background music ("Your rooms" > Music), under the visitor's volume and mute
+  useRoomMusic(scene.music, volume, muted);
   const [moveBy, setMoveBy] = useState<PlayMove>("tap");
   // the tour spot the visitor is at; -1 = not at one yet (just arrived in the room, or restarted)
   const [spotIndex, setSpotIndex] = useState(-1);

@@ -17,7 +17,8 @@
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type DragEvent as ReactDragEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react'
 import { Link } from 'react-router'
 import { AlertTriangle, Box, Check, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, DoorOpen, House, User, Circle, Clock, Cylinder, Lock, MoreHorizontal, Pencil, Music, Palette, Plus, Play, Redo2, Search, Settings, Square, Undo2, X, type LucideIcon } from 'lucide-react'
-import { ProjectData, SceneObject, environmentLibrary, type AssetKind, type CameraPose, type EnvironmentDefinition, type RoomCell, type RoomSurfaces, type TourStopSetting, zoneSizeInfo, zoneSizeSteps, type ZoneDefinition, type ZoneSize } from '../project/model'
+import { ProjectData, SceneObject, environmentLibrary, type AssetKind, type CameraPose, type EnvironmentDefinition, type RoomCell, type RoomMusic, type RoomSurfaces, type TourStopSetting, zoneSizeInfo, zoneSizeSteps, type ZoneDefinition, type ZoneSize } from '../project/model'
+import { MUSIC_LEVEL, MUSIC_MOODS, MUSIC_PACKS, MUSIC_TRACKS, MUSIC_VOLUMES, NO_MUSIC, musicUrl, sameMusic as isSameMusic, type MusicMood } from '../content/roomMusic'
 import { downloadProject, loadProjectWithSource, type ProjectLoadResult, type ProjectSharing } from '../project/serializer'
 import { isTypingTarget } from '../viewport/viewportTypes' // Esc in a text box should not drop the selection
 import { findZoneWrapping, removeZone, renameZone, resizeZone, wrapZone } from '@vectorspace/authoring-engine' // zones: wrap, rename, resize, delete
@@ -355,7 +356,7 @@ export default function EditorPage({ start, preview = false }: { start?: Project
     addObject, updateSelected, moveObject, scaleObject, rotateObject,
     renameSelected, setSelectedAssetId, deleteSelected, duplicateSelected, reparentObjectTo,
     indentObject, outdentObject, setSelectedVisible, setSelectedEnabled,
-    addRule, updateRuleById, removeRuleById, addScene, removeScene, renameScene, setSceneSurfaces, moveRoomTo, setSceneTour,
+    addRule, updateRuleById, removeRuleById, addScene, removeScene, renameScene, setSceneSurfaces, setRoomMusic, moveRoomTo, setSceneTour,
   } = useSceneEditing({
     project, scene, selected, setSelectedId, commit, runCommand, viewportRef,
     // a student (or a teacher previewing as one) can't change what the teacher locked
@@ -892,6 +893,7 @@ export default function EditorPage({ start, preview = false }: { start?: Project
           onDeleteRoom={removeScene}
           onRenameRoom={renameScene}
           onSetSurfaces={setSceneSurfaces}
+          onSetMusic={setRoomMusic}
           onMoveRoomTo={moveRoomTo}
           onSetTour={setSceneTour}
         />
@@ -1441,7 +1443,8 @@ const cardInputFor = (project: ProjectData, object: SceneObject): CardInput | nu
  *     (saved on the room; editor/tourStops.ts).
  * HOW A ROOM REMEMBERS ITS SIDE: each scene stores its cell on the rooms map (SceneData.layout;
  * see editor/roomLayout.ts).
- * FOR NOW: music and volume are ON SCREEN ONLY (they highlight, but nothing is saved or played).
+ * MUSIC: each room's track and volume (saved on the room, SceneData.music; played in Play by
+ *   runtime/useRoomMusic.ts). "Same music in every room" saves a pick to every room at once.
  */
 interface RoomPopupProps {
   project: ProjectData
@@ -1457,6 +1460,8 @@ interface RoomPopupProps {
   onRenameRoom: (sceneId: string, name: string) => void
   // change a room's wall and/or floor style
   onSetSurfaces: (sceneId: string, change: Partial<RoomSurfaces>) => void
+  // save the background music of these rooms (one undo step)
+  onSetMusic: (sceneIds: string[], music: RoomMusic) => void
   // move a room to another cell of the map (a room already there swaps with it)
   onMoveRoomTo: (sceneId: string, cell: RoomCell) => void
   // save a room's tour stops: order and on/off
@@ -1489,31 +1494,9 @@ const ROOMS_TABS: { id: RoomsTab; label: string }[] = [
   { id: 'rooms', label: 'Rooms' }, { id: 'style', label: 'Style' }, { id: 'music', label: 'Music' }, { id: 'tour', label: 'Tour' },
 ]
 
-// The background tracks on offer: real files in public/audio/music (see "names of soundly audio.txt"
-// there). Picking one plays a short preview; the choice itself is still ON SCREEN ONLY (not saved
-// with the project, not played in Play) until room music is built.
-type MusicMood = 'Calm' | 'Mysterious' | 'Lively' | 'Spooky'
-const MUSIC_MOODS: readonly MusicMood[] = ['Calm', 'Mysterious', 'Lively', 'Spooky']
-const MUSIC_TRACKS: { id: string; name: string; mood: MusicMood; length: string; pack: string }[] = [
-  { id: 'zen-garden', name: 'Zen garden', mood: 'Calm', length: '1:04', pack: 'Museum music' },
-  { id: 'happy-piano', name: 'Happy piano', mood: 'Calm', length: '1:20', pack: 'Museum music' },
-  { id: 'medieval-strings', name: 'Medieval strings', mood: 'Calm', length: '1:08', pack: 'Museum music' },
-  { id: 'desert-flute', name: 'Desert flute', mood: 'Mysterious', length: '0:58', pack: 'Museum music' },
-  { id: 'mystery-tune', name: 'Mystery tune', mood: 'Mysterious', length: '0:44', pack: 'Museum music' },
-  { id: 'jazz-lounge', name: 'Jazz lounge', mood: 'Lively', length: '0:30', pack: 'Museum music' },
-  { id: 'spooky-forest', name: 'Spooky forest', mood: 'Spooky', length: '0:48', pack: 'Atmospheres' },
-  { id: 'deep-cave', name: 'Deep cave', mood: 'Spooky', length: '2:00', pack: 'Atmospheres' },
-  { id: 'lonely-space', name: 'Lonely space', mood: 'Spooky', length: '2:00', pack: 'Atmospheres' },
-]
-const musicUrl = (trackId: string) => `/audio/music/music-${trackId}.ogg`
-// how loud a preview plays for each Volume choice, and how long before it stops by itself
-const PREVIEW_VOLUME = { Quiet: 0.3, Normal: 0.6, Loud: 0.9 } as const
+// The background tracks are in content/roomMusic.ts. Picking one saves it on the room (played in Play)
+// and plays a short preview, which stops by itself after this long
 const PREVIEW_SECONDS = 12
-const MUSIC_PACKS = [...new Set(MUSIC_TRACKS.map((track) => track.pack))]
-const VOLUME_OPTIONS = ['Quiet', 'Normal', 'Loud'] as const
-// music: a track id, or null for "No music"
-type RoomSound = { music: string | null; volume: (typeof VOLUME_OPTIONS)[number] }
-const DEFAULT_ROOM_SOUND: RoomSound = { music: 'zen-garden', volume: 'Quiet' }
 
 // swatch colour per room kind, in library order (the same colours as template setup's room chips)
 const KIND_TONES = ['blue', 'green', 'peach', 'lilac', 'rose', 'sky']
@@ -1524,7 +1507,7 @@ type RoomDrag = { sceneId: string; pointerId: number; startX: number; startY: nu
 // how far (px) a press must travel before it counts as a drag rather than a tap
 const DRAG_START = 6
 
-function SceneRoomPopUp({ project, roomKinds, fromTeacher, onSelectScene, onAddRoom, onDeleteRoom, onRenameRoom, onSetSurfaces, onMoveRoomTo, onSetTour }: RoomPopupProps) {
+function SceneRoomPopUp({ project, roomKinds, fromTeacher, onSelectScene, onAddRoom, onDeleteRoom, onRenameRoom, onSetSurfaces, onSetMusic, onMoveRoomTo, onSetTour }: RoomPopupProps) {
   const [isOpen, setIsOpen] = useState(false)
   const [tab, setTab] = useState<RoomsTab>('rooms')
   // the empty cell whose "+" was tapped, waiting on "What kind of room?"; null when not adding
@@ -1538,10 +1521,10 @@ function SceneRoomPopUp({ project, roomKinds, fromTeacher, onSelectScene, onAddR
   const [drag, setDrag] = useState<RoomDrag | null>(null)
   // a drag ends in a click on the same button; this swallows it
   const swallowClickRef = useRef(false)
-  // ON SCREEN ONLY: one sound for every room, or one per room (by room id)
-  const [sameMusic, setSameMusic] = useState(true)
-  const [allSound, setAllSound] = useState<RoomSound>(DEFAULT_ROOM_SOUND)
-  const [sounds, setSounds] = useState<Record<string, RoomSound>>({})
+  // "Same music in every room": while on, a pick is saved to every room. It shows on when every
+  // room has the same music as the pop-up opens, so it reads right after a reload
+  const everyRoomSame = project.scenes.every((room) => isSameMusic(room.music ?? NO_MUSIC, project.scenes[0].music ?? NO_MUSIC))
+  const [sameMusic, setSameMusic] = useState(everyRoomSame)
   const [mood, setMood] = useState<MusicMood | null>(null)
   // the track whose preview is playing, or null; one preview at a time
   const [previewing, setPreviewing] = useState<string | null>(null)
@@ -1555,10 +1538,12 @@ function SceneRoomPopUp({ project, roomKinds, fromTeacher, onSelectScene, onAddR
     previewRef.current = null
     setPreviewing(null)
   }, [])
-  const startPreview = (trackId: string, volume: RoomSound['volume']) => {
+  const startPreview = (trackId: string, volume: RoomMusic['volume']) => {
     stopPreview()
-    const audio = new Audio(musicUrl(trackId))
-    audio.volume = PREVIEW_VOLUME[volume]
+    const url = musicUrl(trackId)
+    if (!url) return
+    const audio = new Audio(url)
+    audio.volume = MUSIC_LEVEL[volume]
     audio.play().catch(() => setPreviewing(null)) // a blocked or missing file just shows as not playing
     previewRef.current = { audio, timer: window.setTimeout(stopPreview, PREVIEW_SECONDS * 1000) }
     setPreviewing(trackId)
@@ -1612,11 +1597,10 @@ function SceneRoomPopUp({ project, roomKinds, fromTeacher, onSelectScene, onAddR
     setNameDraft(null)
   }
 
-  const sound = sameMusic ? allSound : sounds[current.id] ?? allSound
-  const setSound = (change: Partial<RoomSound>) => {
-    if (sameMusic) setAllSound({ ...allSound, ...change })
-    else setSounds((all) => ({ ...all, [current.id]: { ...sound, ...change } }))
-  }
+  // this room's music (saved on it); a pick goes to every room while "Same music" is on
+  const sound = current.music ?? NO_MUSIC
+  const setSound = (change: Partial<RoomMusic>) =>
+    onSetMusic(sameMusic ? project.scenes.map((room) => room.id) : [current.id], { ...sound, ...change })
   // saved on the room itself; a style name the buttons do not know shows as the default
   const surfaces = current.surfaces ?? DEFAULT_ROOM_SURFACES
   const styleOf = (value: string): RoomStyle => (ROOM_STYLE_OPTIONS as readonly string[]).includes(value) ? value as RoomStyle : 'Style 1'
@@ -1760,7 +1744,7 @@ function SceneRoomPopUp({ project, roomKinds, fromTeacher, onSelectScene, onAddR
   return (
     <div className="rooms-anchor" ref={anchorRef}>
       <Link to={home} className="rooms-home" title="Back to home"><Box size={20} /></Link>{/* THE CUBE: back to the home page (the editor saves as you go, so nothing is lost) */}
-      <button type="button" className="rooms-trigger" data-tour="rooms" onClick={() => (isOpen ? closePopup() : setIsOpen(true))} aria-expanded={isOpen}>{/* THE BUTTON: project name, then which room is being edited; opens "Your rooms" */}
+      <button type="button" className="rooms-trigger" data-tour="rooms" onClick={() => { if (isOpen) closePopup(); else { setSameMusic(everyRoomSame); setIsOpen(true) } }} aria-expanded={isOpen}>{/* THE BUTTON: project name, then which room is being edited; opens "Your rooms" */}
         <span className="rooms-trigger-text">
           <strong>{project.name}</strong>
           <span className="rooms-trigger-room">
@@ -1913,7 +1897,7 @@ function SceneRoomPopUp({ project, roomKinds, fromTeacher, onSelectScene, onAddR
           )}
 
           {tab === 'music' && (
-            <div className="rooms-section">{/* BACKGROUND MUSIC (on screen only for now) */}
+            <div className="rooms-section">{/* BACKGROUND MUSIC: saved on the room, played in Play */}
               <div className="rooms-section-head">
                 <Music size={18} />
                 <h3>Background music · {sameMusic ? 'All rooms' : current.name}</h3>
@@ -1921,9 +1905,8 @@ function SceneRoomPopUp({ project, roomKinds, fromTeacher, onSelectScene, onAddR
               <div className="rooms-switch-row">
                 <span id="rooms-same-music">Same music in every room</span>
                 <button type="button" role="switch" aria-checked={sameMusic} aria-labelledby="rooms-same-music" className={sameMusic ? 'rooms-switch is-on' : 'rooms-switch'} onClick={() => {
-                  // turning it on keeps what this room had for every room; off starts every room from it
-                  if (!sameMusic) setAllSound(sound)
-                  else setSounds({})
+                  // turning it on gives every room this room's music; off keeps each room's music as it is
+                  if (!sameMusic) onSetMusic(project.scenes.map((room) => room.id), sound)
                   setSameMusic(!sameMusic)
                 }}><span /></button>
               </div>
@@ -1935,14 +1918,14 @@ function SceneRoomPopUp({ project, roomKinds, fromTeacher, onSelectScene, onAddR
               </div>
               <div className="rooms-tracks">
                 {!mood && (
-                  <button type="button" className={sound.music === null ? 'rooms-track is-on' : 'rooms-track'} aria-pressed={sound.music === null} onClick={() => { setSound({ music: null }); stopPreview() }}>
+                  <button type="button" className={sound.track === null ? 'rooms-track is-on' : 'rooms-track'} aria-pressed={sound.track === null} onClick={() => { setSound({ track: null }); stopPreview() }}>
                     <span className="rooms-track-dot is-silent" aria-hidden="true" />
                     <span><strong>No music</strong><small>Silence</small></span>
                   </button>
                 )}
                 {tracks.map((track) => (
-                  <button key={track.id} type="button" className={sound.music === track.id ? 'rooms-track is-on' : 'rooms-track'} aria-pressed={sound.music === track.id} title={previewing === track.id ? 'Stop the preview' : 'Pick and hear a preview'} onClick={() => {
-                    setSound({ music: track.id })
+                  <button key={track.id} type="button" className={sound.track === track.id ? 'rooms-track is-on' : 'rooms-track'} aria-pressed={sound.track === track.id} title={previewing === track.id ? 'Stop the preview' : 'Pick and hear a preview'} onClick={() => {
+                    setSound({ track: track.id })
                     if (previewing === track.id) stopPreview()
                     else startPreview(track.id, sound.volume)
                   }}>
@@ -1954,8 +1937,8 @@ function SceneRoomPopUp({ project, roomKinds, fromTeacher, onSelectScene, onAddR
               <div className="rooms-choice">
                 <span className="rooms-choice-label">Volume</span>
                 <div className="rooms-choice-options">
-                  {VOLUME_OPTIONS.map((option) => (
-                    <button key={option} type="button" className={`rooms-choice-option ${option === sound.volume ? 'rooms-choice-on' : ''}`} aria-pressed={option === sound.volume} onClick={() => { setSound({ volume: option }); if (previewRef.current) previewRef.current.audio.volume = PREVIEW_VOLUME[option] }}>
+                  {MUSIC_VOLUMES.map((option) => (
+                    <button key={option} type="button" className={`rooms-choice-option ${option === sound.volume ? 'rooms-choice-on' : ''}`} aria-pressed={option === sound.volume} onClick={() => { setSound({ volume: option }); if (previewRef.current) previewRef.current.audio.volume = MUSIC_LEVEL[option] }}>
                       {option}
                     </button>
                   ))}
