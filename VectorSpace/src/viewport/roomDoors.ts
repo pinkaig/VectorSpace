@@ -21,6 +21,8 @@ import * as THREE from 'three'
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js'
 import type { CameraPose } from '../project/model'
 import { resolveEnvironmentUrl } from '../content/environments'
+import { shrinkWhenFar } from './shrinkWhenFar'
+import { FADED_OPACITY } from './wallFade'
 
 export type DoorSide = 'north' | 'east' | 'south' | 'west'
 
@@ -244,6 +246,7 @@ const labelSprite = (text: string) => {
   const material = new THREE.SpriteMaterial({ map: normal.texture, depthTest: false, depthWrite: false, sizeAttenuation: false })
   const sprite = new THREE.Sprite(material)
   sprite.scale.set(LABEL_HEIGHT * normal.aspect, LABEL_HEIGHT, 1)
+  shrinkWhenFar(sprite) // zoomed far out, smaller, so the labels don't cover the room
   sprite.renderOrder = 1000
   // swapped in on hover (setHovered); disposeGroup frees both
   sprite.userData.looks = { normal: normal.texture, hovered: hovered.texture }
@@ -273,16 +276,28 @@ const loadDoorModel = () => {
 // materials, so hovering one door doesn't change the others.
 type DoorLook = { material: THREE.Material & { color?: THREE.Color }; color: THREE.Color | null; opacity: number; transparent: boolean }
 
-const applyHover = (door: THREE.Object3D, on: boolean) => {
-  const hover = door.userData.hover as { outline: THREE.LineSegments; looks: DoorLook[]; on: boolean }
-  hover.on = on
-  hover.outline.visible = on
-  for (const look of hover.looks) {
-    look.material.transparent = on || look.transparent
-    look.material.opacity = on ? 0.55 : look.opacity
-    if (look.color && look.material.color) look.material.color.copy(on ? new THREE.Color(HOVER_TINT) : look.color)
-    look.material.needsUpdate = true
+type DoorState = { outline: THREE.LineSegments; looks: DoorLook[]; on: boolean; fade: number }
+
+// A door's look from its two states: hovered (see-through and tinted, with an outline) and how
+// faded its wall is (editor, wallFade.ts: a door in a wall faded out of the way fades with it)
+const applyLook = (door: THREE.Object3D) => {
+  const state = door.userData.hover as DoorState
+  state.outline.visible = state.on
+  const keep = THREE.MathUtils.lerp(1, FADED_OPACITY, state.fade)
+  for (const look of state.looks) {
+    const transparent = state.on || look.transparent || keep < 1
+    if (look.material.transparent !== transparent) {
+      look.material.transparent = transparent
+      look.material.needsUpdate = true
+    }
+    look.material.opacity = (state.on ? 0.55 : look.opacity) * keep
+    if (look.color && look.material.color) look.material.color.copy(state.on ? new THREE.Color(HOVER_TINT) : look.color)
   }
+}
+
+const applyHover = (door: THREE.Object3D, on: boolean) => {
+  ;(door.userData.hover as DoorState).on = on
+  applyLook(door)
 }
 
 const doorMesh = (onLoaded: () => void) => {
@@ -308,7 +323,7 @@ const doorMesh = (onLoaded: () => void) => {
   // made the space round a door count as the door
   outline.raycast = () => {}
   door.add(hitBox, outline)
-  door.userData.hover = { outline, looks: [] as DoorLook[], on: false }
+  door.userData.hover = { outline, looks: [] as DoorLook[], on: false, fade: 0 } satisfies DoorState
   // the model goes in once it has loaded (straight away after the first time)
   void loadDoorModel().then((model) => {
     if (!model || door.userData.disposed) return
@@ -325,9 +340,9 @@ const doorMesh = (onLoaded: () => void) => {
       looks.push({ material, color: material.color?.clone() ?? null, opacity: material.opacity, transparent: material.transparent })
     })
     door.add(copy)
-    const hover = door.userData.hover as { looks: DoorLook[]; on: boolean }
-    hover.looks = looks
-    if (hover.on) applyHover(door, true)
+    const state = door.userData.hover as DoorState
+    state.looks = looks
+    if (state.on || state.fade > 0) applyLook(door)
     onLoaded()
   })
   return door
@@ -444,11 +459,29 @@ export const createRoomDoors = (scene: THREE.Scene, onChange: () => void = () =>
     return { points, base, facing }
   }
 
+  /**
+   * Editor: each door fades with the wall it stands in. `fadeFor` says how faded (0..1) the room
+   * is at a door's foot (wallFade.fadeAt). Labels stay as they are, so a faded door's label still
+   * works. Returns true when a door's look changed (draw again).
+   */
+  const setFade = (fadeFor: (point: THREE.Vector3) => number) => {
+    let changed = false
+    for (const frame of frames.values()) {
+      const state = frame.userData.hover as DoorState
+      const fade = fadeFor(frame.getWorldPosition(new THREE.Vector3()))
+      if (Math.abs(fade - state.fade) < 0.01 && (fade === 0) === (state.fade === 0)) continue
+      state.fade = fade
+      applyLook(frame)
+      changed = true
+    }
+    return changed
+  }
+
   const dispose = () => {
     labels.clear()
     disposeGroup(group)
     scene.remove(group)
   }
 
-  return { update, pickDoor, setHovered, labelPoint, doorFace, dispose }
+  return { update, pickDoor, setHovered, labelPoint, doorFace, setFade, dispose }
 }

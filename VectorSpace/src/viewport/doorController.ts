@@ -265,6 +265,7 @@ export const createDoorController = ({
     cameraMoved,
     labelPoint: layer.labelPoint,
     doorOnScreen,
+    fadeDoors: layer.setFade,
     dispose: layer.dispose,
   }
 }

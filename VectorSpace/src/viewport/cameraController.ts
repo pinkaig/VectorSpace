@@ -137,6 +137,36 @@ export const frameFloorPlan = (
   return true
 }
 
+// The Front and Side views of a room: the room's face as seen from `direction` (level, from
+// the camera toward the room's middle) fits the viewport, centred, with the same breathing room
+// as the Top view. Without this the view kept the old pivot on the floor, so the room sat in
+// the top half of the view.
+export const frameFaceView = (
+  camera: THREE.PerspectiveCamera,
+  controls: OrbitControls,
+  box: THREE.Box3,
+  direction: THREE.Vector3,
+): boolean => {
+  if (box.isEmpty()) return false
+  const size = box.getSize(new THREE.Vector3())
+  const centre = box.getCenter(new THREE.Vector3())
+  const flat = new THREE.Vector3(direction.x, 0, direction.z).normalize()
+  // how wide the room looks from this side, and how deep it goes away from the camera
+  const across = Math.abs(flat.z) * size.x + Math.abs(flat.x) * size.z
+  const depth = Math.abs(flat.x) * size.x + Math.abs(flat.z) * size.z
+  const halfHeight = Math.max(size.y / 2, across / 2 / camera.aspect, 0.5) * PLAN_PADDING
+  const distance = THREE.MathUtils.clamp(
+    halfHeight / Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)) + depth / 2,
+    controls.minDistance,
+    controls.maxDistance,
+  )
+  controls.target.copy(centre)
+  camera.position.copy(centre).addScaledVector(flat, distance)
+  camera.lookAt(controls.target)
+  controls.update()
+  return true
+}
+
 // Moves the camera toward (factor < 1) or away from (factor > 1) the orbit pivot along the
 // current view direction — the +/- zoom buttons. Clamped to the controls' distance limits.
 export const dollyBy = (

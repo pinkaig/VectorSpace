@@ -59,7 +59,7 @@ import { createFloorGrid, findFloorHeight, floorLayoutBox, floorLayoutFor } from
 import type { DoorSide, RoomDoor } from './roomDoors'
 import { createDoorController, type LoadedRoom } from './doorController'
 import { createWallFade } from './wallFade'
-import { applyCameraPose, applyViewOrientation, createCameraGlide, dollyBy, frameBox, frameFloorPlan, frameObject, getCameraPose, realignOrbitUp, snapCameraTo, syncOrthoCamera, updateWalkCamera } from '../viewport/cameraController'
+import { applyCameraPose, applyViewOrientation, createCameraGlide, dollyBy, frameBox, frameFaceView, frameFloorPlan, frameObject, getCameraPose, realignOrbitUp, snapCameraTo, syncOrthoCamera, updateWalkCamera } from '../viewport/cameraController'
 import { createViewportInteractionController } from '../viewport/editing/interactionController'
 import { EYE_HEIGHT, getWalkDirection } from '../viewport/viewportTypes'
 import { createPlayMovement } from './playMovement'
@@ -876,12 +876,12 @@ const Viewport = forwardRef<ViewportHandle, ViewportProps>(function Viewport(
           orientation = preset === 'angled'
             ? applyViewOrientation(camera, controls, direction, new THREE.Vector3(0, 1, 0))
             : snapCameraTo(camera, controls, direction)
-          // Top looks down on the whole room, north up like the room map (the floor grid for an
-          // empty room)
-          if (preset === 'top') {
-            const room = new THREE.Box3().setFromObject(environmentGroup)
-            frameFloorPlan(camera, controls, room.isEmpty() ? new THREE.Box3().setFromObject(grid) : room)
-          }
+          // Top looks down on the whole room, north up like the room map; Front and Side fit the
+          // room's face, centred in the view (the floor grid for an empty room)
+          const loaded = new THREE.Box3().setFromObject(environmentGroup)
+          const room = loaded.isEmpty() ? new THREE.Box3().setFromObject(grid) : loaded
+          if (preset === 'top') frameFloorPlan(camera, controls, room)
+          else if (preset === 'front' || preset === 'side') frameFaceView(camera, controls, room, direction)
         })
         yawRef.current = orientation.yaw
         pitchRef.current = orientation.pitch
@@ -1313,6 +1313,9 @@ const Viewport = forwardRef<ViewportHandle, ViewportProps>(function Viewport(
         controls.update()
       }
       wallFade.update(delta, dataRef.current.cameraMode === 'orbit' && !playing)
+      // a door in a faded wall fades with it, so it doesn't stand alone in the way (editor only:
+      // walls never fade in Play, so there fadeAt is 0)
+      if (doorController.fadeDoors((point) => wallFade.fadeAt(point, camera.position))) requestRender()
       const tourFocus = playing && dataRef.current.playMove === 'tour' ? dataRef.current.tourFocusId ?? null : null
       if (spotlight.update(delta, tourFocus, camera.position)) requestRender()
       // a door may have slid under (or out from under) a still mouse
@@ -1601,12 +1604,6 @@ const Viewport = forwardRef<ViewportHandle, ViewportProps>(function Viewport(
       {cameraMode === 'walk' && !interactive && (playMove === undefined || playMove === 'walk') && <ViewportCrosshair ring={playMove === 'walk'} />}
       {orbShown && <div className="octaorb-backdrop" style={backdropStyle('octaOrb')} />}
       {axisShown && <div className="axis-indicator-backdrop" style={backdropStyle('axisIndicator')} />}
-      {cameraMode === 'orbit' && faceLabel && (
-        <div className="viewport-face-header" key={faceLabel}>
-          <span className="viewport-face-header-name">{faceLabel}</span>
-          <span className="viewport-face-header-projection">{orthographic ? 'Orthographic' : 'Perspective'}</span>
-        </div>
-      )}
       {showStats && stats && (
       <div className="viewport-stats" style={{ top: statsTop, right: OVERLAY_MARGIN }}>
         <span><b>{stats.fps.toFixed(0)}</b> FPS</span>  
