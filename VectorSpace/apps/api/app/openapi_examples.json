@@ -323,7 +323,47 @@
       "role": "student",
       "class_ids": [
         "db5997cb-29cd-4715-90a6-efc4182d4cba"
-      ]
+      ],
+      "tutorial_seen": false
+    }
+  },
+  "GET /api/v1/me/notifications": {
+    "path_params": {},
+    "query": {},
+    "request": null,
+    "status": 200,
+    "response": {
+      "items": [
+        {
+          "id": "20dd75fa-c246-448b-9424-7bb15f6cb023",
+          "kind": "approved",
+          "project_id": null,
+          "submission_id": null,
+          "payload": {
+            "title": "Dinosaur museum",
+            "teacher": "t1",
+            "grade": "A",
+            "comment": "Lovely"
+          },
+          "created_at": "2026-11-16T11:27:02",
+          "seen_at": null,
+          "read_at": null
+        },
+        {
+          "id": "2cfb3afb-f2f9-4ab8-bb56-32600dc1e4f3",
+          "kind": "assigned",
+          "project_id": null,
+          "submission_id": null,
+          "payload": {
+            "title": "Dinosaur museum",
+            "teacher": "t1"
+          },
+          "created_at": "2026-11-01T00:00:00",
+          "seen_at": null,
+          "read_at": null
+        }
+      ],
+      "unseen": 2
     }
   },
   "GET /api/v1/packs": {
@@ -1159,6 +1199,35 @@
       "updated_at": "2026-11-07T12:11:25"
     }
   },
+  "POST /api/v1/me/notifications/seen": {
+    "path_params": {},
+    "query": {},
+    "request": null,
+    "status": 204,
+    "response": null
+  },
+  "POST /api/v1/me/notifications/{notification_id}/read": {
+    "path_params": {
+      "notification_id": "df5c6795-8665-43eb-a330-6d9346c6f51f"
+    },
+    "query": {},
+    "request": null,
+    "status": 200,
+    "response": {
+      "id": "df5c6795-8665-43eb-a330-6d9346c6f51f",
+      "kind": "sent_back",
+      "project_id": null,
+      "submission_id": null,
+      "payload": {
+        "title": "Dinosaur museum",
+        "teacher": "t1",
+        "comment": "Add a sign"
+      },
+      "created_at": "2026-11-16T11:27:02",
+      "seen_at": "2026-11-16T11:27:02.732334",
+      "read_at": "2026-11-16T11:27:02.732334"
+    }
+  },
   "POST /api/v1/packs": {
     "path_params": {},
     "query": {},
@@ -1181,6 +1250,40 @@
       "unpublished_changes": true,
       "created_at": "2026-11-07T12:11:27",
       "updated_at": "2026-11-07T12:11:27"
+    }
+  },
+  "POST /api/v1/packs/resolve": {
+    "path_params": {},
+    "query": {},
+    "request": {
+      "ids": [
+        "pack:fossils:b258a4ef-8553-491f-a82f-c3946c1f0b82",
+        "pack:fossils:7ae4c97a-b2d8-4896-a0d9-7e3f49678690"
+      ]
+    },
+    "status": 200,
+    "response": {
+      "assets": [
+        {
+          "id": "pack:fossils:b258a4ef-8553-491f-a82f-c3946c1f0b82",
+          "url": "https://assets.test/library/b8adeb36c9c297eb6b7170889c795817cb2be2b3fbf58dcbed56be884a57d867/TRex_Skull.glb",
+          "kind": "model",
+          "content_type": "model/gltf-binary",
+          "size_bytes": 15,
+          "title": "TRex_Skull",
+          "attribution": null
+        },
+        {
+          "id": "pack:fossils:7ae4c97a-b2d8-4896-a0d9-7e3f49678690",
+          "url": "https://assets.test/library/544a3548837a51aff62a0dad0962114f3c6f46f24649c45eb55c3adc31a3c3bf/Mammoth.glb",
+          "kind": "model",
+          "content_type": "model/gltf-binary",
+          "size_bytes": 15,
+          "title": "Mammoth",
+          "attribution": null
+        }
+      ],
+      "missing": []
     }
   },
   "POST /api/v1/packs/{slug}/publish": {
@@ -1462,6 +1565,17 @@
       "skipped": 0
     }
   },
+  "POST /api/v1/projects/{project_id}/remind": {
+    "path_params": {
+      "project_id": "002d7145-fd4c-47f1-a15d-c899ca0d8588"
+    },
+    "query": {},
+    "request": null,
+    "status": 200,
+    "response": {
+      "already_sent": false
+    }
+  },
   "POST /api/v1/projects/{project_id}/rules": {
     "path_params": {
       "project_id": "83f23ed7-089f-4eb6-9049-b98568dd2f0a"
@@ -1630,40 +1744,6 @@
       "unpublished_changes": true,
       "created_at": "2026-11-07T12:11:27",
       "updated_at": "2026-11-07T12:11:27.901022"
-    }
-  },
-  "POST /api/v1/packs/resolve": {
-    "path_params": {},
-    "query": {},
-    "request": {
-      "ids": [
-        "pack:fossils:b258a4ef-8553-491f-a82f-c3946c1f0b82",
-        "pack:fossils:7ae4c97a-b2d8-4896-a0d9-7e3f49678690"
-      ]
-    },
-    "status": 200,
-    "response": {
-      "assets": [
-        {
-          "id": "pack:fossils:b258a4ef-8553-491f-a82f-c3946c1f0b82",
-          "url": "https://assets.test/library/b8adeb36c9c297eb6b7170889c795817cb2be2b3fbf58dcbed56be884a57d867/TRex_Skull.glb",
-          "kind": "model",
-          "content_type": "model/gltf-binary",
-          "size_bytes": 15,
-          "title": "TRex_Skull",
-          "attribution": null
-        },
-        {
-          "id": "pack:fossils:7ae4c97a-b2d8-4896-a0d9-7e3f49678690",
-          "url": "https://assets.test/library/544a3548837a51aff62a0dad0962114f3c6f46f24649c45eb55c3adc31a3c3bf/Mammoth.glb",
-          "kind": "model",
-          "content_type": "model/gltf-binary",
-          "size_bytes": 15,
-          "title": "Mammoth",
-          "attribution": null
-        }
-      ],
-      "missing": []
     }
   }
 }

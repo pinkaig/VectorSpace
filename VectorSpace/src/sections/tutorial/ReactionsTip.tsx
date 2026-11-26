@@ -1,15 +1,20 @@
 /**
  * @file        ReactionsTip.tsx
  * @project     VectorSpace
- * @author      Chloe Lau Rey En
- * @brief       The Step 3 tip card, "Make things happen", from the 3.05 prototype. It shows the
- *              first time a student reaches Step 3 (Make it react), beside the Reactions panel
- *              with a pointer aimed at it: what WHEN and THEN mean, then three example rules.
- *              Got it closes it; Make my first one closes it and lets the editor start a reaction.
- *              Escape works like Got it. The room behind is not dimmed, as in the prototype.
+ * @author      Chloe Lau Rey En (brief flag: Daniel)
+ * @brief       The Step 3 tip card, "Make things happen", from the 3.05 prototype. It shows
+ *              beside the Reactions panel with a pointer aimed at it: what WHEN and THEN mean,
+ *              then three example rules. Got it closes it; Make my first one closes it and lets
+ *              the editor start a reaction. Escape works like Got it. The room behind is not
+ *              dimmed, as in the prototype.
+ *
+ *              recommended = false (the mission brief says "No reactions", saved as
+ *              brief.tips.reactions): the tip advises against making any instead, with one
+ *              Got it button. The editor also opens it by itself the first time the student
+ *              goes to Step 3 in that case.
  *
  *              Whether it was seen is remembered in this browser (reactionsTipSeen /
- *              markReactionsTipSeen), so it never shows again.
+ *              markReactionsTipSeen).
  *
  * @copyright   Copyright (C) 2026 DigiPen Institute of Technology.
  *              Reproduction or disclosure of this file or its contents without the
@@ -52,9 +57,11 @@ type ReactionsTipProps = {
   onClose: () => void;
   // Make my first one: close, then the editor starts a new reaction
   onMakeFirst: () => void;
+  // false when the mission brief rules reactions out (brief.tips.reactions)
+  recommended?: boolean;
 };
 
-export function ReactionsTip({ onClose, onMakeFirst }: ReactionsTipProps) {
+export function ReactionsTip({ onClose, onMakeFirst, recommended = true }: ReactionsTipProps) {
   // the masterlist Tip sound, as the tip appears
   useUiSoundIn("ui.tip");
   // Escape works like Got it
@@ -65,6 +72,29 @@ export function ReactionsTip({ onClose, onMakeFirst }: ReactionsTipProps) {
     document.addEventListener("keydown", onKeyDown);
     return () => document.removeEventListener("keydown", onKeyDown);
   }, [onClose]);
+
+  // the brief says no reactions: advise against them, nothing to start
+  if (!recommended) {
+    return (
+      <div className="reactions-tip-place">
+        <div className="reactions-tip-card is-rule" role="dialog" aria-labelledby="reactions-tip-title">
+          <div className="reactions-tip-label">Step 3 tip</div>
+          <h2 id="reactions-tip-title" className="reactions-tip-title">
+            No reactions this time
+          </h2>
+          <p className="reactions-tip-text">
+            Your mission brief says not to add reactions to this museum. Leave <strong>WHEN</strong> and{" "}
+            <strong>THEN</strong> empty, check your fact cards in step 2, then go to step 4 to play and share.
+          </p>
+          <div className="reactions-tip-actions reactions-tip-actions--one">
+            <button type="button" className="reactions-tip-make" onClick={onClose} autoFocus>
+              Got it
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="reactions-tip-place">

@@ -55,7 +55,7 @@ export function LayoutTest() {
             onCopy={() => console.log("copy", object.id)}
             onRemove={() => console.log("remove", object.id)}
             rules={fakeRules}
-            onAddRule={(choice) => console.log("add rule", choice)}
+            onAddRule={(when, choice) => { console.log("add rule", when, choice); return null }}
             onRemoveRule={(ruleId) => console.log("remove rule", ruleId)}
           />
         ) : undefined}

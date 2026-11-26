@@ -47,3 +47,6 @@ export { createActionSequencer, waitSeconds } from './ActionSequencer'
 
 export type { RuntimeSession, ResetRuntimeOptions } from './resetRuntime'
 export { resetRuntime } from './resetRuntime'
+
+export type { ExitRoomOptions, RoomEntry } from './roomLifecycle' // room change helpers for the Viewport
+export { exitRoom, enterRoom } from './roomLifecycle'

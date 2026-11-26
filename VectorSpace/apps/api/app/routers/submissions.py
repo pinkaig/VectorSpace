@@ -24,6 +24,7 @@ from ..access import class_ids
 from ..auth import get_current_actor
 from ..db import get_db
 from ..models import Actor, Project, ProjectVersion, Submission
+from ..notifications import notify, notify_review, project_payload, reminder_key
 from .projects import _load
 
 router = APIRouter(prefix="/projects", tags=["submissions"])
@@ -169,6 +170,7 @@ def approve_project(
     latest.reviewed_by_id = actor.id
     latest.reviewed_at = datetime.now(UTC)
     project.status = "published"
+    notify_review(db, project, latest, actor)
     db.commit()
     db.refresh(latest)
     return SubmissionResponse.model_validate(latest)
@@ -180,15 +182,44 @@ def send_back_project(
 ) -> SubmissionResponse:
     """The teacher returns a waiting museum with a comment: the student keeps building and sends it
     again. For an update to a published museum, the approved save stays live."""
-    _, latest = _waiting(db, actor, project_id)
+    project, latest = _waiting(db, actor, project_id)
     latest.status = "sent_back"
     latest.grade = body.grade
     latest.comment = body.comment
     latest.reviewed_by_id = actor.id
     latest.reviewed_at = datetime.now(UTC)
+    notify_review(db, project, latest, actor)
     db.commit()
     db.refresh(latest)
     return SubmissionResponse.model_validate(latest)
+
+
+class RemindResponse(BaseModel):
+    # true when this student was already reminded about this copy today, so nothing new was written
+    already_sent: bool
+
+
+@router.post("/{project_id}/remind", response_model=RemindResponse)
+def remind_student(
+    project_id: uuid.UUID, actor: Actor = Depends(get_current_actor), db: Session = Depends(get_db)
+) -> RemindResponse:
+    """Review's "Send a reminder": nudges the student who owns this copy back into it, while they
+    have not started or are still building. At most one reminder a day per copy."""
+    project = _load(db, actor, project_id)
+    # 404, not 403, outside the teacher's classes: the same answer as a project they cannot see
+    if not _teaches(db, actor, project):
+        raise HTTPException(status_code=404, detail="Project not found")
+    if project.assignment_id is None:
+        raise HTTPException(status_code=409, detail="Only assigned work can be reminded about")
+    latest = latest_submission(db, project.id)
+    if latest is not None and latest.status in ("waiting", "approved"):
+        raise HTTPException(status_code=409, detail="It is already with the teacher or approved")
+    student = db.get(Actor, project.created_by_id)
+    payload = project_payload(db, project, actor)
+    written = notify(db, student, "reminder", reminder_key(project, datetime.now(UTC).date()), project=project,
+                     payload=payload)
+    db.commit()
+    return RemindResponse(already_sent=not written)
 
 
 @router.get("/{project_id}/submissions", response_model=list[SubmissionResponse])

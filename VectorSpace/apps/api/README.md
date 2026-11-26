@@ -67,3 +67,16 @@ described above; `--relink --apply` moves the real subject onto that address's e
 
 Neither script writes anything without `--apply`, and `check_roster.py` prints the database
 URL with its password masked, so its output is safe to paste into a chat.
+
+## Pruning old notifications
+
+Student notifications (the bell on the student home; `app/notifications.py`) are kept for 90
+days, seen or not. There is no scheduled job yet, so whoever owns the database prunes them by
+hand:
+
+```
+python scripts/prune_notifications.py            # dry run: how many would be deleted
+python scripts/prune_notifications.py --apply    # delete them (--days N for another cutoff)
+```
+
+It prints the database URL with its password masked first; check it before `--apply`.

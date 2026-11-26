@@ -124,6 +124,25 @@
   margin-top: 6px;
 }
 
+/* the "No reactions" version (teacher's rule): one wide Got it button */
+.reactions-tip-actions--one {
+  grid-template-columns: 1fr;
+}
+
+/* the "No reactions" version: amber outline and pointer, like the rule note inside it */
+.reactions-tip-card.is-rule {
+  border-color: var(--amber-600);
+}
+
+.reactions-tip-card.is-rule::after {
+  border-top-color: var(--amber-600);
+  border-right-color: var(--amber-600);
+}
+
+.reactions-tip-card.is-rule .reactions-tip-label {
+  color: var(--amber-800);
+}
+
 .reactions-tip-close,
 .reactions-tip-make {
   min-height: 48px;

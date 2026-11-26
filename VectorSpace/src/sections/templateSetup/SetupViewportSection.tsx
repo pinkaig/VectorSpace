@@ -329,6 +329,7 @@ export function SetupViewportSection({ draft, onChange, expanded, onExpandedChan
           onMove={doNothing}
           sceneId={scene.id}
           environmentId={scene.environmentId}
+          surfaces={scene.surfaces}
           startCamera={scene.startCamera}
           cameraMode="orbit"
           interactive={false}

@@ -23,15 +23,19 @@ const YOUTUBE_ID = /^[A-Za-z0-9_-]{11}$/
 /**
  * The iframe src for one video. Returns null for anything that is not a
  * well-formed id, so a bad id can never reach the iframe.
- * autoplay is always muted: browsers block autoplay with sound, and so do we.
+ * autoplay is muted unless a reaction turned Sound on; browsers may still block that, and then it waits for a tap.
  */
-export const youtubeEmbedUrl = (videoId: string, opts: { autoplay?: boolean; origin?: string } = {}): string | null => {
+export const youtubeEmbedUrl = (videoId: string, opts: { autoplay?: boolean; muted?: boolean; loop?: boolean; origin?: string } = {}): string | null => {
   if (!YOUTUBE_ID.test(videoId)) return null
   const params = new URLSearchParams({ rel: '0', playsinline: '1', enablejsapi: '1' })
   if (opts.origin) params.set('origin', opts.origin)
   if (opts.autoplay) {
     params.set('autoplay', '1')
-    params.set('mute', '1')
+    params.set('mute', opts.muted === false ? '0' : '1') // muted unless a reaction turned Sound on
+  }
+  if (opts.loop) {
+    params.set('loop', '1')
+    params.set('playlist', videoId) // YouTube only loops a playlist, so the video is its own one-video playlist
   }
   return `${YOUTUBE_EMBED_ORIGIN}/embed/${videoId}?${params.toString()}`
 }

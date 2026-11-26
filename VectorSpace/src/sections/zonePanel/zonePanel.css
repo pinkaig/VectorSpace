@@ -1,0 +1,192 @@
+/**
+ * @file        zonePanel.css
+ * @project     Spatial Experience Builder
+ * @author      Chloe Lau Rey En
+ * @brief       Styles for the zone panel, as in the approved prototype: an amber dome icon,
+ *              an editable name, AROUND chips, the SIZE stepper and the REACTIONS button.
+ * @responsibility
+ *              Only what is the zone panel's own; the card, header layout and close button
+ *              come from objectPanel.css.
+ * @copyright   Copyright (C) 2026 DigiPen Institute of Technology.
+ *              Reproduction or disclosure of this file or its contents without the
+ *              prior written consent of DigiPen Institute of Technology is prohibited.
+ */
+/******************************************************************************/
+
+/* the dome icon in an amber box, where the object panel has its purple cube */
+.zone-panel-icon {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 48px;
+  height: 48px;
+  box-sizing: border-box;
+  border: 2px solid #C98414;
+  border-radius: 14px;
+  background: var(--amber-50);
+}
+
+/* the name: looks like the object panel's title, with a dashed box to show it can be typed in */
+.zone-panel-name {
+  box-sizing: border-box;
+  width: 100%;
+  padding: 2px 8px;
+  border: 1.5px dashed var(--amber-200);
+  border-radius: 10px;
+  background: transparent;
+  color: var(--ink);
+  font-family: 'Fredoka', sans-serif;
+  font-size: 20px;
+  font-weight: 600;
+}
+
+.zone-panel-name:focus {
+  outline: none;
+  border-style: solid;
+  border-color: #C98414;
+}
+
+.zone-panel-name::placeholder {
+  color: var(--text-muted);
+  font-weight: 500;
+}
+
+/* "Zone" under the name lines up with the typed text */
+.zone-panel .object-panel-title span {
+  padding-left: 9px;
+}
+
+.zone-panel-delete {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border: 1px solid var(--red-200);
+  border-radius: 12px;
+  background: var(--surface);
+  color: var(--red-700);
+}
+
+.zone-panel-delete:hover {
+  background: var(--red-50);
+}
+
+/* AROUND, SIZE, REACTIONS */
+.zone-panel-label {
+  margin-bottom: 8px;
+  color: var(--ink-2);
+  font-size: 13px;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.zone-panel-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.zone-panel-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 36px;
+  padding: 0 12px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--purple-50);
+  color: var(--ink);
+  font-size: 14px;
+  font-weight: 800;
+}
+
+.zone-panel-chip:hover {
+  border-color: var(--purple-300);
+}
+
+.zone-panel-chip-dot {
+  width: 10px;
+  height: 10px;
+  border-radius: 3px;
+  background: var(--purple-500);
+}
+
+/* a zone inside this one: a dashed amber ring, like its dome */
+.zone-panel-chip-dot.zone {
+  border: 2px dashed var(--amber-500);
+  border-radius: 50%;
+  background: transparent;
+}
+
+.zone-panel-note {
+  margin: 8px 0 0;
+  color: var(--text-muted);
+  font-size: 13px;
+  line-height: 1.4;
+}
+
+/* − Medium / about 2.5 m across + */
+.zone-panel-size {
+  display: grid;
+  grid-template-columns: 48px 1fr 48px;
+  align-items: center;
+  gap: 8px;
+}
+
+.zone-panel-size-text {
+  grid-column: 2;
+  text-align: center;
+}
+
+.zone-panel-size-text strong {
+  display: block;
+  color: var(--ink);
+  font-size: 16px;
+}
+
+.zone-panel-size-text span {
+  display: block;
+  color: var(--text-muted);
+  font-size: 13px;
+}
+
+.zone-panel-step {
+  width: 48px;
+  height: 48px;
+  border: 1.5px solid var(--amber-200);
+  border-radius: 12px;
+  background: var(--amber-50);
+  color: var(--amber-900);
+  font-size: 22px;
+  font-weight: 800;
+}
+
+.zone-panel-step:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.zone-panel-react {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  min-height: 48px;
+  padding: 0 16px;
+  border: 2px dashed var(--purple-300);
+  border-radius: 12px;
+  background: var(--surface);
+  color: var(--purple-600);
+  font-size: 15px;
+  font-weight: 800;
+  text-align: left;
+}
+
+.zone-panel-react:hover {
+  background: var(--purple-50);
+}

@@ -1,32 +1,55 @@
 /**
- * @file        index.ts
- * @author      Sherman Goh Wee Hao
- * @date        2026-09-13
- * @reviewed    2026-09-13
- * @brief       Canonical shared project, scene, object, and transform model.
+ * @file       index.ts
+ * @project    Spatial Experience Builder
+ * @author     Sherman Goh Wee Hao
+ * @author     Weian Ching
+ * @author     Goh Pin Kai
+ * @author     Daniel Tee
+ * @author     Chloe Lau Rey En
+ * @date       2026-09-13
+ * @reviewed   2026-11-25
+ * @brief      Canonical shared project, scene, object, and transform model.
  *
  * @responsibility
  * Defines renderer-independent project data and creates safe default and
  * cloned project values for editor, serializer, and runtime consumers.
  *
  * @inputs
- * AssetKind and object index values for makeObject().
+ * AssetKind and object index values for makeObject(); ids and names for makeScene().
  *
  * @outputs
- * Typed project structures, defaultProject(), cloneProject(), and makeObject().
+ * Typed project structures, defaultProject(), cloneProject(), makeScene(), and makeObject().
  *
  * @members
- * AssetKind, TransformData, SceneObject, SceneData, ProjectData,
- * MediaKind, AssetRefKind, Attachment (audio/text), TextAssetMeta,
- * TextPresentation, MissionBrief (todos/rules), defaultProject, cloneProject,
- * emptyMissionBrief, and makeObject.
- * MediaKind, AssetRefKind, Attachment (audio/text/image/video), CardMedia,
- * MediaViewProps, AttachmentCapabilities, TextAssetMeta, TextPresentation, CardField,
- * defaultProject, cloneProject, and makeObject.
+ * Objects and rooms: AssetKind, TransformData, SceneObject, SceneData, ProjectData,
+ * EnvironmentDefinition, environmentLibrary, findEnvironment, CameraPose,
+ * RoomSurfaces, RoomCell, SuggestedSpot, TourStopSetting.
+ * Zones and rules: ZoneShape, ZoneDefinition, ActionSpec, InteractionRule.
+ * Audio: ChannelId, AudioAssetMeta, AudioSettings, defaultAudioSettings.
+ * Attachments and cards: MediaKind, AssetRefKind, Attachment (audio/text/image/video),
+ * CardMedia, MediaViewState, MediaViewProps, TextFormat, TextStyle, TextPresentation,
+ * TextAssetMeta, CardField, CardTask.
+ * Mission brief: MissionTodo, MissionRule, MissionBrief, BriefTips, emptyMissionBrief.
+ * Factories: defaultProject, cloneProject, makeScene, makeObject.
+ * Re-exported: attachment lookup (./attachments), attachment capabilities
+ * (./capabilities), triggers (./triggers), and zone sizes (./zoneSizes).
+ *
+ * @boundary
+ * This file is the package's only entry point: package.json declares
+ * `"exports": "./src/index.ts"` as a single string, so anything consumers need
+ * must be re-exported here.
+ *
+ * @copyright  Copyright (C) 2026 DigiPen Institute of Technology.
+ *             Reproduction or disclosure of this file or its contents without the
+ *             prior written consent of DigiPen Institute of Technology is prohibited.
  *
  * @documentation
  * Larger system guide: https://github.com/gsherman01/Project5_Team17_DoReMi-yaki/wiki/Project-Serialization
  */
+/****************************************************************************************************/
+
+import type { ZoneSize } from './zoneSizes' // used by ZoneDefinition below
+
 // Single-entry package (package.json "exports" is one string), so the
 // attachment lookup helpers must be re-exported here to be importable.
 export { assetRefForAttachment, collectAttachments, findAttachment } from './attachments'
@@ -36,6 +59,14 @@ export type {
   ActionParamSpec, AttachmentActionDescriptor, AttachmentCapabilities, AttachmentCapabilityKey,
   AttachmentEventDescriptor, CapabilityStatus,
 } from './capabilities'
+
+// shared reaction trigger list (labels, follow-ups, built or not) for the editor pickers and runtime
+export { TRIGGERS, WHEN_PICKER, isTriggerName, triggerLabel } from './triggers'
+export type { TriggerFollowUp, TriggerInfo, TriggerName, TriggerStatus } from './triggers'
+
+// zone sizes and wrap maths for the Zone panel, wrap action and serializer
+export { ZONE_SIZES, domeFitAcross, isZoneSize, smallestFittingSize, wrapFootprint, zoneRadius, zoneSizeInfo, zoneSizeSteps } from './zoneSizes'
+export type { FloorRect, WrapFootprint, ZoneSize, ZoneSizeInfo } from './zoneSizes'
 
 export type AssetKind = 'cube' | 'sphere' | 'cylinder' | 'model'
 
@@ -100,7 +131,8 @@ export const environmentLibrary: EnvironmentDefinition[] = [
     description: 'a blank scene.',
   },
   // `url` for these is relative to the app's src/ — the app bundles src/env/*.glb and
-  // resolves it to the built file (see loadGlb in src/environments.ts).
+  // resolves it to the built file. The ids stay the same
+  // when a room's model is updated, so saved projects keep their rooms.
   {
     id: 'env-classroom',
     name: 'Classroom',
@@ -128,13 +160,6 @@ export const environmentLibrary: EnvironmentDefinition[] = [
     kind: 'glb',
     url: 'env/highlight_exhibit.glb',
     description: 'Highlight Exhibit',
-  },
-  {
-    id: 'env-test',
-    name: 'Test',
-    kind: 'glb',
-    url: 'env/the_hallwyl_museum_1st_floor_combined.glb',
-    description: 'Test environment.',
   },
 ]
 
@@ -168,6 +193,10 @@ export interface ZoneDefinition {
   // 'hotspot': a visible marker visitors click to open the zone's info card.
   // Absent = an ordinary invisible trigger zone, as in every save before hotspots.
   marker?: 'hotspot'
+  objectIds?: string[] // things this zone wsraps; absent = a free zone (older saves, audio demo)
+  zoneIds?: string[] // zones inside this one (its objectIds also lists every thing in them); absent = none
+  size?: ZoneSize // Small / Medium / Big / Extra big; shape.radius always matches it
+  locked?: boolean // a teacher's zone: students can't rename, resize or delete it
 }
 
 /**
@@ -194,6 +223,8 @@ export interface InteractionRule {
   triggerParams?: Record<string, unknown>
   actions: ActionSpec[]
   priority?: number
+  firstTimeOnly?: boolean // "How often: First time": fires once per Play run; absent = every time, like older saves
+  delaySeconds?: number // "Wait first": seconds between the WHEN and the THEN (0-30); absent = straight away
 }
 
 export interface SceneData {
@@ -207,12 +238,18 @@ export interface SceneData {
   // Cell on the rooms map: x grows east, z grows south. Absent on scenes made before
   // the map existed; the editor treats an unplaced first scene as the origin.
   layout?: RoomCell
-  // Wall and floor style picked in "Your rooms" (style names, e.g. 'Style 4'; see
-  // src/content/roomSurfaces.ts). Absent = the room's own look from its model.
+  // Wall and floor style picked in "Your rooms" defaults to the model looks
   surfaces?: RoomSurfaces
   // Numbered spots the teacher suggests on the floor ("Put an exhibit here"); students see
   // them while they build. Absent = none. Their number is their place in this list.
   spots?: SuggestedSpot[]
+  // Tour spots in this room, in the order Play visits them, each on or off (in tour rab under the rooms management UI)
+  tour?: TourStopSetting[]
+}
+
+export interface TourStopSetting {
+  objectId: string
+  on: boolean
 }
 
 export interface SuggestedSpot {
@@ -375,6 +412,7 @@ export interface CardMedia {
   assetId: string
   caption?: string
   alt?: string
+  play?: { loop: boolean; muted: boolean } // set only when a "play a video" reaction opens it: start playing straight away, with these options
 }
 
 /** What MediaView reports as it loads and plays; 'unavailable' is the visible fallback, not an error. */
@@ -395,7 +433,8 @@ export interface MediaViewProps {
  * The mission brief a teacher writes on a template: what students must do (to-dos), what they
  * must keep to (rules), and when it is due. Copied with the template into every student's
  * project. To-do text is the teacher's own words; src/mission/parseTodo.ts works out what to
- * count from it each time, so nothing derived is stored here.
+ * count from it each time. The one derived thing stored is `tips` (below), worked out once
+ * when the brief is saved so the editor never has to read the sentences.
  */
 export interface MissionTodo {
   id: string
@@ -414,6 +453,15 @@ export interface MissionBrief {
   rules: MissionRule[]
   // info cards the teacher wants written; absent in briefs saved before card tasks
   cardTasks?: CardTask[]
+  // which tutorial tips should recommend a feature, set by tidyBrief() when the brief is saved.
+  // false = the brief rules it out ("No reactions"), so that tip advises against it.
+  // Absent (briefs saved before this) means every tip recommends as normal.
+  tips?: BriefTips
+}
+
+export interface BriefTips {
+  reactions: boolean
+  zones: boolean
 }
 
 export interface ProjectData {

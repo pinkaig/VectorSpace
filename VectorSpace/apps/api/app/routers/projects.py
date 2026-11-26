@@ -31,6 +31,7 @@ from ..models import (
     ProjectVersion,
     Submission,
 )
+from ..notifications import notify_assigned
 from ..teacher_setup import push_setup
 
 router = APIRouter(prefix="/projects", tags=["projects"])
@@ -333,6 +334,7 @@ def assign_project(
     db.flush()
     copy = _send_copy(db, source, student, shared[0], actor)
     copy.assignment_id = assignment.id
+    notify_assigned(db, copy, student, actor)
     db.commit()
     db.refresh(copy)
     return _describe(db, [copy])[0]
@@ -459,6 +461,7 @@ def assign_class(
             continue
         copy = _send_copy(db, source, student, body.class_id, actor)
         copy.assignment_id = assignment.id
+        notify_assigned(db, copy, student, actor)
         sent += 1
     db.commit()
     return AssignClassResponse(assignment_id=assignment.id, students=len(students), sent=sent)

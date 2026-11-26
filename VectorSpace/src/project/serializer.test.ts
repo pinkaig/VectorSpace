@@ -160,6 +160,54 @@ describe('deserializeProject rules and zones', () => {
     ).toThrow(/unknown shape/)
   })
 
+  // a zone that wraps things, as PROJ5-208 saves it
+  const wrapping = (extra: Record<string, unknown> = {}) => ({
+    id: 'zone-w',
+    name: 'Zone 1',
+    shape: { kind: 'sphere', radius: 1.25 },
+    position: [0, 0, 0],
+    objectIds: ['cube-1'],
+    size: 'medium',
+    ...extra,
+  })
+
+  it('round-trips a wrapping zone with its size and lock', () => {
+    const original = deserializeProject(projectJson({}, { zones: [wrapping({ locked: true })] }))
+    const restored = deserializeProject(serializeProject(original))
+    expect(restored.scenes[0].zones?.[0]).toMatchObject({ objectIds: ['cube-1'], size: 'medium', locked: true })
+  })
+
+  it('rejects a zone wrapping a thing that is not in its room', () => {
+    expect(() => deserializeProject(projectJson({}, { zones: [wrapping({ objectIds: ['ghost'] })] }))).toThrow(/not in its room/)
+  })
+
+  it('rejects a zone with an unknown size', () => {
+    expect(() => deserializeProject(projectJson({}, { zones: [wrapping({ size: 'huge' })] }))).toThrow(/unknown size/)
+  })
+
+  it('allows an empty wrap only on a locked zone', () => {
+    expect(() => deserializeProject(projectJson({}, { zones: [wrapping({ objectIds: [] })] }))).toThrow(/not in its room/)
+    expect(() => deserializeProject(projectJson({}, { zones: [wrapping({ objectIds: [], locked: true })] }))).not.toThrow()
+  })
+
+  it('round-trips a zone holding another zone', () => {
+    const inner = wrapping()
+    const outer = wrapping({ id: 'zone-big', name: 'Zone 2', zoneIds: ['zone-w'] })
+    const restored = deserializeProject(serializeProject(deserializeProject(projectJson({}, { zones: [inner, outer] }))))
+    expect(restored.scenes[0].zones?.[1]).toMatchObject({ zoneIds: ['zone-w'] })
+  })
+
+  it('rejects a zone holding a zone that is not in its room, or itself', () => {
+    expect(() => deserializeProject(projectJson({}, { zones: [wrapping({ zoneIds: ['ghost'] })] }))).toThrow(/not in its room/)
+    expect(() => deserializeProject(projectJson({}, { zones: [wrapping({ zoneIds: ['zone-w'] })] }))).toThrow(/not in its room/)
+  })
+
+  it('rejects zones inside each other in a loop', () => {
+    const a = wrapping({ id: 'zone-a', zoneIds: ['zone-b'] })
+    const b = wrapping({ id: 'zone-b', zoneIds: ['zone-a'] })
+    expect(() => deserializeProject(projectJson({}, { zones: [a, b] }))).toThrow(/loop/)
+  })
+
   it('round-trips rules and zones through serialize and deserialize', () => {
     const original = deserializeProject(
       projectJson(
@@ -213,6 +261,21 @@ describe('deserializeProject rules and zones', () => {
     expect(() =>
       deserializeProject(projectJson({ rules: [{ id: 'r1', objectId: 'cube-1', triggers: ['panelClosed'], triggerParams: { cardId: 'deleted-card' }, actions: [] }] })),
     ).not.toThrow()
+  })
+
+  it('keeps How often and Wait first through save and load', () => {
+    const original = deserializeProject(projectJson({ rules: [{ id: 'r1', objectId: 'cube-1', triggers: ['click'], firstTimeOnly: true, delaySeconds: 3, actions: [] }] }))
+    const restored = deserializeProject(serializeProject(original))
+    expect(restored.rules?.[0]).toMatchObject({ firstTimeOnly: true, delaySeconds: 3 })
+  })
+
+  // a broken or hand-edited file must not sneak in a value the editor could never make
+  it('rejects a bad How often or Wait first', () => {
+    for (const bad of [{ firstTimeOnly: 'yes' }, { delaySeconds: -1 }, { delaySeconds: 31 }, { delaySeconds: 'soon' }]) {
+      expect(() =>
+        deserializeProject(projectJson({ rules: [{ id: 'r1', triggers: ['click'], actions: [], ...bad }] })),
+      ).toThrow(/invalid/)
+    }
   })
 })
 
