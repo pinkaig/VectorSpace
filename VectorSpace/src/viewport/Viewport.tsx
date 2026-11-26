@@ -58,6 +58,7 @@ import { styleRoomSurfaces } from '../content/roomSurfaces'
 import { createFloorGrid, findFloorHeight, floorLayoutBox, floorLayoutFor } from './floorGrid'
 import type { DoorSide, RoomDoor } from './roomDoors'
 import { createDoorController, type LoadedRoom } from './doorController'
+import { createCollision } from './collision'
 import { createWallFade } from './wallFade'
 import { applyCameraPose, applyViewOrientation, createCameraGlide, dollyBy, frameBox, frameFaceView, frameFloorPlan, frameObject, getCameraPose, realignOrbitUp, snapCameraTo, syncOrthoCamera, updateWalkCamera } from '../viewport/cameraController'
 import { createViewportInteractionController } from '../viewport/editing/interactionController'
@@ -930,6 +931,8 @@ const Viewport = forwardRef<ViewportHandle, ViewportProps>(function Viewport(
     })
     cancelGlideRef.current = playMovement.cancel
     resumeTourRef.current = playMovement.resumeAfterRoomLoad
+    // Play: the room's walls, the exhibits and the things are solid (collision.ts)
+    const collision = createCollision({ environmentGroup, objectsGroup })
     // Tour spots: the exhibit being visited is spotlit, and the other exhibits and anything in
     // its way hide (exhibitSpotlight.ts)
     const spotlight = createExhibitSpotlight({
@@ -1308,6 +1311,9 @@ const Viewport = forwardRef<ViewportHandle, ViewportProps>(function Viewport(
           eyeHeight: walkHeightRef.current,
           joystick: playing ? joystick : undefined,
         })
+        // Walk and Tap to go can't pass through walls or things: walked into one, the visitor
+        // slides along it. (Tour spots' stands are already clear; the editor's walk flies free.)
+        if (playing && dataRef.current.playMove !== 'tour') collision.resolve(camera.position, grid.position.y)
         cameraGlide.cancel()
       } else if (!cameraGlide.update()) {
         controls.update()

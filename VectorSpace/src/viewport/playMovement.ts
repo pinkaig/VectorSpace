@@ -18,7 +18,15 @@ import { WALK_SPEED } from './viewportTypes'
 const MARKER_COLOR = 0x5b4bd6
 // Walls aren't solid, so a glide stops this far inside the room's outline.
 const WALL_MARGIN = 0.4
-// How far from an exhibit's edge the visitor stands, and where its floor marker sits.
+// Tap to go: a surface counts as floor when it faces at least this much up (1 = straight up),
+// and the room's floor mesh may sit this far (metres along the ray) past the floor height
+const FLOOR_UP = 0.7
+const FLOOR_SLACK = 0.1
+// A glide held back by a wall or a thing (collision.ts) gives up after this long (seconds)
+// without getting at least STUCK_GAIN (metres) closer, rather than pushing at it forever
+const STUCK_TIME = 0.35
+const STUCK_GAIN = 0.01
+// How far from an exhibit's edge the visitor stands.
 const SPOT_STAND_OFF = 1.8
 const SPOT_MARKER_OFF = 0.45
 // Where to look for the best view of an exhibit: this many directions around it, at these
@@ -87,6 +95,9 @@ interface Glide {
   facing?: { yaw: number; pitch: number }
   showMarker: boolean
   onArrive?: () => void
+  // how close it has got, and for how long it hasn't got closer (blocked by a wall: collision.ts)
+  closest?: number
+  stuckFor?: number
 }
 
 export interface PlayMovementInput {
@@ -115,6 +126,8 @@ export const createPlayMovement = ({ scene, camera, mount, objectsGroup, environ
   // the tour spot last gone to (and whether the visitor got there), so the tour can carry on
   // when a room finishes loading and puts the visitor at its door (resumeAfterRoomLoad)
   let tourTarget: { objectId: string; onArrive?: () => void; arrived: boolean } | null = null
+  // Tap to go's check of what a click really hit (tapFloor)
+  const tapRay = new THREE.Raycaster()
 
   // The tap target: a soft disc, a ring and a centre dot, flat on the floor.
   const markerMaterial = new THREE.MeshBasicMaterial({ color: MARKER_COLOR, side: THREE.DoubleSide })
@@ -520,10 +533,22 @@ export const createPlayMovement = ({ scene, camera, mount, objectsGroup, environ
   }
 
   return {
-    /** Tap to go: walk to where the ray meets the room's floor. */
+    /**
+     * Tap to go: walk to where the ray meets the room's floor. Only a click on the floor walks:
+     * a click on a wall or pillar does nothing (the floor behind it isn't where the visitor
+     * pointed). Anything facing up counts as floor (the room's own floor, a step).
+     */
     tapFloor: (ray: THREE.Ray) => {
       const point = ray.intersectPlane(new THREE.Plane(new THREE.Vector3(0, 1, 0), -getFloorY()), new THREE.Vector3())
-      if (point) startGlide(point.x, point.z, { showMarker: true })
+      if (!point) return
+      tapRay.set(ray.origin, ray.direction)
+      tapRay.far = ray.origin.distanceTo(point) + FLOOR_SLACK
+      const first = tapRay.intersectObject(environmentGroup, true).find(({ object }) => (object as THREE.Mesh).isMesh && isShown(object))
+      if (first) {
+        const up = first.face ? first.face.normal.clone().transformDirection(first.object.matrixWorld).y : 0
+        if (up < FLOOR_UP) return // a wall, a pillar's side, the ceiling: not the floor
+      }
+      startGlide(point.x, point.z, { showMarker: true })
     },
     /** Tour spots: walk to a spot and turn to face it; onArrive runs once there. */
     goToSpot: (objectId: string, onArrive?: () => void) => {
@@ -651,6 +676,20 @@ export const createPlayMovement = ({ scene, camera, mount, objectsGroup, environ
       else if (!playing) jobs.clear()
       // ── end of OPTIMISE #9b ─────────────────────────────────────────────────────────
       if (!playing || steering) glide = null
+      if (glide) {
+        const toTarget = glide.target.clone().sub(camera.position)
+        toTarget.y = 0
+        const distance = toTarget.length()
+        const step = WALK_SPEED * 1.2 * delta
+        // blocked on the way (the visitor slides along walls, but can't get round a corner): stop there
+        if (distance > step) {
+          if (distance < (glide.closest ?? Infinity) - STUCK_GAIN) {
+            glide.closest = distance
+            glide.stuckFor = 0
+          } else glide.stuckFor = (glide.stuckFor ?? 0) + delta
+        }
+        if ((glide.stuckFor ?? 0) > STUCK_TIME) glide = null
+      }
       if (glide) {
         const toTarget = glide.target.clone().sub(camera.position)
         toTarget.y = 0
