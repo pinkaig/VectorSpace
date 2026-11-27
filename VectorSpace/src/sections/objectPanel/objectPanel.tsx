@@ -74,6 +74,7 @@ export type ObjectPanelProps = {
   onAddRule: (when: ReactionWhen, choice: ReactionChoice, ruleId?: string) => string | null // returns the new rule's id
   onUpdateRule?: (ruleId: string, when: ReactionWhen, choice: ReactionChoice) => void // absent = edits aren't saved (layout test)
   onRemoveRule: (ruleId: string) => void
+  onRuleDone?: () => void // Done pressed on a saved reaction
   makeFirst? : number // "Make my first one" for this object: open a draft with  WHEN showing
   makeFirstZone?: string // set when the zone panel asked: the new reaction starts on walking into this zone
   onTryRule?: (ruleId: string) => void // a saved reaction's Try it
@@ -205,6 +206,7 @@ export function ObjectPanel(props: ObjectPanelProps) {
           onAdd={props.onAddRule}
           onUpdate={props.onUpdateRule}
           onRemove={props.onRemoveRule}
+          onDone={props.onRuleDone}
           makeFirst={props.makeFirst}
           makeFirstZone={props.makeFirstZone}
           onTryIt={props.onTryRule}

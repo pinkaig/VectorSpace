@@ -97,6 +97,8 @@ export interface CommandTimeline<T> {
   readonly canRedo: boolean
   readonly past: readonly HistoryEntry<T>[]
   readonly future: readonly HistoryEntry<T>[]
+  readonly undoLabel: string | undefined // the step Undo would take back, read without cloning any state
+  readonly redoLabel: string | undefined // the step Redo would put back, read without cloning any state
   commit(label: string, state: T): CommandTimeline<T>
   undo(): CommandTimeline<T>
   redo(): CommandTimeline<T>
@@ -117,6 +119,8 @@ export const createCommandTimeline = <T>(
     get canRedo() { return future.length > 0 },
     get past() { return past.map((entry) => ({ ...entry, state: clone(entry.state) })) },
     get future() { return future.map((entry) => ({ ...entry, state: clone(entry.state) })) },
+    get undoLabel() { return past.at(-1)?.label },
+    get redoLabel() { return future.at(-1)?.label },
     commit(label, state) {
       past.push({ label, state: clone(current) })
       if (past.length > limit) past.shift()
