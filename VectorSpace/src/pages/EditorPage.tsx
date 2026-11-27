@@ -811,54 +811,6 @@ export default function EditorPage({ start, preview = false }: { start?: Project
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [scene.zones])
 
-  // Things in this room: a thing is listed under the smallest zone around it, and a zone under the zone around it, like folders
-  const zoneOfThing = (objectId: string) => (scene.zones ?? []).filter((zone) => zone.objectIds?.includes(objectId)).sort((a, b) => (a.objectIds?.length ?? 0) - (b.objectIds?.length ?? 0))[0]
-  const isInnerZone = (zoneId: string) => (scene.zones ?? []).some((zone) => zone.zoneIds?.includes(zoneId))
-  const toggleZoneFold = (zoneId: string) => setFoldedZoneIds((ids) => ids.includes(zoneId) ? ids.filter((id) => id !== zoneId) : [...ids, zoneId])
-  const thingRows = buildSceneTree(scene.objects)
-  // one thing's row; under a zone it gets the zone's line down its left side, as in the prototype (`zoneDepth`: how many zones it's in)
-  const thingRow = (row: SceneTreeRow, zoneDepth: number) => (
-    <div key={row.object.id} className={[row.object.id === selectedId ? 'tree-item selected' : pickedIds.includes(row.object.id) ? 'tree-item picked' : 'tree-item', zoneDepth > 0 && 'in-zone'].filter(Boolean).join(' ')} style={{ paddingLeft: row.depth * 16, ...inZoneStyle(zoneDepth) }}>
-      <div className="tree-indent-controls">
-        <button className="tree-indent-btn" title="Outdent" disabled={row.object.parentId === undefined} onClick={() => outdentObject(row.object.id)}>⇤</button>
-        <button className="tree-indent-btn" title="Indent under previous sibling" disabled={previousSibling(scene.objects, row.object.id) === null} onClick={() => indentObject(row.object.id)}>⇥</button>
-      </div>
-      {/* tick to pick more than one thing, e.g. to wrap them in one zone */}
-      <input type="checkbox" className="tree-pick" checked={pickedIds.includes(row.object.id)} onChange={() => togglePick(row.object.id)} aria-label={`Pick ${row.object.name}`} title="Pick more than one thing" />
-      <button className="tree-item-select" onClick={(event) => (event.shiftKey ? togglePick(row.object.id) : selectOnly(row.object.id))}>
-        <span className={`object-dot ${row.object.assetKind}`} /><span className="tree-name">{row.object.name}</span>
-        <span className="tree-chevron">›</span>
-      </button>
-    </div>
-  )
-
-  // each zone it's inside moves a row in a little more
-  const inZoneStyle = (zoneDepth: number): CSSProperties => (zoneDepth > 0 ? { marginLeft: zoneDepth * 10, width: `calc(100% - ${zoneDepth * 10}px)` } : {})
-  // a zone's folder row, then (unless folded) the zones inside it and its own things
-  const zoneRow = (zone: ZoneDefinition, zoneDepth: number): ReactNode => {
-    const innerZones = (scene.zones ?? []).filter((item) => zone.zoneIds?.includes(item.id))
-    const things = thingRows.filter((row) => zoneOfThing(row.object.id)?.id === zone.id)
-    const folded = foldedZoneIds.includes(zone.id)
-    const count = innerZones.length + things.length // what's directly inside, as in the prototype
-    return (
-      <Fragment key={zone.id}>
-        <div className={[zone.id === selectedZoneId ? 'tree-item selected' : 'tree-item', zoneDepth > 0 && 'in-zone'].filter(Boolean).join(' ')} style={inZoneStyle(zoneDepth)}>
-          <button className="tree-fold" onClick={() => toggleZoneFold(zone.id)} aria-expanded={!folded} aria-label={folded ? `Open ${zone.name}` : `Fold ${zone.name}`}>{folded ? <ChevronRight size={14} /> : <ChevronDown size={14} />}</button>
-          {/* tick zones (and things) then press Zone to wrap them in a bigger zone */}
-          <input type="checkbox" className="tree-pick" checked={pickedZoneIds.includes(zone.id)} onChange={() => togglePickZone(zone.id)} aria-label={`Pick ${zone.name}`} title="Pick to put inside a bigger zone" />
-          <button className="tree-item-select" onClick={(event) => (event.shiftKey ? togglePickZone(zone.id) : selectZone(zone.id))}>
-            <span className="object-dot zone" /><span className="tree-name">{zone.name}</span>
-            <span className="tree-count" title={`${count} inside this zone`}>{count}</span>
-            {zone.locked && <Lock size={11} aria-label="Locked by your teacher" />}
-            <span className="tree-chevron">›</span>
-          </button>
-        </div>
-        {!folded && innerZones.map((inner) => zoneRow(inner, zoneDepth + 1))}
-        {!folded && things.map((row) => thingRow(row, zoneDepth + 1))}
-      </Fragment>
-    )
-  }
-
   // a card the teacher assigned, clicked in the mission brief: go to its thing, on Info
   const openCardTask = (objectId: string) => {
     const room = project.scenes.find((item) => item.objects.some((object) => object.id === objectId))
@@ -1255,7 +1207,7 @@ export default function EditorPage({ start, preview = false }: { start?: Project
                           ><ChevronDown size={14} strokeWidth={2.6} /></button>
                           {/* tick zones (and things) then press Zone to wrap them in a bigger zone */}
                           <input type="checkbox" className="tree-pick" checked={pickedZoneIds.includes(zone.id)} onChange={() => togglePickZone(zone.id)} aria-label={`Pick ${zone.name}`} title="Pick to put inside a bigger zone" />
-                          <button className="tree-item-select" onClick={() => selectZone(zone.id)}>
+                          <button className="tree-item-select" onClick={(event) => (event.shiftKey ? togglePickZone(zone.id) : selectZone(zone.id))}>
                             <span className="object-dot zone" /><span className="tree-name">{zone.name}</span>
                             {row.count > 0 && <span className="tree-count" title={`${row.count} inside this zone`}>{row.count}</span>}
                           </button>
