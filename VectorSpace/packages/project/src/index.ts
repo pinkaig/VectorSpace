@@ -23,7 +23,7 @@
  * @members
  * Objects and rooms: AssetKind, TransformData, SceneObject, SceneData, ProjectData,
  * EnvironmentDefinition, environmentLibrary, findEnvironment, CameraPose,
- * RoomSurfaces, RoomCell, SuggestedSpot, TourStopSetting.
+ * RoomSurfaces, RoomMusic, RoomCell, SuggestedSpot, TourStopSetting.
  * Zones and rules: ZoneShape, ZoneDefinition, ActionSpec, InteractionRule.
  * Audio: ChannelId, AudioAssetMeta, AudioSettings, defaultAudioSettings.
  * Attachments and cards: MediaKind, AssetRefKind, Attachment (audio/text/image/video),
@@ -244,6 +244,8 @@ export interface SceneData {
   layout?: RoomCell
   // Wall and floor style picked in "Your rooms" defaults to the model looks
   surfaces?: RoomSurfaces
+  // Background music picked in "Your rooms" > Music, played in Play. Absent = no music
+  music?: RoomMusic
   // Numbered spots the teacher suggests on the floor ("Put an exhibit here"); students see
   // them while they build. Absent = none. Their number is their place in this list.
   spots?: SuggestedSpot[]
@@ -265,6 +267,12 @@ export interface SuggestedSpot {
 export interface RoomSurfaces {
   walls: string
   floor: string
+}
+
+/** A room's background music: a track id from content/roomMusic.ts (null = no music), and how loud. */
+export interface RoomMusic {
+  track: string | null
+  volume: 'Quiet' | 'Normal' | 'Loud'
 }
 
 export interface RoomCell {

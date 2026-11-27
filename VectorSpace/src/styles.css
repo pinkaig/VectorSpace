@@ -1553,6 +1553,8 @@ button:disabled {
   border: 1px dashed var(--accent);
   background: var(--accent);
 }
+/* the card whose thing is following the pointer, waiting to be placed */
+.asset-card.is-placing { border: 1.5px solid var(--purple-500, #5b4bdb); background: var(--purple-50, #f1effd); }
 .asset-preview {
   width: 38px;
   height: 38px;
@@ -2142,41 +2144,9 @@ button:disabled {
   height: 14px;
   border-width: 2px;
 }
-.viewport-face-header {
-  position: absolute;
-  top: 12px;
-  left: 50%;
-  transform: translateX(-50%);
-  display: flex;
-  align-items: baseline;
-  gap: 8px;
-  padding: 5px 12px;
-  border: 1px solid var(--secondary-main1);
-  border-radius: 5px;
-  background: rgba(9, 15, 19, 0.8);
-  font-family: var(--font-body);
-  text-transform: uppercase;
-  white-space: nowrap;
-  pointer-events: none;
-  animation: viewport-face-header-in 160ms ease-out;
-}
-.viewport-face-header-name {
-  color: #f4c94f;
-  font-size: 13px;
-  font-weight: 700;
-  letter-spacing: 0.12em;
-}
-.viewport-face-header-projection {
-  color: #9fe4d7;
-  font-size: 9px;
-  letter-spacing: 0.08em;
-}
-@keyframes viewport-face-header-in {
+@keyframes viewport-notice-in {
   from { opacity: 0; transform: translate(-50%, -4px); }
   to { opacity: 1; transform: translate(-50%, 0); }
-}
-@media (prefers-reduced-motion: reduce) {
-  .viewport-face-header { animation: none; }
 }
 /* "Walk up to the door to go to …": Play, a far door clicked while walking */
 .viewport-door-notice {
@@ -2193,7 +2163,7 @@ button:disabled {
   font-size: 14px;
   font-weight: 600;
   pointer-events: none;
-  animation: viewport-face-header-in 160ms ease-out;
+  animation: viewport-notice-in 160ms ease-out;
 }
 .viewport-overlay {
   position: absolute;
@@ -3233,7 +3203,9 @@ button:disabled {
   align-items: center;
   gap: 12px;
   box-sizing: border-box;
-  width: min(400px, calc(100% - 32px));
+  width: max-content;
+  min-width: min(400px, calc(100% - 32px));
+  max-width: calc(100% - 32px);
   padding: 6px;
   border: 1px solid var(--border);
   border-radius: 14px;
@@ -3251,6 +3223,235 @@ button:disabled {
 }
 .play-tour-prev { background: #f1f0fa; color: var(--text-main); }
 .play-tour-next { background: #2f5fd0; color: var(--White); }
+/* every spot seen: the tick that opens "That's everything in this room" */
+.play-tour-done { background: #1f7a4d; color: var(--White); }
+.play-tour-done:hover { background: #18663f; }
+/* LOOK CLOSER beside the arrows, set off by a line */
+.play-tour-nav button.play-tour-closer {
+  width: auto;
+  height: 48px;
+  gap: 8px;
+  display: inline-flex;
+  align-items: center;
+  margin-left: 4px;
+  padding: 0 16px;
+  border: 1px solid #B9D3F2;
+  background: #EAF3FE;
+  color: #1B4A91;
+  font: inherit;
+  font-weight: 700;
+  white-space: nowrap;
+  box-shadow: -13px 0 0 -12px var(--border);
+}
+.play-tour-nav button.play-tour-closer:hover { background: #DCEBFC; }
+
+/* THAT'S EVERYTHING IN THIS ROOM: over the room, which is dimmed behind it */
+.play-finished-backdrop {
+  position: absolute;
+  inset: 0;
+  z-index: 20;
+  display: grid;
+  place-items: center;
+  padding: 16px;
+  background: rgba(30, 24, 60, 0.45);
+}
+.play-finished {
+  width: min(388px, 100%);
+  box-sizing: border-box;
+  padding: 24px;
+  border-radius: 18px;
+  background: var(--White);
+  box-shadow: 0 18px 48px rgba(20, 14, 50, 0.28);
+}
+.play-finished-tick {
+  display: grid;
+  place-items: center;
+  width: 48px;
+  height: 48px;
+  margin-bottom: 14px;
+  border-radius: 50%;
+  background: #e3f4ea;
+  color: #1f7a4d;
+}
+.play-finished h2 { margin: 0 0 6px; font-size: 21px; }
+.play-finished p { margin: 0 0 18px; color: var(--text-secondary, #5b5875); }
+.play-finished button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  height: 44px;
+  border-radius: var(--radius-btn, 10px);
+  font: inherit;
+  font-weight: 700;
+  cursor: pointer;
+}
+.play-finished-next { width: 100%; margin-bottom: 8px; border: none; background: #1f7a4d; color: var(--White); }
+.play-finished-next:hover { background: #18663f; }
+.play-finished-row { display: flex; gap: 8px; }
+.play-finished-row button { flex: 1; border: 1px solid var(--border); background: var(--White); color: var(--text-main); }
+.play-finished-row button:hover { background: #f6f5fc; }
+
+/* LOOK CLOSER (InspectView): the exhibit on its own, its card beside it, the View bar below */
+.inspect-view {
+  position: absolute;
+  inset: 0;
+  z-index: 30;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  border-radius: inherit;
+  background: radial-gradient(circle at 42% 48%, #ffffff 0%, #f1eefb 38%, #ddd6f3 100%);
+  color: var(--text-main, #1e1b3a);
+}
+.inspect-back-row {
+  position: absolute;
+  top: 16px;
+  left: 16px;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.inspect-back {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 44px;
+  padding: 0 16px 0 12px;
+  border: none;
+  border-radius: 12px;
+  background: #1e1b3a;
+  color: #fff;
+  font: inherit;
+  font-weight: 800;
+  cursor: pointer;
+}
+.inspect-back:hover { background: #2d2856; }
+.inspect-back:focus-visible { outline: 3px solid var(--purple-500, #5b4bdb); outline-offset: 2px; }
+.inspect-esc { font-size: 13px; color: #6d688a; }
+/* Play's sound controls, top right (styled by .play-banner, as in Play) */
+.inspect-sound {
+  position: absolute;
+  top: 16px;
+  right: 16px;
+  z-index: 2;
+  padding: 6px 14px 6px 6px;
+}
+.inspect-esc kbd {
+  padding: 2px 6px;
+  border: 1px solid #ddd8ef;
+  border-radius: 6px;
+  background: #fff;
+  color: #1e1b3a;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 700;
+}
+/* the spot bar (Tour spots) or the exhibit's name, top middle */
+.inspect-nav {
+  align-self: center;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: min(340px, calc(100% - 340px));
+  min-width: 240px;
+  margin-top: 16px;
+  padding: 6px;
+  border-radius: 16px;
+  background: #fff;
+  box-shadow: 0 6px 20px rgba(40, 32, 90, 0.1);
+}
+.inspect-nav-name { justify-content: center; padding: 12px 18px; width: auto; }
+.inspect-nav button {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 48px;
+  height: 48px;
+  border: 1px solid #ddd8ef;
+  border-radius: 12px;
+  background: #fff;
+  color: #1e1b3a;
+  cursor: pointer;
+}
+.inspect-nav button.inspect-nav-next { border: none; background: #2f5fd0; color: #fff; }
+.inspect-nav button:disabled { opacity: 0.4; cursor: default; }
+.inspect-nav-spot { flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: center; }
+.inspect-nav-spot span { color: #2f5fd0; font-size: 12px; font-weight: 800; letter-spacing: 0.06em; text-transform: uppercase; }
+.inspect-nav strong { max-width: 100%; overflow: hidden; font-size: 19px; text-overflow: ellipsis; white-space: nowrap; }
+/* the exhibit in the middle of the whole view, its card floating on the right over it */
+.inspect-main {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+}
+.inspect-stage { position: absolute; inset: 0; cursor: grab; }
+.inspect-stage:active { cursor: grabbing; }
+.inspect-stage canvas { display: block; touch-action: none; }
+.inspect-info {
+  position: absolute;
+  top: 50%;
+  right: clamp(16px, 5%, 96px);
+  transform: translateY(-50%);
+  width: min(370px, 36%);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  max-height: calc(100% - 24px);
+  overflow: auto;
+  box-sizing: border-box;
+  padding: 18px;
+  border-radius: 18px;
+  background: #fff;
+  box-shadow: 0 10px 30px rgba(40, 32, 90, 0.12);
+}
+.inspect-info-kind { color: #2f5fd0; font-size: 12px; font-weight: 800; letter-spacing: 0.06em; text-transform: uppercase; }
+.inspect-info h2 { margin: 0; font-size: 20px; line-height: 1.25; }
+.inspect-info p { margin: 0; color: #5b5875; font-size: 14px; line-height: 1.5; }
+/* the View bar, bottom middle */
+.inspect-views {
+  align-self: center;
+  z-index: 2;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  align-items: center;
+  gap: 4px;
+  margin: 0 16px 16px;
+  padding: 6px 10px;
+  border-radius: 14px;
+  background: #fff;
+  box-shadow: 0 6px 20px rgba(40, 32, 90, 0.1);
+}
+.inspect-views-label { margin-right: 6px; color: #6d688a; font-size: 14px; font-weight: 700; }
+.inspect-view-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 40px;
+  padding: 0 12px;
+  border: none;
+  border-radius: 10px;
+  background: transparent;
+  color: #1e1b3a;
+  font: inherit;
+  font-weight: 800;
+  cursor: pointer;
+}
+.inspect-view-btn:hover { background: #f1eefb; }
+.inspect-view-btn.on { background: #5b4bdb; color: #fff; }
+.inspect-views-hint { margin-left: 6px; padding-left: 12px; border-left: 1px solid #e6e2f4; color: #6d688a; font-size: 14px; }
+.inspect-views-hint b { color: #1e1b3a; }
+@media (max-width: 760px) {
+  /* narrow: the exhibit above, its card below it */
+  .inspect-main { display: flex; flex-direction: column; padding: 0 16px; }
+  .inspect-stage { position: relative; inset: auto; flex: 1; min-height: 200px; }
+  .inspect-info { position: static; transform: none; width: auto; max-height: 40vh; }
+  .inspect-nav { width: calc(100% - 32px); }
+  .inspect-back-row { position: static; margin: 12px 16px 0; }
+}
 .play-tour-nav button:disabled { cursor: default; }
 .play-tour-spot { flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: center; }
 .play-tour-spot span {

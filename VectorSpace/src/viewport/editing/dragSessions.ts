@@ -41,6 +41,12 @@ export interface DragSessionsInput {
   getSnap?: () => boolean;
   /** The floor grid's centre ([x, z]); ? in the code means [0,0] by default which is the world origin */
   getGridOrigin?: () => [number, number];
+  /**
+   * Where a thing being moved may go, from where it is (`from`) toward where the pointer takes it
+   * (`to`), both in world space: stops it at a boundary like a wall (placementController). Absent:
+   * it goes wherever the pointer does.
+   */
+  constrainMove?: (id: string, from: THREE.Vector3, to: THREE.Vector3) => THREE.Vector3;
 }
 
 export interface AxisDragParams {
@@ -83,11 +89,17 @@ export interface FreeDragParams {
 // params captured once when the uniform-scale handle is grabbed
 export interface UniformScaleDragParams {
   id: string;
-  origin: THREE.Vector3;
-  cameraForward: THREE.Vector3;
-  grabDistance: number;
+  /** where on screen (window pixels) the handle was grabbed */
+  startX: number;
+  startY: number;
   startScale: [number, number, number];
 }
+
+// Uniform scale: dragging this many pixels right (or up) doubles the size, as many left (or
+// down) halves it. Measured on screen, not from the object's middle: the handle sits ON the
+// middle, so a distance from there started near zero and any small move blew the size up.
+const UNIFORM_SCALE_DOUBLE_PX = 200;
+const UNIFORM_SCALE_MIN_RATIO = 0.05; // never shrinks to nothing (or inside out)
 
 /**
  * Creates a drag-session manager holding all five transform drag types
@@ -110,6 +122,7 @@ export const createDragSessions = (input: DragSessionsInput) => {
     gizmoGroup,
     getPointer,
     callbacks,
+    constrainMove,
   } = input;
   const snapping = () => input.getSnap?.() ?? false;
 
@@ -285,11 +298,13 @@ export const createDragSessions = (input: DragSessionsInput) => {
       );
       const mesh = objectsGroup.getObjectByName(axisDragging.id);
       if (mesh) {
-        const local = toLocalPosition(mesh, next);
+        // stopped at a boundary (in front of a door, off the floor) like a wall
+        const allowed = constrainMove ? constrainMove(axisDragging.id, mesh.getWorldPosition(new THREE.Vector3()), next) : next;
+        const local = toLocalPosition(mesh, allowed);
         lastAxisDragPosition = [local.x, local.y, local.z];
         mesh.position.copy(local);
-      }
-      gizmoGroup.position.copy(next);
+        gizmoGroup.position.copy(allowed);
+      } else gizmoGroup.position.copy(next);
       return;
     }
     if (scaleDragging) {
@@ -383,20 +398,13 @@ export const createDragSessions = (input: DragSessionsInput) => {
       return;
     }
     if (uniformScaleDragging) {
-      getPointer(event);
-      raycaster.setFromCamera(pointer, activeCamera.current);
-      const plane = new THREE.Plane().setFromNormalAndCoplanarPoint(
-        uniformScaleDragging.cameraForward,
-        uniformScaleDragging.origin,
-      );
-      const hitPoint = new THREE.Vector3();
-      // Camera-parallel ray this frame, skip rather than jump.
-      if (!raycaster.ray.intersectPlane(plane, hitPoint)) return;
-      const currentDistance = hitPoint.distanceTo(uniformScaleDragging.origin);
-      // Clamp so it can't invert or vanish.
+      // right and up grow it, left and down shrink it; back where it started is the start size
+      const moved =
+        event.clientX - uniformScaleDragging.startX -
+        (event.clientY - uniformScaleDragging.startY);
       const rawRatio = Math.max(
-        0.05,
-        currentDistance / uniformScaleDragging.grabDistance,
+        UNIFORM_SCALE_MIN_RATIO,
+        Math.pow(2, moved / UNIFORM_SCALE_DOUBLE_PX),
       );
       // with Snap on, the whole object grows in steps of 0.25 of its original size; all three
       // axes keep their proportions
@@ -420,11 +428,13 @@ export const createDragSessions = (input: DragSessionsInput) => {
       dragPoint.copy(snapPosition(dragPoint));
       const mesh = objectsGroup.getObjectByName(dragging.id);
       if (mesh) {
-        const local = toLocalPosition(mesh, dragPoint);
+        // stopped at a boundary (in front of a door, off the floor) like a wall
+        const allowed = constrainMove ? constrainMove(dragging.id, mesh.getWorldPosition(new THREE.Vector3()), dragPoint) : dragPoint;
+        const local = toLocalPosition(mesh, allowed);
         lastDragPosition = [local.x, local.y, local.z];
         mesh.position.copy(local);
-      }
-      gizmoGroup.position.copy(dragPoint);
+        gizmoGroup.position.copy(allowed);
+      } else gizmoGroup.position.copy(dragPoint);
     }
   };
 

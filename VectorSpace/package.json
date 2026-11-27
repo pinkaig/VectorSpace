@@ -44,6 +44,7 @@
     "react-dom": "19.1.0",
     "react-router": "7.18.4",
     "three": "0.177.0",
+    "three-mesh-bvh": "^0.10.0",
     "typescript": "5.8.3",
     "vite": "6.3.5"
   },

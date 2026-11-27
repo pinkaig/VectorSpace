@@ -92,6 +92,8 @@ export type ObjectPanelProps = {
   mediaChoices?: MediaChoice[]
   onUploadMedia?: (file: File) => Promise<MediaChoice | { error: string }>
   onAddMediaLink?: (url: string) => MediaChoice | { error: string }
+  // takes a picture or video the editor added out of the library (the picker's remove button)
+  onRemoveMedia?: (assetId: string) => void
   onSaveCard?: (input: CardInput) => string | null
   onRemoveCard?: () => void
   video?: { attachmentId?: string; assetId: string; label: string } | null
@@ -106,9 +108,9 @@ const tabs = [
 ] as const
 
 const tools: { tool: ObjectPanelTool; label: string; hint: string }[] = [
-  { tool: 'move', label: 'Move', hint: 'Drag the coloured arrows. The yellow square slides it along the floor.' },
+  { tool: 'move', label: 'Move', hint: 'Drag a coloured arrow to move it one way, or the white ball to move it freely.' },
   { tool: 'rotate', label: 'Rotate', hint: 'Drag the green ring to spin it around.' },
-  { tool: 'scale', label: 'Size', hint: 'Drag a white corner to make it bigger or smaller.' },
+  { tool: 'scale', label: 'Size', hint: 'Drag the white cube up or right to make it bigger, down or left to make it smaller. The coloured handles stretch it one way.' },
 ]
 
 // X, Y and Z keep the colours of the 3D view's axes: red, green, blue
@@ -185,7 +187,7 @@ export function ObjectPanel(props: ObjectPanelProps) {
           cardRule={props.infoCardId ? cardReaction(props.rules, props.infoCardId) : undefined}
           video={props.video ?? null}
           mediaChoices={props.mediaChoices ?? []}
-          addMedia={{ upload: props.onUploadMedia, link: props.onAddMediaLink }}
+          addMedia={{ upload: props.onUploadMedia, link: props.onAddMediaLink, remove: props.onRemoveMedia }}
           cardTasks={props.cardTasks ?? []}
           onSaveCard={props.onSaveCard}
           onRemoveCard={props.onRemoveCard}

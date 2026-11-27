@@ -24,16 +24,37 @@
  * Larger system guide: https://github.com/gsherman01/Project5_Team17_DoReMi-yaki/wiki/Viewport
  * Links point at the project wiki; migration is still in progress.
  */
-import { useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
-import { ChevronLeft, ChevronRight } from "lucide-react";
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type PointerEvent as ReactPointerEvent } from "react";
+import { Check, ChevronLeft, ChevronRight, ZoomIn } from "lucide-react";
 import AudioControls from "./AudioControls";
+import { useRoomMusic } from "./useRoomMusic";
+import InspectView, { type InspectInfo } from "./InspectView";
+import { isVideoPlaying, pauseAllVideos, setVideoVolume, subscribeVideoPlaying } from "./videoPlayback";
+import type * as THREE from "three";
 import Viewport, { type PlayMove, type ViewportHandle } from "../viewport/Viewport";
-import { ProjectData, type CameraPose, type InteractionRule } from "../project/model";
+import { ProjectData, type CameraPose, type InteractionRule, type SceneObject, type TextAttachment } from "../project/model";
 import { AssetGate } from "../content/AssetGate";
 // import { interactiveObjects } from "./builtInInteractions"; // for the switched-off hotspot keyboard buttons
 import { isTypingTarget } from "../viewport/viewportTypes";
 import { doorsFor, OPPOSITE_SIDE, type RoomSide } from "../editor/roomLayout";
 import { tourStopsFor } from "../editor/tourStops";
+
+// how loud the room's music stays while Look closer is open (1 = as it was)
+const LOOK_CLOSER_MUSIC = 0.35;
+
+// what Look closer shows beside an exhibit: its fact card (with the card's picture or video, its
+// title and its words without markup), else the video on it, else nothing
+const inspectInfoFor = (project: ProjectData, object: SceneObject | undefined): InspectInfo | undefined => {
+  const card = object?.attachments?.find((item): item is TextAttachment => item.kind === "text" && item.presentation.mode === "card");
+  if (card) {
+    const asset = (project.textAssets ?? []).find((item) => item.assetId === card.assetId);
+    const text = asset?.content.replace(/[#*_>`~[\]]/g, "").replace(/\s+/g, " ").trim() || undefined;
+    const media = card.presentation.media;
+    return { kind: media?.kind === "video" ? "video" : media ? "picture" : "card", title: card.presentation.title ?? asset?.title, media, text };
+  }
+  const video = object?.attachments?.find((item) => item.kind === "video");
+  return video ? { kind: "video", media: { kind: "video", assetId: video.assetId } } : undefined;
+};
 
 interface RuntimeViewProps {
   project: ProjectData;
@@ -67,6 +88,10 @@ const DOOR_CHIP_STACK = 52;
 const DOOR_NEAR = 3;
 // how far below the top of the view (px) a chip over a door stops, clear of the Play bars
 const DOOR_CHIP_TOP = 72;
+// Tour spots: a door in view with its label cut off: its label sits this far above the door's
+// top, and no higher than this (clear of the tour bar along the top of the view)
+const DOOR_CHIP_GAP = 10;
+const TOUR_DOOR_CHIP_TOP = 96;
 
 const VOLUME_KEY = "vectorspace-visitor-volume";
 const MUTED_KEY = "vectorspace-visitor-muted";
@@ -169,9 +194,25 @@ export default function RuntimeView({ project, onExit, title, exitLabel = "Back 
 
   useEffect(() => writeStored(VOLUME_KEY, String(volume)), [volume]);
   useEffect(() => writeStored(MUTED_KEY, String(muted)), [muted]);
+  // the cards' videos (YouTube and uploaded) follow the same slider and Sound on/off; back to full
+  // volume when Play closes, for the editor's card preview
+  useEffect(() => setVideoVolume(volume, muted), [volume, muted]);
+  useEffect(() => () => setVideoVolume(1, false), []);
   const [moveBy, setMoveBy] = useState<PlayMove>("tap");
   // the tour spot the visitor is at; -1 = not at one yet (just arrived in the room, or restarted)
   const [spotIndex, setSpotIndex] = useState(-1);
+  // the tour spots of this room the visitor has been to (by exhibit), for the tick at the end
+  const [seen, setSeen] = useState<string[]>([]);
+  // the "That's everything in this room" card, shown from the tick
+  const [finished, setFinished] = useState(false);
+  // the rooms visited in this Play, so "Go to" offers a new one first
+  const [roomsVisited, setRoomsVisited] = useState<string[]>([]);
+  // LOOK CLOSER: the exhibit shown on its own over the room (InspectView), or null
+  const [inspecting, setInspecting] = useState<{ objectId: string; thing: THREE.Object3D; name: string; info?: InspectInfo } | null>(null);
+  // this room's background music ("Your rooms" > Music), under the visitor's volume and mute: off
+  // while a card's video plays, and turned down while Look closer is open
+  const videoPlaying = useSyncExternalStore(subscribeVideoPlaying, isVideoPlaying);
+  useRoomMusic(scene.music, volume, muted, videoPlaying ? 0 : inspecting ? LOOK_CLOSER_MUSIC : 1);
   const moveByRef = useRef(moveBy);
   moveByRef.current = moveBy;
   // A mouse (PC) gets first-person Walk and no joystick; touch screens drag and use the stick.
@@ -194,8 +235,33 @@ export default function RuntimeView({ project, onExit, title, exitLabel = "Back 
     const next = Math.max(0, Math.min(spots.length - 1, index));
     setSpotIndex(next);
     atSpotRef.current = { sceneId: scene.id, objectId: spots[next].objectId };
+    setSeen((current) => (current.includes(spots[next].objectId) ? current : [...current, spots[next].objectId]));
     viewportRef.current?.goToSpot(spots[next].objectId);
   };
+  // Look closer at an exhibit: a copy of it on its own, to turn and zoom (InspectView)
+  const lookCloser = (objectId: string) => {
+    const thing = viewportRef.current?.inspectCopyOf(objectId);
+    if (!thing) return;
+    pauseAllVideos(); // a card's video stops while the visitor looks closer
+    const object = scene.objects.find((item) => item.id === objectId);
+    setInspecting({ objectId, thing, name: object?.name ?? "Exhibit", info: inspectInfoFor(project, object) });
+  };
+  // Esc closes the "That's everything" card (taken before Play's own Esc, which leaves Play)
+  useEffect(() => {
+    if (!finished) return;
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key !== "Escape") return;
+      event.stopImmediatePropagation();
+      setFinished(false);
+    };
+    window.addEventListener("keydown", onKey, true);
+    return () => window.removeEventListener("keydown", onKey, true);
+  }, [finished]);
+  // every tour spot of this room has been visited: the tick, and the card it opens
+  const allSeen = spots.length > 0 && spots.every((item) => seen.includes(item.objectId));
+  const firstUnseen = spots.findIndex((item) => !seen.includes(item.objectId));
+  // the room "Go to" offers at the end: one not visited yet in this Play, else the first door's
+  const nextRoom = doors.find((door) => !roomsVisited.includes(door.sceneId)) ?? doors[0];
   const leaveSpot = () => {
     setSpotIndex(-1);
     atSpotRef.current = null;
@@ -216,9 +282,21 @@ export default function RuntimeView({ project, onExit, title, exitLabel = "Back 
   }, [spots]);
 
   const chooseMove = (mode: PlayMove) => {
+    // leaving Tour spots: the tour's card closes (it belonged to the spot), so Walk or Tap to go
+    // starts free to move and look around
+    if (moveBy === "tour" && mode !== "tour") viewportRef.current?.closeCards();
     setMoveBy(mode);
-    // a tour starts by walking to spot 1, the first exhibit
-    if (mode === "tour") goToSpot(0);
+    // Walk with a mouse starts looking around with the crosshair straight away (no click on the view needed)
+    if (mode === "walk" && hasMouse) viewportRef.current?.lookAround();
+    // a tour starts at the exhibit the visitor was dealing with in Walk or Tap to go (its card
+    // open, or the one in view), else at spot 1
+    if (mode === "tour") {
+      const here = moveBy === "tour" ? null : viewportRef.current?.spotInView(spots.map((item) => item.objectId)) ?? null;
+      const index = here ? spots.findIndex((item) => item.objectId === here) : -1;
+      setSeen([]);
+      goToSpot(index >= 0 ? index : 0);
+    }
+    setFinished(false);
   };
 
   // OPTIMISE #9a (see playMovement.ts): start working out the room's tour spots as soon as it
@@ -235,6 +313,11 @@ export default function RuntimeView({ project, onExit, title, exitLabel = "Back 
   // other ways of moving start at the door until the visitor goes to spot 1 themselves.
   // (goToSpot waits for the room's exhibits to load.)
   useEffect(() => {
+    // a new room: its tour starts fresh, and it counts as visited
+    setSeen([]);
+    setFinished(false);
+    setInspecting(null);
+    setRoomsVisited((current) => (current.includes(scene.id) ? current : [...current, scene.id]));
     if (moveByRef.current === "tour" && spots.length > 0) goToSpot(0);
     else leaveSpot();
     // only when the room changes, not when its spots do
@@ -270,7 +353,7 @@ export default function RuntimeView({ project, onExit, title, exitLabel = "Back 
     };
   }, [onExit, escapeExits]);
 
-  // Tour markers sit on the floor, so they're re-placed every frame as the visitor moves
+  // Tour spot numbers float above their exhibits (in place of the hotspot dots), so they are re-placed every frame as the visitor moves
   // and looks; hidden while behind the visitor.
   const markerRefs = useRef<(HTMLButtonElement | null)[]>([]);
   // Tour spots can't turn to look, so a door out of view has its label pinned to the edge of
@@ -310,6 +393,16 @@ export default function RuntimeView({ project, onExit, title, exitLabel = "Back 
           chip.style.transform = `translate(${x}px, ${y}px) translate(-50%, -50%)`;
           return;
         }
+        // Tour spots: some of the door can be seen but its label can't (cut off at the top):
+        // pinned just above the part in view, kept inside the view and below the top bars
+        if (point.doorTop) {
+          chip.dataset.edge = "door";
+          const x = Math.min(width - DOOR_CHIP_MARGIN * 4, Math.max(DOOR_CHIP_MARGIN * 4, point.doorTop.x));
+          // (y is the label's bottom edge)
+          const y = Math.max(TOUR_DOOR_CHIP_TOP + chip.offsetHeight, point.doorTop.y - DOOR_CHIP_GAP);
+          chip.style.transform = `translate(${x}px, ${y}px) translate(-50%, -100%)`;
+          return;
+        }
         // to the side or behind: pinned to that edge of the screen
         const turn = point.turn;
         const edge = Math.abs(turn) > DOOR_BEHIND ? "bottom" : turn > 0 ? "right" : "left";
@@ -332,7 +425,8 @@ export default function RuntimeView({ project, onExit, title, exitLabel = "Back 
         if (!marker) return;
         const point = viewportRef.current?.spotScreenPoint(spot.objectId) ?? null;
         marker.style.display = point ? "" : "none";
-        if (point) marker.style.transform = `translate(${point.x}px, ${point.y}px) translate(-50%, -50%)`;
+        // the number stands on the point above its exhibit (where its hotspot dot would be)
+        if (point) marker.style.transform = `translate(${point.x}px, ${point.y}px) translate(-50%, -100%)`;
       });
     };
     place();
@@ -397,6 +491,7 @@ export default function RuntimeView({ project, onExit, title, exitLabel = "Back 
         startAt={tryIt?.shows} // Try it shows only these things
         startPose={tryIt?.pose} // and opens on the editor's view of them
         tourFocusId={moveBy === "tour" && atSpot ? spots[spotIndex].objectId : null}
+        onLookCloser={lookCloser} // a card's Look closer: the exhibit close up, in every way of moving
       />
       </AssetGate>
       {covered && tryIt?.cover && <img className="try-it-cover" src={tryIt.cover} alt="" />}
@@ -452,7 +547,7 @@ export default function RuntimeView({ project, onExit, title, exitLabel = "Back 
 
       {!tryIt && moveBy === "tap" && (
         <div className="play-hint center">
-          <b>{hasMouse ? "Click" : "Tap"} the floor</b> to walk there · <b>drag</b> to look around · <b>{hasMouse ? "click" : "tap"} things</b> to explore
+          <b>{hasMouse ? "Click" : "Tap"} the floor</b> to walk there · <b>drag</b> to look around · <b>{hasMouse ? "click" : "tap"} a dot</b> to explore
         </div>
       )}
 
@@ -525,12 +620,74 @@ export default function RuntimeView({ project, onExit, title, exitLabel = "Back 
                 </>
               )}
             </div>
-            <button className="play-tour-next" onClick={() => goToSpot(atSpot ? spotIndex + 1 : 0)} disabled={spots.length === 0 || (atSpot && spotIndex === spots.length - 1)} aria-label="Next spot">
-              <ChevronRight size={20} />
-            </button>
+            {atSpot && spotIndex === spots.length - 1 && allSeen ? (
+              // every spot seen: the tick, which opens "That's everything in this room"
+              <button className="play-tour-done" onClick={() => setFinished(true)} aria-label="Tour done">
+                <Check size={22} strokeWidth={3} />
+              </button>
+            ) : (
+              // at the last spot with some skipped: on to the first one not seen yet
+              <button
+                className="play-tour-next"
+                onClick={() => goToSpot(!atSpot ? 0 : spotIndex === spots.length - 1 ? firstUnseen : spotIndex + 1)}
+                disabled={spots.length === 0}
+                aria-label={atSpot && spotIndex === spots.length - 1 ? "First spot not seen yet" : "Next spot"}
+              >
+                <ChevronRight size={20} />
+              </button>
+            )}
+            {atSpot && (
+              <button className="play-tour-closer" onClick={() => lookCloser(spots[spotIndex].objectId)}>
+                <ZoomIn size={18} strokeWidth={2.4} aria-hidden="true" /> Look closer
+              </button>
+            )}
           </div>
         </>
       )}
+
+      {moveBy === "tour" && finished && (
+        <div className="play-finished-backdrop">
+          <div className="play-finished" role="dialog" aria-modal="true" aria-labelledby="play-finished-title">
+            <span className="play-finished-tick"><Check size={22} strokeWidth={3} aria-hidden="true" /></span>
+            <h2 id="play-finished-title">That's everything in {scene.name}</h2>
+            <p>You visited all {spots.length} {spots.length === 1 ? "stop" : "stops"} in this room.</p>
+            {nextRoom && (
+              <button className="play-finished-next" onClick={() => { setFinished(false); goThrough(nextRoom.sceneId); }}>
+                Go to {nextRoom.label} <ChevronRight size={18} strokeWidth={2.6} aria-hidden="true" />
+              </button>
+            )}
+            <div className="play-finished-row">
+              <button onClick={() => { setFinished(false); setSeen([]); goToSpot(0); }}>Start again</button>
+              <button onClick={() => chooseMove(hasMouse ? "walk" : "tap")}>Look around freely</button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {inspecting && (() => {
+        // Tour spots: the spot bar goes on to the exhibit before or after, staying in Look closer
+        // (the visitor goes to that spot in the room behind, so Back finds them there)
+        const at = moveBy === "tour" ? spots.findIndex((item) => item.objectId === inspecting.objectId) : -1;
+        const inspectSpot = (index: number) => { goToSpot(index); lookCloser(spots[index].objectId); };
+        const nav = at >= 0 ? {
+          label: `Spot ${at + 1} of ${spots.length}`,
+          onPrev: at > 0 ? () => inspectSpot(at - 1) : undefined,
+          onNext: at < spots.length - 1 ? () => inspectSpot(at + 1) : undefined,
+        } : undefined;
+        return (
+          <InspectView
+            key={inspecting.objectId}
+            thing={inspecting.thing}
+            name={inspecting.name}
+            info={inspecting.info}
+            nav={nav}
+            backLabel={moveBy === "tour" ? "Back to tour" : "Back"}
+            // the same sound controls as Play's banner (they set the music and the card's video)
+            sound={<AudioControls volume={volume} muted={muted} onVolumeChange={setVolume} onMutedChange={setMuted} />}
+            onClose={() => setInspecting(null)}
+          />
+        );
+      })()}
     </section>
   );
 }

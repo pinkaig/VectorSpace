@@ -28,7 +28,7 @@ import { useCallback, useEffect, useState } from "react";
 import { Link, useLocation, useNavigate } from "react-router";
 import { Box } from "lucide-react";
 import { loadProject, saveProject } from "../project/serializer";
-import { defaultEnvironmentId, findEnvironment, type ProjectData } from "../project/model";
+import { defaultEnvironmentId, defaultProject, findEnvironment, type ProjectData } from "../project/model";
 import { studentRoomEnv } from "../editor/roomLayout";
 import { loadRemoteProject } from "../project/remoteProject";
 import { removeEditorScene, selectEditorScene, updateEditorScene } from "../editor/editorOperations";
@@ -120,14 +120,18 @@ type SetupStart = {
   classId?: string | null;
 };
 
-// a brand new project's start: the popup's picks over Room 1 of this browser's draft
+// a new project's rooms: one empty Room 1 in the middle of the map. Never this browser's last
+// draft, whose Room 1 still has whatever was placed in it in another project
+const blankDraft = (): ProjectData => onlyFirstRoom(defaultProject());
+
+// a brand new project's start: the popup's picks over an empty Room 1
 const newStart = (newProject: NewProject, returnedBrief?: MissionBrief, returnedDraft?: ProjectData): SetupStart => {
   const [year, month, day] = newProject.due.split("-").map(Number);
   return {
     project: { ...SAMPLE_PROJECT, title: newProject.name, className: newProject.className },
     // a cleared date box sends "", which would show as "Invalid Date": leave the due date empty instead
     brief: returnedBrief ?? { ...SAMPLE_BRIEF, due: newProject.due ? formatDueDate(new Date(year, month - 1, day)) : "" },
-    draft: returnedDraft ?? withFirstRoom(onlyFirstRoom(loadProject()), newProject.firstRoom),
+    draft: returnedDraft ?? withFirstRoom(blankDraft(), newProject.firstRoom),
     projectId: newProject.projectId,
     revision: 0,
     classId: newProject.classId,
@@ -170,7 +174,7 @@ export default function TeacherTemplateSetupPage() {
         setStart({
           project: { ...SAMPLE_PROJECT, title: row.name, className: row.class_name ?? "no class" },
           brief: returnedBrief ?? (saved ? remote.project.missionBrief : undefined) ?? SAMPLE_BRIEF,
-          draft: returnedDraft ?? (saved ? remote.project : withFirstRoom(onlyFirstRoom(loadProject()), null)),
+          draft: returnedDraft ?? (saved ? remote.project : withFirstRoom(blankDraft(), null)),
           projectId: openId,
           revision: remote.revision,
           classId: row.class_id,

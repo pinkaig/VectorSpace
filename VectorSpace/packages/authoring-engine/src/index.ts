@@ -27,7 +27,7 @@
  * HistoryEntry, CommandTimeline, createCommandTimeline (commit, undo, redo).
  * Object operations: create, duplicate, remove, reparent, transform, rename,
  * asset id, visible, enabled.
- * Scene operations: update (name, environment, start view, layout, surfaces, tour),
+ * Scene operations: update (name, environment, start view, layout, surfaces, music, tour),
  * create, set active, remove, move.
  * Attachment operations: add, remove, update, reorder (host-addressed).
  * Re-exported: the command path (command types, transform commands, executeCommand),
@@ -384,7 +384,7 @@ export const setObjectEnabled = (project: ProjectData, input: ObjectFlagInput): 
 export const updateScene = (
   project: ProjectData,
   input: SceneUpdateInput,
-  changes: Partial<Pick<ProjectData['scenes'][number], 'name' | 'environmentId' | 'startCamera' | 'layout' | 'surfaces' | 'tour'>>,
+  changes: Partial<Pick<ProjectData['scenes'][number], 'name' | 'environmentId' | 'startCamera' | 'layout' | 'surfaces' | 'music' | 'tour'>>,
 ): ObjectOperationResult => {
   const next = cloneProject(project)
   const scene = requireScene(next, input.sceneId)
