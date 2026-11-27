@@ -43,6 +43,9 @@ export const audioManifestPlugin = (): Plugin => {
 const pwaPlugin = () =>
   VitePWA({
     registerType: 'prompt',
+    // .json, not the default .webmanifest: Render's static hosting serves .webmanifest as
+    // binary/octet-stream; .json gets application/json everywhere without extra host settings
+    manifestFilename: 'manifest.json',
     injectRegister: 'script',
     includeAssets: ['favicon.ico', 'apple-touch-icon-180x180.png', 'icon.svg'],
     manifest: {
@@ -63,7 +66,7 @@ const pwaPlugin = () =>
     },
     workbox: {
       // the icons come in through includeAssets and the manifest, so they aren't globbed here
-      globPatterns: ['**/*.{js,css,html,svg,webmanifest}'],
+      globPatterns: ['**/*.{js,css,html,svg}'],
       // the standalone UI-audio prototype isn't part of the app
       globIgnores: ['prototypes/**'],
       navigateFallback: '/index.html',
