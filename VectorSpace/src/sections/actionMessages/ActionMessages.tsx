@@ -62,7 +62,8 @@ export function useActionMessages() {
 }
 
 export function ActionMessages({ messages }: { messages: readonly ActionMessage[] }) {
-  if (messages.length === 0) return null
+  // always on the page, even empty: screen readers only announce a live region that was already there when
+  // its text arrived. It takes no clicks (pointer-events: none in the CSS), so an empty one is harmless.
   return (
     <div className="action-messages" role="status" aria-live="polite">
       {messages.map((message) => (

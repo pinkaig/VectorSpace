@@ -147,9 +147,9 @@ export default function EditorPage({ start, preview = false }: { start?: Project
   // the short messages above the bottom bar: every edit, undo and redo says what it did
   const actionMessages = useActionMessages()
   // every edit keeps wrapping zones over their things, in the same undo step
-  const { project, timelineRef, commit, runCommand, resetTimeline, undo, redo } = useEditorHistory(initialProject, bumpSync, (next) => keepZonesOverThings(next, (id) => viewportRef.current?.localBoundsOf(id) ?? null), (text) => {
-    if (/^(Added a reaction|Changed .*reaction$)/.test(text)) return // a reaction saves on every pick; Done says it once instead
-    actionMessages.push(text, /^(Undid|Redid):/.test(text) ? 'undo' : /^Saved /.test(text) ? 'saved' : 'change')
+  const { project, timelineRef, commit, runCommand, resetTimeline, undo, redo, endReactionStep } = useEditorHistory(initialProject, bumpSync, (next) => keepZonesOverThings(next, (id) => viewportRef.current?.localBoundsOf(id) ?? null), (text, kind) => {
+    if (kind === 'reactionPick') return // a reaction saves on every pick; Done says it once instead
+    actionMessages.push(text, kind)
   })
   const { getToken, role } = useSession()
   const [selectedId, setSelectedId] = useState<string | null>(null)
@@ -766,7 +766,7 @@ export default function EditorPage({ start, preview = false }: { start?: Project
   const openCardTask = (objectId: string) => {
     const room = project.scenes.find((item) => item.objects.some((object) => object.id === objectId))
     if (!room) return
-    if (room.id !== scene.id) commit('Select scene', selectEditorScene(project, room.id).project)
+    if (room.id !== scene.id) commit('Went to another room', selectEditorScene(project, room.id).project)
     openTab(2)
     setSelectedId(objectId)
     setFocusRequest((count) => count + 1)
@@ -816,7 +816,7 @@ export default function EditorPage({ start, preview = false }: { start?: Project
       return
     }
     const result = wrapZone(project, { sceneId: scene.id, zoneId: `zone-${Date.now()}`, objectIds: ids, zoneIds, footprint }) // ids made the same way as makeObject's
-    commit('Wrap in a zone', result.project)
+    commit('Made a zone', result.project)
     selectZone(result.zone.id) // also clears the picks
   }
   // the Zone button: wraps the picked things, or explains how to pick them
@@ -863,15 +863,15 @@ export default function EditorPage({ start, preview = false }: { start?: Project
   const renameSelectedZone = (name: string) => {
     const trimmed = name.trim()
     if (!selectedZone || zoneLocked || !trimmed || trimmed === selectedZone.name) return
-    commit('Rename zone', renameZone(project, scene.id, selectedZone.id, trimmed).project)
+    commit('Renamed a zone', renameZone(project, scene.id, selectedZone.id, trimmed).project)
   }
   const resizeSelectedZone = (size: ZoneSize) => {
     if (!selectedZone || zoneLocked) return
-    commit('Resize zone', resizeZone(project, scene.id, selectedZone.id, size).project)
+    commit('Resized a zone', resizeZone(project, scene.id, selectedZone.id, size).project)
   }
   const removeSelectedZone = () => {
     if (!selectedZone || zoneLocked) return
-    commit('Delete zone', removeZone(project, scene.id, selectedZone.id))
+    commit('Deleted a zone', removeZone(project, scene.id, selectedZone.id))
     setSelectedZoneId(null)
   }
   // which sizes − and + may step to: never smaller than the things' floor footprint, never wider than the room
@@ -882,7 +882,7 @@ export default function EditorPage({ start, preview = false }: { start?: Project
   // the doors in this room, and going to a room (from its door or the rooms pop-up)
   const roomDoors = useMemo(() => doorsFor(project, scene), [project, scene])
   const openRoom = (id: string) => {
-    commit('Select scene', selectEditorScene(project, id).project)
+    commit('Went to another room', selectEditorScene(project, id).project)
     setSelectedId(null)
   }
   // a picked spot belongs to its room: changing rooms lets it go
@@ -1261,7 +1261,7 @@ export default function EditorPage({ start, preview = false }: { start?: Project
             onAddRule={addRule}
             onUpdateRule={updateRuleById}
             onRemoveRule={removeRuleById}
-            onRuleDone={() => showToast(`Saved ${panelObject.name}'s reaction`, 'saved')} // picks save as they go, but only Done says so
+            onRuleDone={() => { endReactionStep(); showToast(`Saved ${panelObject.name}'s reaction`, 'saved') }} // picks save as they go, but only Done says so; the next reaction gets its own undo step
             makeFirst={makeFirst?.objectId === selectedId ? makeFirst.key : undefined} // selectedId is state, so no ref read
             makeFirstZone={makeFirst?.objectId === selectedId ? makeFirst.zoneId : undefined} // the zone a zone-panel request starts on
             onTryRule={tryReaction}
@@ -1297,17 +1297,17 @@ export default function EditorPage({ start, preview = false }: { start?: Project
             onSaveVideo={(assetId) => {
               const result = saveObjectVideo(project, scene.id, panelObject.id, assetId)
               if (!result.ok) return result.error
-              commit('Save video', result.project) // its message says it was saved
+              commit('Saved a video', result.project) // its message says it was saved
               return null
             }}
-            onRemoveVideo={() => { commit('Remove video', removeObjectVideo(project, scene.id, panelObject.id)) }}
+            onRemoveVideo={() => { commit('Removed a video', removeObjectVideo(project, scene.id, panelObject.id)) }}
             onSaveCard={(input) => {
               const result = saveObjectInfoCard(project, scene.id, panelObject.id, input)
               if (!result.ok) return result.error
-              commit('Save info card', result.project) // its message says it was saved
+              commit('Saved an info card', result.project) // its message says it was saved
               return null
             }}
-            onRemoveCard={() => { commit('Remove info card', removeObjectCard(project, scene.id, panelObject.id)) }}
+            onRemoveCard={() => { commit('Removed an info card', removeObjectCard(project, scene.id, panelObject.id)) }}
           />
           )}
         </aside>}
