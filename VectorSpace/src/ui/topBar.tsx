@@ -12,7 +12,7 @@
  */
 /******************************************************************************/
 
-import { Box } from "lucide-react";
+import { VectorSpaceMark } from "./vectorSpaceMark";
 import type { ReactNode } from "react";
 import { SoundToggle } from "../audio";
 import { useSession } from "../session/session";
@@ -39,7 +39,7 @@ export function TopBar({ role, subline, centre, beforeAccount }: TopBarProps) {
     <header className="ui-topbar">
       {/* LEFT: logo, product name and which role this is */}
       <div className="ui-topbar-brand">
-        <div className="ui-topbar-logo"><Box size={22} /></div>
+        <div className="ui-topbar-logo"><VectorSpaceMark size={34} /></div>
         <span className="ui-topbar-name">VectorSpace</span>
         <span className={`ui-topbar-badge ui-topbar-badge-${role}`}>{BADGE[role]}</span>
       </div>

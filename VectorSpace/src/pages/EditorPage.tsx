@@ -71,6 +71,7 @@ import { isRemoteProject } from '../project/remoteProject'
 import { getProjectSyncStatus } from '../project/projectSync'
 import { markersFor, moveSpot, objectOnSpot, spotAt, SPOT_REACH } from '../editor/teacherTools'
 import { areaAround, blockedDoorwayMessage, clearedDoorwayMessage, stuckDoorwayMessage } from '../editor/placementRules'
+import { VectorSpaceMark } from '../ui/vectorSpaceMark'
 import { useStressTestKey } from '../debug/stressTest' // STRESS TEST — comment out with the call below
 
 
@@ -2038,7 +2039,7 @@ function SceneRoomPopUp({ project, roomKinds, fromTeacher, onSelectScene, onAddR
 
   return (
     <div className="rooms-anchor" ref={anchorRef}>
-      <Link to={home} className="rooms-home" title="Back to home"><Box size={20} /></Link>{/* THE CUBE: back to the home page (the editor saves as you go, so nothing is lost) */}
+      <Link to={home} className="rooms-home" title="Back to home"><VectorSpaceMark size={34} /></Link>{/* THE LOGO: back to the home page (the editor saves as you go, so nothing is lost) */}
       <button type="button" className="rooms-trigger" data-tour="rooms" onClick={() => { if (showNew) onNewSeen(); if (isOpen) closePopup(); else { setSameMusic(everyRoomSame); setIsOpen(true) } }} aria-expanded={isOpen}>{/* THE BUTTON: project name, then which room is being edited; opens "Your rooms" */}
         <span className="rooms-trigger-text">
           <strong>{project.name}</strong>

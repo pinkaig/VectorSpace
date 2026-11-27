@@ -30,9 +30,7 @@
   place-items: center;
   width: 40px;
   height: 40px;
-  border-radius: var(--radius-btn);
-  background: var(--purple-500);
-  color: var(--surface);
+  border-radius: var(--radius-btn);   /* the full-colour logo sits on the white bar; no tile */
 }
 
 .ui-topbar-name {

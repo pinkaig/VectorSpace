@@ -14,7 +14,7 @@
 
 import type { ReactNode } from "react";
 import { Link } from "react-router";
-import { Box } from "lucide-react";
+import { VectorSpaceMark } from "./vectorSpaceMark";
 import { SoundToggle } from "../audio";
 import { homePath, useSession } from "../session/session";
 import "./LandingPageTopBar.css";
@@ -45,7 +45,7 @@ export function LandingPageTopBar({
         {/* logo and name: back to the home (landing) page, e.g. from the Review or Results tab */}
         <Link to={home} className="landing-top-bar-home" title="Back to home">
           <div className="landing-top-bar-logo">
-            <Box size={22} />
+            <VectorSpaceMark size={34} />
           </div>
           <span className="landing-top-bar-name">VectorSpace</span>
         </Link>
