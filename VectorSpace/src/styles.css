@@ -1800,9 +1800,7 @@ button:disabled {
 .things-in-room .tree-name { max-width: 180px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } /* only very long names get "…" */
 .things-in-room .tree-pick { width: 16px; height: 16px; } /* the list's own tick box, a little bigger */
 .tree-pick-spacer { flex: 0 0 20px; } /* keeps names lined up on rows with no tick box */
-/* the things a zone wraps: no tick box, and an amber guide line down the zone's indent */
-.things-in-room .tree-item.in-zone .tree-pick,
-.things-in-room .tree-item.in-zone .tree-pick-spacer { display: none; }
+/* the things a zone wraps keep their tick box (picking them all picks the zone), with an amber guide line down the zone's indent */
 /* zones inside zones (PROJ5-228): each zone has a straight amber line down past what it holds,
    under its fold arrow, drawn a row at a time (renderZoneLines in EditorPage); an inner zone and
    its things sit inside the outer zone's line, like folders in folders */

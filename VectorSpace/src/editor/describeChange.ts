@@ -25,8 +25,9 @@ const names = (items: readonly { name: string }[]): string => (items.length === 
  * What a line is about, so the editor can colour it (or hold it back) without reading its words.
  * change: an ordinary edit. saved: something kept (an info card, a video).
  * reactionPick: a reaction saving as the student picks WHEN/THEN; the panel's Done announces it once instead.
+ * warn: an edit that also did something the student may not have meant (a thing left its zone, too far away).
  */
-export type ChangeKind = 'change' | 'saved' | 'reactionPick'
+export type ChangeKind = 'change' | 'saved' | 'reactionPick' | 'warn' // warn: something the student may not have meant, e.g. a thing dragged out of its zone
 // subject: for a reactionPick, the thing whose reaction it is, so history can fold a run of picks into one undo step
 export interface ChangeLine { text: string; kind: ChangeKind; subject?: string }
 const line = (text: string, kind: ChangeKind = 'change', subject?: string): ChangeLine => (subject ? { text, kind, subject } : { text, kind })
@@ -57,22 +58,73 @@ const describeThing = (before: SceneObject, after: SceneObject, objects: readonl
   }
   if (before.color !== after.color) return line(`Changed ${after.name}'s colour`)
   if (before.locked !== after.locked) return line(`${after.locked ? 'Locked' : 'Unlocked'} ${after.name}`)
+  if (!!before.ownLock !== !!after.ownLock) return line(`${after.ownLock ? 'Locked' : 'Unlocked'} ${after.name}`) // the row padlock
   return null
 }
 
-// what happened to the room's zones, or null if nothing a student would notice (a zone sliding after its things is not news)
-const describeZones = (before: readonly ZoneDefinition[], after: readonly ZoneDefinition[]): string | null => {
+// a zone made or deleted, or null
+const describeZoneSet = (before: readonly ZoneDefinition[], after: readonly ZoneDefinition[]): string | null => {
   const added = after.filter((zone) => !before.some((old) => old.id === zone.id))
   if (added.length > 0) return `Made ${names(added)}`
   const removed = before.filter((zone) => !after.some((now) => now.id === zone.id))
   if (removed.length > 0) return `Deleted ${names(removed)}`
+  return null
+}
+
+// a zone renamed, resized or locked, or null if nothing a student would notice (a zone sliding after its things is not news)
+const describeZones = (before: readonly ZoneDefinition[], after: readonly ZoneDefinition[]): string | null => {
   for (const zone of after) {
     const old = before.find((item) => item.id === zone.id)
     if (!old) continue
     if (old.name !== zone.name) return `Renamed ${old.name} to ${zone.name}`
     if (old.size !== zone.size && zone.size) return `Made ${zone.name} ${zoneSizeInfo(zone.size).label.toLowerCase()}`
+    if (!!old.ownLock !== !!zone.ownLock || !!old.locked !== !!zone.locked) return `${zone.ownLock || zone.locked ? 'Locked' : 'Unlocked'} ${zone.name}`
   }
   return null
+}
+
+// the zone a thing is in most closely: of these, the one holding the fewest things (zones inside zones)
+const innermost = (zones: readonly ZoneDefinition[]): ZoneDefinition => zones.reduce((best, zone) => ((zone.objectIds?.length ?? 0) < (best.objectIds?.length ?? 0) ? zone : best))
+
+// whether the thing, or anything it sits under, moved, turned or resized in the room (not just moved in the list)
+const movedInRoom = (id: string, before: readonly SceneObject[], after: readonly SceneObject[]): boolean => {
+  const seen = new Set<string>()
+  for (let now = after.find((item) => item.id === id); now && !seen.has(now.id); now = after.find((item) => item.id === now?.parentId)) {
+    seen.add(now.id) // guards against a parent loop in a broken save
+    const was = before.find((item) => item.id === now?.id)
+    if (!was || was.parentId !== now.parentId) return false
+    const a = was.transform, b = now.transform
+    if (changed(a.position, b.position) || changed(a.rotation, b.rotation) || changed(a.scale, b.scale)) return true
+  }
+  return false
+}
+
+/**
+ * Things that went into a zone, out of one, or from one zone to another ("Vase moved into Zone 2").
+ * A thing that left only because it was dragged too far away is a warning, with how to get it back.
+ * Null when no thing changed zones; a zone made or deleted is described before this.
+ */
+const describeZoneMoves = (beforeObjects: readonly SceneObject[], afterObjects: readonly SceneObject[], before: readonly ZoneDefinition[], after: readonly ZoneDefinition[]): ChangeLine | null => {
+  const moves: { text: string; strayName?: string }[] = []
+  for (const object of afterObjects) {
+    if (!beforeObjects.some((item) => item.id === object.id)) continue
+    const was = before.filter((zone) => zone.objectIds?.includes(object.id))
+    const now = after.filter((zone) => zone.objectIds?.includes(object.id))
+    const joined = now.filter((zone) => !was.some((old) => old.id === zone.id))
+    const left = was.filter((zone) => !now.some((item) => item.id === zone.id) && after.some((item) => item.id === zone.id)) // a deleted zone isn't "left"
+    if (joined.length > 0 && left.length > 0) moves.push({ text: `${object.name} moved from ${innermost(left).name} to ${innermost(joined).name}` })
+    else if (joined.length > 0) moves.push({ text: `${object.name} moved into ${innermost(joined).name}` })
+    else if (left.length > 0 && movedInRoom(object.id, beforeObjects, afterObjects)) moves.push({ text: `${object.name} left ${innermost(left).name}`, strayName: object.name })
+    else if (left.length > 0) moves.push({ text: `${object.name} left ${innermost(left).name}` })
+  }
+  if (moves.length === 0) return null
+  const strays = moves.filter((move) => move.strayName)
+  if (strays.length === moves.length) {
+    return strays.length === 1
+      ? line(`${strays[0].text} (too far away). Undo to put it back.`, 'warn')
+      : line(`${strays.map((move) => move.strayName).join(', ')} left their zones (too far away). Undo to put them back.`, 'warn')
+  }
+  return line(moves.length === 1 ? moves[0].text : `${moves.length} things moved zones`)
 }
 
 /** A short line for this edit and its kind; `fallback` (the edit's own name) when nothing is spotted. */
@@ -99,6 +151,11 @@ export const describeEdit = (before: ProjectData, after: ProjectData, fallback: 
     if (addedThings.length > 0) return line(`Added ${names(addedThings)}`)
     const removedThings = old.objects.filter((object) => !scene.objects.some((item) => item.id === object.id))
     if (removedThings.length > 0) return line(`Removed ${names(removedThings)}`)
+    // zones made or deleted, then things changing zones: both say more than the moves that came with them
+    const zoneSet = describeZoneSet(old.zones ?? [], scene.zones ?? [])
+    if (zoneSet) return line(zoneSet)
+    const zoneMove = describeZoneMoves(old.objects, scene.objects, old.zones ?? [], scene.zones ?? [])
+    if (zoneMove) return zoneMove
     // every thing that changed: one is named ("Moved Pedestal"), several are counted ("Changed 3 things")
     const thingLines = scene.objects
       .map((object) => {
