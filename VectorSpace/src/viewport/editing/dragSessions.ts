@@ -41,6 +41,12 @@ export interface DragSessionsInput {
   getSnap?: () => boolean;
   /** The floor grid's centre ([x, z]); ? in the code means [0,0] by default which is the world origin */
   getGridOrigin?: () => [number, number];
+  /**
+   * Where a thing being moved may go, from where it is (`from`) toward where the pointer takes it
+   * (`to`), both in world space: stops it at a boundary like a wall (placementController). Absent:
+   * it goes wherever the pointer does.
+   */
+  constrainMove?: (id: string, from: THREE.Vector3, to: THREE.Vector3) => THREE.Vector3;
 }
 
 export interface AxisDragParams {
@@ -116,6 +122,7 @@ export const createDragSessions = (input: DragSessionsInput) => {
     gizmoGroup,
     getPointer,
     callbacks,
+    constrainMove,
   } = input;
   const snapping = () => input.getSnap?.() ?? false;
 
@@ -291,11 +298,13 @@ export const createDragSessions = (input: DragSessionsInput) => {
       );
       const mesh = objectsGroup.getObjectByName(axisDragging.id);
       if (mesh) {
-        const local = toLocalPosition(mesh, next);
+        // stopped at a boundary (in front of a door, off the floor) like a wall
+        const allowed = constrainMove ? constrainMove(axisDragging.id, mesh.getWorldPosition(new THREE.Vector3()), next) : next;
+        const local = toLocalPosition(mesh, allowed);
         lastAxisDragPosition = [local.x, local.y, local.z];
         mesh.position.copy(local);
-      }
-      gizmoGroup.position.copy(next);
+        gizmoGroup.position.copy(allowed);
+      } else gizmoGroup.position.copy(next);
       return;
     }
     if (scaleDragging) {
@@ -419,11 +428,13 @@ export const createDragSessions = (input: DragSessionsInput) => {
       dragPoint.copy(snapPosition(dragPoint));
       const mesh = objectsGroup.getObjectByName(dragging.id);
       if (mesh) {
-        const local = toLocalPosition(mesh, dragPoint);
+        // stopped at a boundary (in front of a door, off the floor) like a wall
+        const allowed = constrainMove ? constrainMove(dragging.id, mesh.getWorldPosition(new THREE.Vector3()), dragPoint) : dragPoint;
+        const local = toLocalPosition(mesh, allowed);
         lastDragPosition = [local.x, local.y, local.z];
         mesh.position.copy(local);
-      }
-      gizmoGroup.position.copy(dragPoint);
+        gizmoGroup.position.copy(allowed);
+      } else gizmoGroup.position.copy(dragPoint);
     }
   };
 

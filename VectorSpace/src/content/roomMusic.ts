@@ -36,7 +36,7 @@ export const MUSIC_PACKS = [...new Set(MUSIC_TRACKS.map((track) => track.pack))]
 
 export const MUSIC_VOLUMES = ['Quiet', 'Normal', 'Loud'] as const
 /** How loud each Volume choice plays (0-1), in the preview and in Play; the visitor's own volume goes on top. */
-export const MUSIC_LEVEL: Record<RoomMusic['volume'], number> = { Quiet: 0.2, Normal: 0.5, Loud: 0.8 }
+export const MUSIC_LEVEL: Record<RoomMusic['volume'], number> = { Quiet: 0.15, Normal: 0.4, Loud: 0.7 }
 
 /** A room with no music saved: silent, at Quiet if a track is picked later. */
 export const NO_MUSIC: RoomMusic = { track: null, volume: 'Quiet' }

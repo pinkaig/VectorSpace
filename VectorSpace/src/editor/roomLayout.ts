@@ -66,6 +66,18 @@ export const freeCell = (project: ProjectData): RoomCell => {
   }
 }
 
+/**
+ * The map with a room in the middle (the lobby). Doors only join rooms side by side, and the other
+ * four cells only touch the middle, so with the middle empty the rooms are cut off from each other.
+ * If it's empty, the first room in visit order moves into it (not `avoid`, the room just moved out
+ * of it, unless it's the only one). Rooms should have their cells stored first.
+ */
+export const withLobby = (project: ProjectData, avoid?: string): ProjectData => {
+  if (project.scenes.length === 0 || roomAt(project, { x: 0, z: 0 })) return project
+  const lobby = project.scenes.find((scene) => scene.id !== avoid) ?? project.scenes[0]
+  return { ...project, scenes: project.scenes.map((scene) => (scene.id === lobby.id ? { ...scene, layout: { x: 0, z: 0 } } : scene)) }
+}
+
 export const OPPOSITE_SIDE: Record<RoomSide, RoomSide> = { north: 'south', east: 'west', south: 'north', west: 'east' }
 
 /**

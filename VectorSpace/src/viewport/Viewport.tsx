@@ -201,6 +201,8 @@ interface ViewportProps {
    * anything standing in a door's clear space is pushed straight back out of it, and
    * onClearDoorways gets the new positions (none if nothing was in the way) to save as one step.
    */
+  /** A card's Look closer for this thing, which shows it close up (RuntimeView). */
+  onLookCloser?: (objectId: string) => void
   clearDoorways?: boolean
   onClearDoorways?: (moves: { id: string; position: [number, number, number] }[], names: string[], stuck: string[]) => void
   /** The doors to the rooms beside this one, on the room's walls (roomDoors.ts). */
@@ -252,6 +254,8 @@ const VIEW_PRESET_DIRECTIONS: Record<ViewPreset, THREE.Vector3> = {
 const NO_KEYS: ReadonlySet<string> = new Set()
 
 const DOOR_NOTICE_MS = 2500
+// how far from the middle of the view an exhibit still counts as the one being looked at (radians, about 35 degrees)
+const SPOT_VIEW_ANGLE = 0.6
 
 // Fraction of the environment's height kept visible for each wall setting.
 const WALL_CUT_HEIGHT: Record<WallCut, number | null> = { full: null, half: 0.5, low: 0.12 }
@@ -366,6 +370,16 @@ export interface ViewportHandle {
   blockersOfNewDoor: (side: DoorSide) => string[]
   /** Shows a short message over the room for a moment. */
   showNotice: (text: string) => void
+  /** Look closer: a copy of a thing as it stands in the room (sharing its model), or null if it isn't there. */
+  inspectCopyOf: (objectId: string) => THREE.Object3D | null
+  /**
+   * Of these things (a room's tour spots), the one the visitor is dealing with now: the one whose
+   * card is open, else the one nearest the middle of the view, else the nearest. Null if none is
+   * in the room. For starting Tour spots from where the visitor already is.
+   */
+  spotInView: (objectIds: readonly string[]) => string | null
+  /** Closes every info card that's open (Play: leaving Tour spots for Walk or Tap to go). */
+  closeCards: () => void
   /** The room floor's height, where zone domes stand. */
   floorHeight: () => number
   /** The room floor's shorter side, so a zone is never made wider than the room. */
@@ -430,6 +444,7 @@ const Viewport = forwardRef<ViewportHandle, ViewportProps>(function Viewport(
     placeGuide = false,
     pointerReach = null,
     clearDoorways = false,
+    onLookCloser,
     onClearDoorways,
     doors,
     onDoor,
@@ -445,8 +460,8 @@ const Viewport = forwardRef<ViewportHandle, ViewportProps>(function Viewport(
   // runtimeMode/rules/zones travel through this same ref rather than a second
   // mechanism, so flipping into play mode never re-runs the setup effect and
   // never tears down the WebGL context.
-  const dataRef = useRef({ objects, selectedId, onSelect, onMove, onScale, onRotate, gizmoMode, scaleSpace, rotateSpace, snap, startCamera, cameraMode, orthographic, onOrthographicChange, showOctaOrb, showAxisIndicator, compactOverlays, overlayInsetTop, showStats, syncToken, runtimeMode, rules, zones, selectedZoneId, focusZoneIds, audioAssets, audioSettings, sceneId, playMove, onPick, doors, onDoor, arriveFrom, tourFocusId, startAt, startPose, placing, onPlace, placeGuide, pointerReach, clearDoorways, onClearDoorways })
-  dataRef.current = { objects, selectedId, onSelect, onMove, onScale, onRotate, gizmoMode, scaleSpace, rotateSpace, snap, startCamera, cameraMode, orthographic, onOrthographicChange, showOctaOrb, showAxisIndicator, compactOverlays, overlayInsetTop, showStats, syncToken, runtimeMode, rules, zones, selectedZoneId, focusZoneIds, audioAssets, audioSettings, sceneId, playMove, onPick, doors, onDoor, arriveFrom, tourFocusId, startAt, startPose, placing, onPlace, placeGuide, pointerReach, clearDoorways, onClearDoorways }
+  const dataRef = useRef({ objects, selectedId, onSelect, onMove, onScale, onRotate, gizmoMode, scaleSpace, rotateSpace, snap, startCamera, cameraMode, orthographic, onOrthographicChange, showOctaOrb, showAxisIndicator, compactOverlays, overlayInsetTop, showStats, syncToken, runtimeMode, rules, zones, selectedZoneId, focusZoneIds, audioAssets, audioSettings, sceneId, playMove, onPick, doors, onDoor, arriveFrom, tourFocusId, startAt, startPose, placing, onPlace, placeGuide, pointerReach, clearDoorways, onClearDoorways, onLookCloser })
+  dataRef.current = { objects, selectedId, onSelect, onMove, onScale, onRotate, gizmoMode, scaleSpace, rotateSpace, snap, startCamera, cameraMode, orthographic, onOrthographicChange, showOctaOrb, showAxisIndicator, compactOverlays, overlayInsetTop, showStats, syncToken, runtimeMode, rules, zones, selectedZoneId, focusZoneIds, audioAssets, audioSettings, sceneId, playMove, onPick, doors, onDoor, arriveFrom, tourFocusId, startAt, startPose, placing, onPlace, placeGuide, pointerReach, clearDoorways, onClearDoorways, onLookCloser }
 
   // One TextSystem for the mounted viewport lifetime, created lazily so React
   // strict/dev re-renders don't build spare instances. TextPanelHost renders
@@ -523,6 +538,9 @@ const Viewport = forwardRef<ViewportHandle, ViewportProps>(function Viewport(
   // set by the setup effect once the doors exist; null = anywhere is fine
   const checkPlacementRef = useRef<ViewportHandle['checkPlacement']>(() => null)
   const wayOutOfDoorwaysRef = useRef<ViewportHandle['wayOutOfDoorways']>(() => [0, 0])
+  const inspectCopyRef = useRef<ViewportHandle['inspectCopyOf']>(() => null)
+  const spotInViewRef = useRef<ViewportHandle['spotInView']>(() => null)
+  const closeCardsRef = useRef<() => void>(() => {})
   const blockersOfNewDoorRef = useRef<ViewportHandle['blockersOfNewDoor']>(() => [])
   const snapshotRef = useRef<(width: number, height: number) => string | null>(() => null) // set once the renderer is made, below
   const tryItReadyRef = useRef(false) // Try it: set once the room and the things being tried have loaded
@@ -606,6 +624,9 @@ const Viewport = forwardRef<ViewportHandle, ViewportProps>(function Viewport(
     wayOutOfDoorways: (area) => wayOutOfDoorwaysRef.current(area),
     blockersOfNewDoor: (side) => blockersOfNewDoorRef.current(side),
     showNotice: (text) => showDoorNoticeRef.current(text),
+    inspectCopyOf: (objectId) => inspectCopyRef.current(objectId),
+    spotInView: (objectIds) => spotInViewRef.current(objectIds),
+    closeCards: () => closeCardsRef.current(),
     snapshot: (width, height) => snapshotRef.current(width, height),
     tryItReady: () => tryItReadyRef.current,
     floorHeight: () => floorHeightRef.current(),
@@ -1043,6 +1064,18 @@ const Viewport = forwardRef<ViewportHandle, ViewportProps>(function Viewport(
       resync: () => { synced = null },
     })
     checkPlacementRef.current = placement.checkPlacement
+    // Look closer: its own copy, turned and sized as in the room (the copy shares the model)
+    inspectCopyRef.current = (objectId) => {
+      const node = objectsGroup.getObjectByName(objectId)
+      if (!node) return null
+      const copy = node.clone(true)
+      // shown, and on the normal layer (Tour spots hides the exhibits it isn't at on another one)
+      copy.traverse((part) => {
+        part.visible = true
+        part.layers.set(0)
+      })
+      return copy
+    }
     wayOutOfDoorwaysRef.current = placement.wayOutOfDoorways
     blockersOfNewDoorRef.current = placement.blockersOfNewDoor
     // Play: the room's walls, the exhibits and the things are solid (collision.ts), except a thing
@@ -1092,6 +1125,35 @@ const Viewport = forwardRef<ViewportHandle, ViewportProps>(function Viewport(
       }
     }
     lookAroundRef.current = lookAround
+    closeCardsRef.current = () => {
+      text.closeAll()
+      requestRender()
+    }
+    // Tour spots started from Walk or Tap to go begins at what the visitor is dealing with
+    spotInViewRef.current = (objectIds) => {
+      const objects = dataRef.current.objects as readonly SceneObject[]
+      // a card that's open, on one of them
+      for (const panel of text.store.getSnapshot().panels) {
+        const owner = panelOwner(objects, panel.attachmentId)
+        if (owner && objectIds.includes(owner.id)) return owner.id
+      }
+      // else the one nearest the middle of the view (within SPOT_VIEW_ANGLE), else the nearest
+      const forward = camera.getWorldDirection(new THREE.Vector3())
+      let inView: { id: string; angle: number } | null = null
+      let nearest: { id: string; distance: number } | null = null
+      for (const id of objectIds) {
+        const node = objectsGroup.getObjectByName(id)
+        if (!node) continue
+        const box = new THREE.Box3().setFromObject(node)
+        if (box.isEmpty()) continue
+        const toward = box.getCenter(new THREE.Vector3()).sub(camera.position)
+        const distance = toward.length()
+        const angle = toward.normalize().angleTo(forward)
+        if (angle < SPOT_VIEW_ANGLE && (!inView || angle < inView.angle)) inView = { id, angle }
+        if (!nearest || distance < nearest.distance) nearest = { id, distance }
+      }
+      return inView?.id ?? nearest?.id ?? null
+    }
     cardViewRef.current = {
       boxFor: (attachmentId) => {
         if (dataRef.current.runtimeMode !== 'play') return null
@@ -1105,7 +1167,10 @@ const Viewport = forwardRef<ViewportHandle, ViewportProps>(function Viewport(
         dataRef.current.runtimeMode === 'play' && !!panelOwner(dataRef.current.objects as readonly SceneObject[], attachmentId),
       lookCloser: (attachmentId) => {
         const owner = panelOwner(dataRef.current.objects as readonly SceneObject[], attachmentId)
-        if (owner && dataRef.current.runtimeMode === 'play') playMovement.goToSpot(owner.id)
+        if (!owner || dataRef.current.runtimeMode !== 'play') return
+        // shown close up on its own, in every way of moving (onLookCloser, RuntimeView's InspectView);
+        // the visitor stays where they are
+        dataRef.current.onLookCloser?.(owner.id)
       },
       // the last card closed in Walk: back to looking around with the crosshair
       resumeLook: () => {
@@ -1196,6 +1261,8 @@ const Viewport = forwardRef<ViewportHandle, ViewportProps>(function Viewport(
         // a move, resize or turn that leaves the thing in front of a door or off the floor is
         // refused: it goes back where it was, and the notice says why
         commitMove: (id, position) => { if (!placement.refuse(id)) dataRef.current.onMove(id, position) },
+        // a thing being moved stops at a boundary (in front of a door, off the floor) like a wall
+        constrainMove: (id, from, to) => placement.constrainMove(id, from, to),
         commitScale: (id, scale) => { if (!placement.refuse(id)) dataRef.current.onScale?.(id, scale) },
         commitRotate: (id, rotation, position) => { if (!placement.refuse(id)) dataRef.current.onRotate?.(id, rotation, position) },
         applyStartPose: () => applyPoseRef.current(entrancePoseRef.current()),
@@ -1593,6 +1660,9 @@ const Viewport = forwardRef<ViewportHandle, ViewportProps>(function Viewport(
       localBoundsRef.current = () => null
       screenPointBelowRef.current = () => null
       checkPlacementRef.current = () => null
+      inspectCopyRef.current = () => null
+      spotInViewRef.current = () => null
+      closeCardsRef.current = () => {}
       wayOutOfDoorwaysRef.current = () => [0, 0]
       blockersOfNewDoorRef.current = () => []
       placement.dispose()

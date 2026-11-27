@@ -20,10 +20,8 @@ import type { PlayMove } from './Viewport'
 // Each environment's doorways, by "<environmentId>|<side>", found once and kept for the
 // session (finding one casts a few hundred rays). Environment files don't change while open.
 const KNOWN_DOORWAYS = new Map<string, Doorway>()
-// In Play a door opens only from this close (metres, across the floor), and Tap to go
-// toward a far door stops this far in front of it
+// In Play a door opens only from this close (metres, across the floor); further off, the visitor is told to come closer
 const DOOR_REACH = 2.5
-const DOOR_STAND = 1.2
 // how far in front of a door's hit box its own wall may be, doorUnder() ignores anything less than this in front of the hit box
 const IN_WALL = 0.25
 
@@ -154,7 +152,7 @@ export const createDoorController = ({
 
   /**
    * A click that may have landed on a door (or its label; in the editor, only its label). In Play the visitor has to be at
-   * the door first: from further off, Tap to go walks up to it and Walk says to come closer.
+   * the door first: from further off, Walk and Tap to go both say to come closer.
    * Returns true when the click was a door's, so nothing else should handle it.
    */
   const handleClick = (picker: THREE.Raycaster, eye: THREE.Vector3, onDoor: (sceneId: string) => void): boolean => {
@@ -167,11 +165,9 @@ export const createDoorController = ({
     const doorway = door && state.runtimeMode === 'play' && state.playMove !== 'tour' ? doorwayOn(door.side) : null
     const away = doorway ? Math.hypot(eye.x - doorway.point.x, eye.z - doorway.point.z) : 0
     if (door && doorway && away > DOOR_REACH) {
-      if (state.playMove !== 'walk') {
-        playMovement.walkTo(doorway.point.clone().addScaledVector(doorway.inward, DOOR_STAND))
-      } else {
-        showNotice(`Walk up to the door to go to ${door.label}`)
-      }
+      // too far: the visitor has to come up to the door first (Walk with the keys, Tap to go by
+      // clicking the floor near it); a click from across the room doesn't carry them there
+      showNotice(state.playMove === 'walk' ? `Walk up to the door to go to ${door.label}` : `Get closer to the door to go to ${door.label}`)
       return true
     }
     playMovement.cancel()

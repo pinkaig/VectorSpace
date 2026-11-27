@@ -85,6 +85,8 @@ export interface ViewportInteractionCallbacks {
   getData: () => ViewportInteractionData
   select: (id: string | null, additive?: boolean) => void // additive: Shift was held, so add or take away instead of replacing
   commitMove: (id: string, position: [number, number, number]) => void
+  // where a thing being moved may go (stops it at a boundary like a wall; Viewport's placement)
+  constrainMove?: (id: string, from: THREE.Vector3, to: THREE.Vector3) => THREE.Vector3
   commitScale: (id: string, scale: [number, number, number]) => void
   commitRotate: (id: string, rotation: [number, number, number], position?: [number, number, number]) => void
   // OctaOrb / axis-indicator navigation — camera policy lives in cameraController and
@@ -191,6 +193,7 @@ export const createViewportInteractionController = (input: ViewportInteractionIn
   callbacks: { commitMove: callbacks.commitMove, commitScale: callbacks.commitScale, commitRotate: callbacks.commitRotate },
   getSnap: () => callbacks.getData().snap,
   getGridOrigin: () => callbacks.getData().gridOrigin ?? [0, 0],
+  constrainMove: (id, from, to) => callbacks.constrainMove?.(id, from, to) ?? to,
 })
   // Play's Walk and Tap to go: only a hotspot dot is clicked, not the thing it's over
   const pickDot = (event: PointerEvent) => {

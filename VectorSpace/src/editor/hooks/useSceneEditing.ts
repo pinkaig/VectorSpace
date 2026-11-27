@@ -55,7 +55,7 @@ import {
 } from '../editorOperations'
 import { addEditorRule, removeEditorRule, updateEditorRule, type ReactionChoice, type ReactionWhen } from '../ruleEditorOperations' // any-trigger add + edit for the reaction pickers
 import { grandparentId, previousSibling } from '../sceneTree'
-import { freeCell, isAllowedCell, roomAt, roomCell } from '../roomLayout'
+import { freeCell, isAllowedCell, roomAt, roomCell, withLobby } from '../roomLayout'
 import { unlockNewObjects } from '../teacherTools'
 
 type SceneEditingInputs = {
@@ -255,6 +255,8 @@ export function useSceneEditing({ project, scene, selected, setSelectedId, commi
     if (there && !isAllowedCell(from)) return
     next = updateEditorScene(next, sceneId, { layout: cell }).project
     if (there) next = updateEditorScene(next, there.id, { layout: from }).project
+    // the lobby moved out to an empty cell: another room takes the middle, so the rooms stay joined
+    next = withLobby(next, sceneId)
     commit('Move room', next)
   }
   // Saves a room's tour stops: their order and which are on.
@@ -264,7 +266,12 @@ export function useSceneEditing({ project, scene, selected, setSelectedId, commi
   }
   const removeScene = (sceneId: string) => {
     if (project.scenes.length === 1) return
-    commit('Delete scene', removeEditorScene(project, sceneId).project)
+    // store every room's cell first (as moveRoomTo does), so none moves on its own
+    let next = project
+    for (const room of project.scenes) next = withStoredCell(next, next.scenes.find((item) => item.id === room.id) ?? room)
+    // the lobby removed: another room takes the middle, so the rooms stay joined (one undo step)
+    next = withLobby(removeEditorScene(next, sceneId).project)
+    commit('Delete scene', next)
     setSelectedId(null)
   }
 

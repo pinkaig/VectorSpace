@@ -88,6 +88,8 @@ export type ObjectPanelProps = {
   mediaChoices?: MediaChoice[]
   onUploadMedia?: (file: File) => Promise<MediaChoice | { error: string }>
   onAddMediaLink?: (url: string) => MediaChoice | { error: string }
+  // takes a picture or video the editor added out of the library (the picker's remove button)
+  onRemoveMedia?: (assetId: string) => void
   onSaveCard?: (input: CardInput) => string | null
   onRemoveCard?: () => void
   video?: { attachmentId?: string; assetId: string; label: string } | null
@@ -181,7 +183,7 @@ export function ObjectPanel(props: ObjectPanelProps) {
           cardRule={props.infoCardId ? cardReaction(props.rules, props.infoCardId) : undefined}
           video={props.video ?? null}
           mediaChoices={props.mediaChoices ?? []}
-          addMedia={{ upload: props.onUploadMedia, link: props.onAddMediaLink }}
+          addMedia={{ upload: props.onUploadMedia, link: props.onAddMediaLink, remove: props.onRemoveMedia }}
           cardTasks={props.cardTasks ?? []}
           onSaveCard={props.onSaveCard}
           onRemoveCard={props.onRemoveCard}

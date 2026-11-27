@@ -32,7 +32,8 @@ import { isUserAudioAsset } from '../content/userAudio'
 import { createEditorObject, selectEditorScene, updateEditorTransform } from '../editor/editorOperations'
 import { ObjectPanel, type Vec3 } from '../sections/objectPanel/objectPanel'
 import { findCard, findVideo, saveObjectInfoCard, removeObjectCard, saveObjectVideo, removeObjectVideo, type CardInput } from '../editor/cardEditorOperations'
-import { addLocalMediaFile, addLocalMediaLink, useLocalMediaLibrary, type LocalMediaEntry } from '../content/localMediaLibrary'
+import { addLocalMediaFile, addLocalMediaLink, removeLocalMedia, useLocalMediaLibrary, type LocalMediaEntry } from '../content/localMediaLibrary'
+import { useYouTubeTitles } from '../content/youtubeTitles'
 import { buildSceneTree, previousSibling, type SceneTreeRow } from '../editor/sceneTree'
 import { cellBeside, doorsFor, roomAt, roomCell, ROOM_SIDES, studentRoomEnv, type RoomSide } from '../editor/roomLayout'
 import { tourSettings, tourStopsFor } from '../editor/tourStops'
@@ -555,7 +556,18 @@ export default function EditorPage({ start, preview = false }: { start?: Project
 
   // the browser's media library feeds the panel's picture and video pickers
   const mediaLibrary = useLocalMediaLibrary()
-  const mediaChoices = mediaLibrary.map(choiceFor)
+  // YouTube links are named after their videos (youtubeTitles.ts), new ones and old ones alike
+  useYouTubeTitles(mediaLibrary)
+  // how many things in this project show each picture or video (a card's media, a video), for the picker's remove warning
+  const mediaUses = new Map<string, number>()
+  for (const room of project.scenes) {
+    for (const object of room.objects) {
+      const ids = new Set((object.attachments ?? []).map((item) => (item.kind === 'text' ? item.presentation.media?.assetId : item.kind === 'video' || item.kind === 'image' ? item.assetId : undefined)))
+      ids.forEach((id) => { if (id) mediaUses.set(id, (mediaUses.get(id) ?? 0) + 1) })
+    }
+  }
+  // the ones added in the editor (not the admin's library) can be removed from the picker
+  const mediaChoices = mediaLibrary.map((entry) => ({ ...choiceFor(entry), removable: entry.addedBy === 'editor', usedOn: mediaUses.get(entry.id) ?? 0 }))
 
   // what each step still needs, for its green tick and for where a step click goes
   const roomRules = (project.rules ?? []).filter((rule) => scene.objects.some((object) => object.id === rule.objectId))
@@ -1350,6 +1362,10 @@ export default function EditorPage({ start, preview = false }: { start?: Project
             onUploadMedia={async (file) => {
               const added = await addLocalMediaFile(file)
               return 'error' in added ? added : choiceFor(added)
+            }}
+            onRemoveMedia={(assetId) => {
+              void removeLocalMedia(assetId)
+              showToast('Removed from the library')
             }}
             onAddMediaLink={(url) => {
               const added = addLocalMediaLink(url, 'editor')

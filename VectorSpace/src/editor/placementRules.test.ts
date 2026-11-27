@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { areaAround, clearOfDoorways, doorKeepClear, KEEP_CLEAR_DEPTH, KEEP_CLEAR_WIDTH, overlaps, placementProblem } from './placementRules'
+import { areaAround, clearOfDoorways, doorKeepClear, HANG_CLEARANCE, KEEP_CLEAR_DEPTH, KEEP_CLEAR_WIDTH, overlaps, placementProblem, STEP_OVER } from './placementRules'
 
 const floor = { minX: -8, maxX: 8, minZ: -6, maxZ: 6 }
 
@@ -58,5 +58,19 @@ describe('placement rules', () => {
       doorKeepClear({ x: -8, z: 0 }, { x: 1, z: 0 }), doorKeepClear({ x: 8, z: 0 }, { x: -1, z: 0 }),
     ]
     expect(clearOfDoorways({ minX: -7, maxX: 7, minZ: -3, maxZ: 3 }, floor, everyWall)).toBeNull()
+  })
+
+  it('lets a thing hang over the red if visitors can walk under it, or lie there if they can step over it', () => {
+    const door = doorKeepClear({ x: 0, z: -6 }, { x: 0, z: 1 })
+    const spot = areaAround(0, -5, 0.5)
+    // hung with its lowest point at the clearance or higher: fine
+    expect(placementProblem({ ...spot, bottom: HANG_CLEARANCE, top: HANG_CLEARANCE + 1 }, floor, [door])).toBeNull()
+    // a little lower reaches into the walking height: refused
+    expect(placementProblem({ ...spot, bottom: HANG_CLEARANCE - 0.2, top: HANG_CLEARANCE + 1 }, floor, [door])).toBe('door')
+    // flat enough to step over: fine; a bench is not
+    expect(placementProblem({ ...spot, bottom: 0, top: STEP_OVER }, floor, [door])).toBeNull()
+    expect(placementProblem({ ...spot, bottom: 0, top: 0.5 }, floor, [door])).toBe('door')
+    // and nothing to move out of the way when a door is added
+    expect(clearOfDoorways({ ...spot, bottom: 2.5, top: 4 }, floor, [door])).toEqual([0, 0])
   })
 })

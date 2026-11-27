@@ -22,15 +22,17 @@ import type { RoomMusic } from '../project/model'
 
 /** How long the old track takes to fade out (and the new one in) when the music changes, in seconds. */
 const FADE_SECONDS = 0.8
+/** How long a change of loudness takes (the volume slider, a video starting, Look closer), in seconds. */
+const LEVEL_FADE_SECONDS = 0.3
 
 type Track = { url: string; audio: HTMLAudioElement; fade: number }
 
-/** Moves an element's volume to `to` over FADE_SECONDS, then calls `done`; returns the timer to cancel. */
-const fadeTo = (audio: HTMLAudioElement, to: number, done?: () => void): number => {
+/** Moves an element's volume to `to` over `seconds`, then calls `done`; returns the timer to cancel. */
+const fadeTo = (audio: HTMLAudioElement, to: number, done?: () => void, seconds = FADE_SECONDS): number => {
   const from = audio.volume
   const start = performance.now()
   const timer = window.setInterval(() => {
-    const t = Math.min(1, (performance.now() - start) / (FADE_SECONDS * 1000))
+    const t = Math.min(1, (performance.now() - start) / (seconds * 1000))
     audio.volume = from + (to - from) * t
     if (t >= 1) {
       window.clearInterval(timer)
@@ -40,11 +42,15 @@ const fadeTo = (audio: HTMLAudioElement, to: number, done?: () => void): number 
   return timer
 }
 
-export function useRoomMusic(music: RoomMusic | undefined, visitorVolume: number, muted: boolean) {
+/**
+ * `duck` (0-1) turns the music down on top of everything else, for something the visitor is
+ * attending to: 0 while a card's video plays, a little while Look closer is open, 1 otherwise.
+ */
+export function useRoomMusic(music: RoomMusic | undefined, visitorVolume: number, muted: boolean, duck = 1) {
   const playingRef = useRef<Track | null>(null)
   const url = musicUrl(music?.track ?? null)
-  // the loudness: the room's Volume times the visitor's own volume
-  const level = music ? MUSIC_LEVEL[music.volume] * (muted ? 0 : visitorVolume) : 0
+  // the loudness: the room's Volume times the visitor's own volume, turned down by `duck`
+  const level = music ? MUSIC_LEVEL[music.volume] * (muted ? 0 : visitorVolume) * duck : 0
   // kept for a fade-in that starts later (once the file has loaded)
   const levelRef = useRef(level)
 
@@ -79,13 +85,13 @@ export function useRoomMusic(music: RoomMusic | undefined, visitorVolume: number
     }
   }, [url])
 
-  // a volume change (the room's or the visitor's) applies straight away
+  // a change of loudness (the room's, the visitor's, or ducking) fades over a moment
   useEffect(() => {
     levelRef.current = level
     const playing = playingRef.current
     if (!playing || playing.audio.paused) return
     window.clearInterval(playing.fade)
-    playing.audio.volume = level
+    playing.fade = fadeTo(playing.audio, level, undefined, LEVEL_FADE_SECONDS)
   }, [level])
 
   // leaving Play stops it

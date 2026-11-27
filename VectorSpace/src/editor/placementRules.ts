@@ -17,8 +17,12 @@
  */
 /******************************************************************************/
 
-/** A rectangle on the floor, lined up with the room's walls. */
-export type FloorArea = { minX: number; maxX: number; minZ: number; maxZ: number }
+/**
+ * A rectangle on the floor, lined up with the room's walls. A thing's own area can also say how high
+ * it reaches (metres above the floor: its lowest and highest point); without them it counts as
+ * standing on the floor at a person's height.
+ */
+export type FloorArea = { minX: number; maxX: number; minZ: number; maxZ: number; bottom?: number; top?: number }
 
 /** Why a thing can't go somewhere: in front of a door, or (partly) off the floor. */
 export type PlacementProblem = 'door' | 'outside'
@@ -30,6 +34,18 @@ export const KEEP_CLEAR_DEPTH = 2.2
 export const KEEP_CLEAR_WIDTH = 3.5
 /** How far back into the wall the clear space starts, so a thing can't squeeze in by the frame. */
 const KEEP_CLEAR_BEHIND = 0.3
+/**
+ * A thing hanging at least this high (its lowest point, metres above the floor) may be over the red:
+ * visitors walk under it. Play's collision reaches 2.0 m (eye height 1.7 m plus the 0.3 m capsule,
+ * collision.ts); this leaves a little headroom. The door below it can still be clicked.
+ */
+export const HANG_CLEARANCE = 2.1
+/** A thing no taller than this (a rug, a footprint) may lie on the red: visitors step over it (collision.ts STEP). */
+export const STEP_OVER = 0.35
+
+/** A thing reaches into the height visitors walk through: not hung above it, not lying flat below it. */
+export const inWalkingBand = (area: FloorArea): boolean =>
+  !((area.bottom !== undefined && area.bottom >= HANG_CLEARANCE) || (area.top !== undefined && area.top <= STEP_OVER))
 
 /** The floor kept clear in front of a door. `point`: the doorway on the floor; `inward`: the step into the room. */
 export const doorKeepClear = (point: { x: number; z: number }, inward: { x: number; z: number }): FloorArea => {
@@ -56,7 +72,8 @@ const EDGE_SLACK = 0.05
 
 /** Whether a thing taking up `footprint` may stand there: null if it may, else why not. */
 export const placementProblem = (footprint: FloorArea, floor: FloorArea | null, keepClear: readonly FloorArea[]): PlacementProblem | null => {
-  if (keepClear.some((area) => overlaps(footprint, area))) return 'door'
+  // a thing hung high enough to walk under, or flat enough to step over, never blocks a door
+  if (inWalkingBand(footprint) && keepClear.some((area) => overlaps(footprint, area))) return 'door'
   if (floor && (footprint.minX < floor.minX - EDGE_SLACK || footprint.maxX > floor.maxX + EDGE_SLACK || footprint.minZ < floor.minZ - EDGE_SLACK || footprint.maxZ > floor.maxZ + EDGE_SLACK)) return 'outside'
   return null
 }
@@ -64,7 +81,7 @@ export const placementProblem = (footprint: FloorArea, floor: FloorArea | null, 
 // how far past the red a thing moved out of a door's way ends up (metres)
 const PUSH_GAP = 0.05
 
-const shifted = (area: FloorArea, dx: number, dz: number): FloorArea => ({ minX: area.minX + dx, maxX: area.maxX + dx, minZ: area.minZ + dz, maxZ: area.maxZ + dz })
+const shifted = (area: FloorArea, dx: number, dz: number): FloorArea => ({ ...area, minX: area.minX + dx, maxX: area.maxX + dx, minZ: area.minZ + dz, maxZ: area.maxZ + dz })
 
 /**
  * The smallest move (x, z) that takes a thing out of every door's way while keeping it on the
@@ -117,5 +134,5 @@ export const blockedDoorwayMessage = (names: readonly string[]): string =>
 /** What to tell the user when a place is refused. */
 export const placementMessage = (problem: PlacementProblem): string =>
   problem === 'door'
-    ? 'Too close to a door: visitors need that space to get through. Put it somewhere green.'
+    ? `Too close to a door: visitors need that space to get through. Put it somewhere green, or hang it at least ${HANG_CLEARANCE} m up.`
     : "That's off the floor. Put it somewhere green."

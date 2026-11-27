@@ -22,7 +22,7 @@
 /******************************************************************************/
 import * as THREE from 'three'
 import type { SceneObject } from '../project/model'
-import { clearOfDoorways, overlaps, placementMessage, placementProblem, type FloorArea, type PlacementProblem } from '../editor/placementRules'
+import { clearOfDoorways, HANG_CLEARANCE, inWalkingBand, overlaps, placementMessage, placementProblem, type FloorArea, type PlacementProblem } from '../editor/placementRules'
 import { createPlacementGuide } from './placementGuide'
 import { createArtefactNode } from './syncArtefacts'
 import type { FloorLayout } from './floorGrid'
@@ -82,11 +82,14 @@ export const createPlacementController = ({
     const { centerX, centerZ, width, depth } = getFloorLayout()
     return { minX: centerX - width / 2, maxX: centerX + width / 2, minZ: centerZ - depth / 2, maxZ: centerZ + depth / 2 }
   }
-  // the floor a thing takes up: its outline seen from above
+  // the floor a thing takes up (its outline seen from above), and how high it reaches above the
+  // floor, so a thing hung high or lying flat can be over a door's red (placementRules inWalkingBand)
   const footprintOf = (node: THREE.Object3D): FloorArea | null => {
     node.updateWorldMatrix(true, true)
     const box = new THREE.Box3().setFromObject(node)
-    return box.isEmpty() ? null : { minX: box.min.x, maxX: box.max.x, minZ: box.min.z, maxZ: box.max.z }
+    if (box.isEmpty()) return null
+    const floorY = getFloorY()
+    return { minX: box.min.x, maxX: box.max.x, minZ: box.min.z, maxZ: box.max.z, bottom: box.min.y - floorY, top: box.max.y - floorY }
   }
 
   /** Whether a thing taking up this area may stand there: null if so, else why not. */
@@ -108,6 +111,48 @@ export const createPlacementController = ({
         return area !== null && clearOfDoorways(area, floorArea(), zones) === null
       })
       .map((object) => object.name)
+  }
+
+  /**
+   * A thing being moved from `from` toward `to` (world space): where it may go. It goes all the way
+   * if it fits there; else as far as it fits, then slides along the boundary (the red in front of a
+   * door, the floor's edge) on whichever directions are still free, like walking into a wall. A thing
+   * already somewhere it may not be (placed before the rule) moves freely, so it can be got out.
+   */
+  const constrainMove = (id: string, from: THREE.Vector3, to: THREE.Vector3): THREE.Vector3 => {
+    const node = objectsGroup.getObjectByName(id)
+    const here = node ? footprintOf(node) : null
+    if (!here) return to
+    const fits = (point: THREE.Vector3) => {
+      const dx = point.x - from.x
+      const dy = point.y - from.y
+      const dz = point.z - from.z
+      return checkPlacement({
+        minX: here.minX + dx, maxX: here.maxX + dx, minZ: here.minZ + dz, maxZ: here.maxZ + dz,
+        bottom: here.bottom === undefined ? undefined : here.bottom + dy,
+        top: here.top === undefined ? undefined : here.top + dy,
+      }) === null
+    }
+    if (fits(to) || !fits(from)) return to.clone()
+    // the furthest point from `start` toward `end` that still fits (found by halving the gap)
+    const reach = (start: THREE.Vector3, end: THREE.Vector3) => {
+      let near = 0
+      let far = 1
+      for (let step = 0; step < 12; step += 1) {
+        const middle = (near + far) / 2
+        if (fits(start.clone().lerp(end, middle))) near = middle
+        else far = middle
+      }
+      return start.clone().lerp(end, near)
+    }
+    let point = reach(from, to)
+    // then slide along the boundary: each direction on its own, as far as it goes
+    for (const axis of ['x', 'z', 'y'] as const) {
+      const along = point.clone()
+      along[axis] = to[axis]
+      point = fits(along) ? along : reach(point, along)
+    }
+    return point
   }
 
   /** A drag, resize or turn just let go (the thing already stands there): true if refused, and it goes back. */
@@ -216,14 +261,20 @@ export const createPlacementController = ({
     }
     if (ghost?.node) ghost.node.visible = !!pointerOnFloor
     const show = editing && (!!state.placeGuide || !!ghost || footprint !== null)
-    const fits = footprint ? checkPlacement(footprint) === null : true
+    const problem = footprint ? checkPlacement(footprint) : null
+    const fits = problem === null
+    // HEIGHT: a thing lifted off the floor shows how high it is, and over a door's red, how high it must hang
+    const lifted = footprint?.bottom ?? 0
+    const heightText = lifted > 0.05
+      ? `${lifted.toFixed(1)} m up${problem === 'door' ? ` · ${HANG_CLEARANCE} m to clear the door` : ''}`
+      : undefined
     const y = getFloorY()
     const keepClear = show ? doors.keepClearAreas() : []
-    const key = JSON.stringify([show, footprint, fits, keepClear, y, !!ghost?.node?.visible])
+    const key = JSON.stringify([show, footprint, fits, heightText, keepClear, y, !!ghost?.node?.visible])
     if (key === guideKey) return
     guideKey = key
     guide.showZones(show ? floorArea() : null, keepClear, y)
-    guide.showFootprint(show ? footprint : null, fits, y)
+    guide.showFootprint(show ? footprint : null, fits, y, heightText)
     requestRender()
   }
 
@@ -268,8 +319,8 @@ export const createPlacementController = ({
     clearNewDoorways()
   }
 
-  // ---- PLAY: a thing left in front of a door is no wall, so visitors never get stuck short of
-  // it. Worked out again when the things, the doors or the room change.
+  // ---- PLAY: a thing left standing in front of a door is no wall, so visitors never get stuck
+  // short of it. Worked out again when the things, the doors or the room change.
   let passableKey = ''
   let passableObjects: readonly SceneObject[] | null = null
   let passableIds = new Set<string>()
@@ -282,7 +333,8 @@ export const createPlacementController = ({
     const zones = doors.keepClearAreas()
     passableIds = new Set(objectsGroup.children.filter((node) => {
       const area = footprintOf(node)
-      return area !== null && zones.some((zone) => overlaps(area, zone))
+      // one hung above the walking height, or lying flat, is no wall anyway
+      return area !== null && inWalkingBand(area) && zones.some((zone) => overlaps(area, zone))
     }).map((node) => node.name))
     return passableIds
   }
@@ -304,7 +356,7 @@ export const createPlacementController = ({
     guide.dispose()
   }
 
-  return { update, handleClick, refuse, checkPlacement, wayOutOfDoorways, blockersOfNewDoor, isPassable, useDoors, dispose }
+  return { update, handleClick, refuse, constrainMove, checkPlacement, wayOutOfDoorways, blockersOfNewDoor, isPassable, useDoors, dispose }
 }
 
 export type PlacementController = ReturnType<typeof createPlacementController>

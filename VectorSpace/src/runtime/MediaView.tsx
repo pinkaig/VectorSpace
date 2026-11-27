@@ -28,8 +28,13 @@ import type { CardMedia, MediaViewProps, MediaViewState } from '../project/model
 import { MediaLibraryContext } from './mediaLibrary'
 import { listLocalMedia, subscribeLocalMedia } from '../content/localMediaLibrary'
 import { loadYouTubeApi, youtubeEmbedUrl, type YouTubePlayer } from './youtube'
+import { signInVideo, videoVolume } from './videoPlayback'
 
 type Report = (state: MediaViewState) => void
+
+// how long after a YouTube video starts to give it the visitor's volume once more (ms), as YouTube
+// can put back its own remembered volume just after it starts
+const REAPPLY_MS = 400
 
 const unavailableText = (media: CardMedia) => (media.kind === 'image' ? 'Image unavailable' : 'Video unavailable')
 
@@ -65,16 +70,44 @@ function YouTubeEmbed({ media, videoId, autoplay, report, onFail }: {
     if (!frame) return
     let player: YouTubePlayer | undefined
     let live = true
+    // signed in so Play can quieten its music while this plays, pause it for Look closer, and give
+    // it the visitor's volume (videoPlayback.ts). Muted by the visitor is undone by them; a video
+    // the author set to start muted stays muted until the visitor unmutes it in the player
+    let ready = false
+    let mutedByVisitor = false
+    const setVolume = (level: number, muted: boolean) => {
+      if (!ready || !player) return
+      player.setVolume?.(Math.round(level * 100))
+      if (muted) player.mute?.()
+      else if (mutedByVisitor) player.unMute?.()
+      mutedByVisitor = muted
+    }
+    const signedIn = signInVideo(() => player?.pauseVideo?.(), setVolume)
     loadYouTubeApi().then(
       (YT) => {
         if (!live) return
         player = new YT.Player(frame, {
           events: {
-            onReady: () => report('ready'),
+            onReady: () => {
+              ready = true
+              const { level, muted } = videoVolume()
+              setVolume(level, muted)
+              report('ready')
+            },
             onStateChange: ({ data }) => {
               if (data === YT.PlayerState.PLAYING) report('playing')
               else if (data === YT.PlayerState.PAUSED) report('paused')
               else if (data === YT.PlayerState.ENDED) report('ended')
+              // buffering (skipping forward or back) changes nothing: it's still playing
+              if (data === YT.PlayerState.PLAYING) {
+                signedIn.playing(true)
+                // YouTube puts back its own remembered volume when a video starts, so the visitor's
+                // is given again then (and once more a moment later, after YouTube has settled)
+                const { level, muted } = videoVolume()
+                setVolume(level, muted)
+                window.setTimeout(() => { if (live) setVolume(videoVolume().level, videoVolume().muted) }, REAPPLY_MS)
+              }
+              else if (data === YT.PlayerState.PAUSED || data === YT.PlayerState.ENDED) signedIn.playing(false)
             },
             // removed, private, region-blocked or embedding disabled
             onError: () => onFail(),
@@ -86,6 +119,7 @@ function YouTubeEmbed({ media, videoId, autoplay, report, onFail }: {
     )
     return () => {
       live = false
+      signedIn.release()
       player?.destroy()
     }
   }, [report, onFail])
@@ -125,6 +159,24 @@ export function MediaViewBody({ media, descriptor, autoplay = false, report }: {
   useEffect(() => setFailed(false), [descriptor])
 
   const videoRef = useRef<HTMLVideoElement>(null)
+  // an uploaded video signs in too (videoPlayback.ts), while it's on screen
+  const signedInRef = useRef<ReturnType<typeof signInVideo> | null>(null)
+  useEffect(() => {
+    let mutedByVisitor = false
+    const signedIn = signInVideo(() => videoRef.current?.pause(), (level, muted) => {
+      const video = videoRef.current
+      if (!video) return
+      video.volume = level
+      if (muted) video.muted = true
+      else if (mutedByVisitor) video.muted = false
+      mutedByVisitor = muted
+    })
+    signedInRef.current = signedIn
+    return () => {
+      signedIn.release()
+      signedInRef.current = null
+    }
+  }, [descriptor]) // again once the video is there (it isn't while the card's media is still loading), so it gets the volume
   // a reaction can ask for sound; if the browser blocks autoplay with sound, play muted instead of not at all
   useEffect(() => {
     const video = videoRef.current
@@ -180,9 +232,14 @@ export function MediaViewBody({ media, descriptor, autoplay = false, report }: {
         loop={media.play?.loop ?? false} // "Play it: On repeat"
         aria-label={media.alt ?? media.caption ?? 'Video'}
         onCanPlay={() => report('ready')}
-        onPlaying={() => report('playing')}
-        onPause={() => report('paused')}
-        onEnded={() => report('ended')}
+        onPlaying={(event) => {
+          report('playing')
+          signedInRef.current?.playing(true)
+          // the visitor's volume, in case anything changed it before it started
+          event.currentTarget.volume = videoVolume().level
+        }}
+        onPause={() => { report('paused'); signedInRef.current?.playing(false) }}
+        onEnded={() => { report('ended'); signedInRef.current?.playing(false) }}
         onError={fail}
       />
     </Frame>
