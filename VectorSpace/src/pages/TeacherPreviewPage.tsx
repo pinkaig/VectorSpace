@@ -1,7 +1,7 @@
 /**
  * @file        TeacherPreviewPage.tsx
  * @project     VectorSpace
- * @author      <your name>
+ * @author      Daniel Tee Ming Zhe
  * @brief       /teacher/preview: a student page under a dark "Teacher preview" bar with an
  *              Exit preview button. Nothing done here is saved: the editor is opened in
  *              preview mode, which turns its autosave and Save off.

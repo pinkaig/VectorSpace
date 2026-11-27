@@ -216,6 +216,7 @@ const validateSceneZones = (scene: ProjectData['scenes'][number], zoneIds: Set<s
     if (zone.objectIds !== undefined && !validZoneObjectIds(zone.objectIds, zone.locked, new Set(scene.objects.map((object) => object.id)))) throw new Error('Project contains a zone wrapping things that are not in its room')
     if (zone.size !== undefined && !isZoneSize(zone.size)) throw new Error('Project contains a zone with an unknown size') // only our four sizes
     if (zone.locked !== undefined && typeof zone.locked !== 'boolean') throw new Error('Project contains a zone with an invalid lock') // must be true or false
+    if (zone.ownLock !== undefined && typeof zone.ownLock !== 'boolean') throw new Error('Project contains a zone with an invalid lock')
     if (zone.marker !== undefined && zone.marker !== 'hotspot') throw new Error('Project contains a zone with an unknown marker')
     if (zoneIds.has(zone.id)) throw new Error('Project contains duplicate zone IDs')
     zoneIds.add(zone.id)

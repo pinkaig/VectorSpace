@@ -1,5 +1,5 @@
 """Who am I — the first call the app makes after login — the one thing a person sets on
-themselves (tutorial seen), and my notifications.
+themselves (tutorial seen, rooms "New" badge seen), and my notifications.
 
 The notification feed only ever returns the caller's own rows inside their own school: a row
 can carry a grade, which only the student, their teacher and staff may see. Only students get
@@ -32,6 +32,8 @@ class MeResponse(BaseModel):
     class_ids: list[uuid.UUID]
     # the editor's "Getting started" tips were already shown to this account
     tutorial_seen: bool
+    # the rooms button's "New" badge was already pressed
+    rooms_new_seen: bool
 
 
 @router.get("/me", response_model=MeResponse)
@@ -43,6 +45,7 @@ def me(actor: Actor = Depends(get_current_actor), db: Session = Depends(get_db))
         role=actor.role,
         class_ids=class_ids(db, actor),
         tutorial_seen=actor.tutorial_seen,
+        rooms_new_seen=actor.rooms_new_seen,
     )
     # the only place that knows a real person just arrived, so this is where "last active" comes from
     actor.last_seen_at = datetime.now(UTC)
@@ -125,5 +128,13 @@ def mark_tutorial_seen(actor: Actor = Depends(get_current_actor), db: Session = 
     """The editor's "Getting started" tips were closed: never open them by themselves again for
     this account. Setting it again is harmless, so a retry after a dropped reply is safe."""
     actor.tutorial_seen = True
+    db.commit()
+    return Response(status_code=204)
+
+
+@router.post("/me/rooms-new-seen", status_code=204, response_model=None)
+def mark_rooms_new_seen(actor: Actor = Depends(get_current_actor), db: Session = Depends(get_db)) -> Response:
+    """The rooms button was pressed: stop showing its "New" badge. Safe to call twice."""
+    actor.rooms_new_seen = True
     db.commit()
     return Response(status_code=204)

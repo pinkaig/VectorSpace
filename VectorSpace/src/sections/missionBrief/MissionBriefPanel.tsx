@@ -1,7 +1,7 @@
 /**
  * @file        MissionBriefPanel.tsx
  * @project     VectorSpace
- * @author      <your name>
+ * @author      Daniel Tee Ming Zhe
  * @brief       The mission brief as students see it in the editor: hangs from the top edge of
  *              the room, 24px in from the left. Two looks:
  *                open:   the full card (to-dos, rules, "Got it, let's build")

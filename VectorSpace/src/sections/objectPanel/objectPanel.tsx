@@ -64,6 +64,9 @@ export type ObjectPanelProps = {
   // locked by the teacher: no moving, turning, resizing or removing, only copying (the Info
   // and Reactions tabs still work). Absent = not locked.
   locked?: boolean
+  // present when the lock is the person's own (the padlock in Things in this room): the note
+  // says so and offers to unlock it. Absent = the teacher's lock.
+  onUnlock?: () => void
   // standing on the teacher's spot with this number: it can turn and resize but not move (no
   // Move tool, no position numbers). Absent = it moves freely.
   onSpot?: number
@@ -219,7 +222,7 @@ export function ObjectPanel(props: ObjectPanelProps) {
   )
 }
 
-function PositionTab({ object, tool, onToolChange, onRotateBy, onExactChange, onCopy, onRemove, locked, onSpot }: ObjectPanelProps & { object: ObjectPanelItem }) {
+function PositionTab({ object, tool, onToolChange, onRotateBy, onExactChange, onCopy, onRemove, locked, onUnlock, onSpot }: ObjectPanelProps & { object: ObjectPanelItem }) {
   // open or closed is only how the panel looks, not editor data, so it can live here
   const [exactOpen, setExactOpen] = useState(false)
   // on a spot it keeps its place, so there is nothing to move it with
@@ -237,11 +240,12 @@ function PositionTab({ object, tool, onToolChange, onRotateBy, onExactChange, on
             <path d="M8 11V7a4 4 0 018 0v4" />
           </svg>
           <div>
-            <strong>Locked by your teacher</strong>
-            <span>It stays where it is. Make a copy if you want one you can move.</span>
+            <strong>{onUnlock ? 'Locked' : 'Locked by your teacher'}</strong>
+            <span>{onUnlock ? 'It stays where it is until you unlock it.' : 'It stays where it is. Make a copy if you want one you can move.'}</span>
           </div>
         </div>
         <div className="object-panel-actions">
+          {onUnlock && <button className="object-panel-action" onClick={onUnlock}>Unlock</button>}
           <button className="object-panel-action" onClick={onCopy}>Copy</button>
         </div>
       </div>

@@ -29,7 +29,7 @@ const setSpots = (project: ProjectData, sceneId: string, change: (spots: Suggest
   scenes: project.scenes.map((scene) => (scene.id === sceneId ? { ...scene, spots: change(scene.spots ?? []) } : scene)),
 })
 
-const mapObjects = (project: ProjectData, sceneId: string, change: (object: SceneObject) => SceneObject): ProjectData => ({
+export const mapObjects = (project: ProjectData, sceneId: string, change: (object: SceneObject) => SceneObject): ProjectData => ({
   ...project,
   scenes: project.scenes.map((scene) => (scene.id === sceneId ? { ...scene, objects: scene.objects.map(change) } : scene)),
 })
@@ -101,16 +101,20 @@ export const unlockNewObjects = (before: ProjectData, after: ProjectData, sceneI
   })
 }
 
-/** LOCK THINGS: flips one object's lock. An unlocked object drops the field, keeping files small. */
+/**
+ * Flips an on/off field such as `locked` or `ownLock`: absent becomes true, true is removed
+ * again (not set to false), keeping files small. Returns a new copy.
+ */
+export const flipFlag = <T extends object>(item: T, key: keyof T & string): T => {
+  if (!(item as Record<string, unknown>)[key]) return { ...item, [key]: true }
+  const rest = { ...item }
+  delete rest[key]
+  return rest
+}
+
+/** LOCK THINGS: flips one object's teacher lock. */
 export const toggleLock = (project: ProjectData, sceneId: string, objectId: string): ProjectData =>
-  mapObjects(project, sceneId, (object) => {
-    if (object.id !== objectId) return object
-    if (object.locked) {
-      const { locked: _unlocked, ...rest } = object
-      return rest
-    }
-    return { ...object, locked: true }
-  })
+  mapObjects(project, sceneId, (object) => (object.id === objectId ? flipFlag(object, 'locked') : object))
 
 /** The starter objects a teacher can put in every student's room. */
 export type StarterObject = {

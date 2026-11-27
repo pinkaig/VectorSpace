@@ -16,9 +16,9 @@
 import {
     ProjectData,
     WrapFootprint,
+    ZONE_SIZES,
     ZoneDefinition,
     ZoneSize,
-    ZONE_SIZES,
     domeFitAcross,
     cloneProject,
     smallestFittingSize,
@@ -102,6 +102,36 @@ export const wrapZone = (project: ProjectData, input: WrapZoneInput): ZoneOperat
     waiting.push(...around(outer.id))
   }
   scene.zones = [...(scene.zones ?? []), zone] // add to the end so it lists last
+  return { project: next, zone }
+}
+
+// one more thing in a zone that already wraps things (dragged onto it in Things in this room).
+// The zone grows if it no longer covers them all, never shrinks, and moves over their middle.
+export const addToZone = (project: ProjectData, sceneId: string, zoneId: string, objectId: string, footprint: WrapFootprint): ZoneOperationResult => {
+  const next = cloneProject(project)
+  const zone = requireZone(next, sceneId, zoneId)
+  if (!zone.objectIds) throw new ObjectOperationError(`Zone "${zoneId}" does not wrap things`) // a free zone stays free
+  if (!requireScene(next, sceneId).objects.some((object) => object.id === objectId)) throw new ObjectOperationError(`Object "${objectId}" was not found`)
+  if (zone.objectIds.includes(objectId)) return { project, zone } // already in it: nothing to do
+  zone.objectIds = [...zone.objectIds, objectId]
+  const fits = smallestFittingSize(domeFitAcross(footprint)) // the size the things now need
+  const order = (size: ZoneSize) => ZONE_SIZES.findIndex((item) => item.id === size)
+  if (!zone.size || order(fits) > order(zone.size)) {
+    zone.size = fits
+    zone.shape = { kind: 'sphere', radius: zoneRadius(fits) }
+  }
+  zone.position = footprint.centre
+  return { project: next, zone }
+}
+
+// a thing dragged out of its zone. The last thing can't leave an unlocked zone: a zone wrapping
+// nothing is not a valid save (delete the zone instead).
+export const takeOutOfZone = (project: ProjectData, sceneId: string, zoneId: string, objectId: string): ZoneOperationResult => {
+  const next = cloneProject(project)
+  const zone = requireZone(next, sceneId, zoneId)
+  if (!zone.objectIds?.includes(objectId)) return { project, zone } // not in it: nothing to do
+  if (zone.objectIds.length === 1 && !zone.locked) throw new ObjectOperationError(`"${zone.name}" needs at least one thing in it`)
+  zone.objectIds = zone.objectIds.filter((id) => id !== objectId) // its position follows what is left (followWrappedObjects)
   return { project: next, zone }
 }
 

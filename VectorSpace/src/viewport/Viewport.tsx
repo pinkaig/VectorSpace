@@ -88,8 +88,12 @@ export type CameraMode = 'orbit' | 'walk'
 export type GizmoMode = 'select' | 'move' | 'rotate' | 'scale'
 /** How a visitor moves in play mode: tap the floor, walk (keys/joystick), or hop between tour spots. */
 export type PlayMove = 'tap' | 'walk' | 'tour'
-/** A door's label on screen: see ViewportHandle.doorScreenPoint. */
-export type DoorScreenPoint = { x: number; y: number; turn: number; inView: boolean }
+/**
+ * A door's label on screen: see ViewportHandle.doorScreenPoint. distance: metres across the
+ * floor from the visitor to the door; facing: the door is within the sides of the view (up/down
+ * tilt ignored, as right at a door its label is above the top of the screen).
+ */
+export type DoorScreenPoint = { x: number; y: number; turn: number; inView: boolean; distance: number; facing: boolean }
 
 interface ViewportProps {
   objects: SceneObject[]
@@ -1120,7 +1124,13 @@ const Viewport = forwardRef<ViewportHandle, ViewportProps>(function Viewport(
       const turn = Math.atan2(local.x, -local.z)
       const ndc = point.clone().project(camera)
       const inView = local.z < -0.1 && Math.abs(ndc.x) <= 1 && Math.abs(ndc.y) <= 1
-      return { x: ((ndc.x + 1) / 2) * mount.clientWidth, y: ((1 - ndc.y) / 2) * mount.clientHeight, turn, inView }
+      // flat on the floor: the way to the door, and the way the visitor faces
+      const toDoor = new THREE.Vector3(point.x - camera.position.x, 0, point.z - camera.position.z)
+      const distance = toDoor.length()
+      const ahead = camera.getWorldDirection(new THREE.Vector3()).setY(0)
+      const halfWidth = Math.atan(Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)) * camera.aspect)
+      const facing = distance > 1e-3 && ahead.lengthSq() > 1e-6 && ahead.angleTo(toDoor) < halfWidth
+      return { x: ((ndc.x + 1) / 2) * mount.clientWidth, y: ((1 - ndc.y) / 2) * mount.clientHeight, turn, inView, distance, facing }
     }
     let pressAt: { x: number; y: number } | null = null
     const onPickDown = (event: PointerEvent) => { pressAt = event.button === 0 ? { x: event.clientX, y: event.clientY } : null }
