@@ -83,10 +83,15 @@ const DOOR_BEHIND = (Math.PI * 3) / 4;
 const DOOR_CHIP_MARGIN = 16;
 const DOOR_CHIP_BOTTOM = 112;
 const DOOR_CHIP_STACK = 52;
-// a door in view with its label cut off: its label sits this far above the door's top, and no
-// higher than this (clear of the bars along the top of the view)
+// Tap to go and Walk: a door this close (metres) gets the same chip whichever way the visitor
+// faces: over the door when it's ahead, else at the screen's edge on its side
+const DOOR_NEAR = 3;
+// how far below the top of the view (px) a chip over a door stops, clear of the Play bars
+const DOOR_CHIP_TOP = 72;
+// Tour spots: a door in view with its label cut off: its label sits this far above the door's
+// top, and no higher than this (clear of the tour bar along the top of the view)
 const DOOR_CHIP_GAP = 10;
-const DOOR_CHIP_TOP = 96;
+const TOUR_DOOR_CHIP_TOP = 96;
 
 const VOLUME_KEY = "vectorspace-visitor-volume";
 const MUTED_KEY = "vectorspace-visitor-muted";
@@ -354,9 +359,11 @@ export default function RuntimeView({ project, onExit, title, exitLabel = "Back 
   // Tour spots can't turn to look, so a door out of view has its label pinned to the edge of
   // the screen on its side: behind you at the bottom, else left or right. In view, the door's
   // own label shows (and is clickable) instead.
+  // Tap to go and Walk use the same chips for any door close by, wherever it is: over the door
+  // when ahead, else at the edge (Walk's held mouse is freed with Esc to click one).
   const doorChipRefs = useRef<(HTMLButtonElement | null)[]>([]);
   useEffect(() => {
-    if (moveBy !== "tour") return;
+    if (tryIt) return; // Try it stays in this room
     let frame = 0;
     const place = () => {
       frame = requestAnimationFrame(place);
@@ -368,21 +375,35 @@ export default function RuntimeView({ project, onExit, title, exitLabel = "Back 
         const chip = doorChipRefs.current[index];
         if (!chip) return;
         const point = viewportRef.current?.doorScreenPoint(door.sceneId) ?? null;
-        if (!point || point.inView || width === 0) {
+        // Tour spots: any door out of view. Tap to go / Walk: any door near, whichever way you face.
+        const hidden = !point || width === 0 || (moveBy === "tour" ? point.inView : point.distance > DOOR_NEAR);
+        if (hidden) {
           chip.style.display = "none";
           return;
         }
         chip.style.display = "";
-        // some of the door can be seen but its label can't (cut off at the top): pinned just
-        // above the part in view, kept inside the view and below the top bars
+        if (moveBy !== "tour" && point.facing) {
+          // in front: over the door's own label, kept on screen (right at the door the label is
+          // above the top of the view, so the chip stops at the top edge, still above the door)
+          const halfW = chip.offsetWidth / 2;
+          const halfH = chip.offsetHeight / 2;
+          const x = Math.min(Math.max(point.x, DOOR_CHIP_MARGIN + halfW), width - DOOR_CHIP_MARGIN - halfW);
+          const y = Math.min(Math.max(point.y, DOOR_CHIP_TOP + halfH), height - DOOR_CHIP_BOTTOM - halfH);
+          chip.dataset.edge = "door";
+          chip.style.transform = `translate(${x}px, ${y}px) translate(-50%, -50%)`;
+          return;
+        }
+        // Tour spots: some of the door can be seen but its label can't (cut off at the top):
+        // pinned just above the part in view, kept inside the view and below the top bars
         if (point.doorTop) {
           chip.dataset.edge = "door";
           const x = Math.min(width - DOOR_CHIP_MARGIN * 4, Math.max(DOOR_CHIP_MARGIN * 4, point.doorTop.x));
           // (y is the label's bottom edge)
-          const y = Math.max(DOOR_CHIP_TOP + chip.offsetHeight, point.doorTop.y - DOOR_CHIP_GAP);
+          const y = Math.max(TOUR_DOOR_CHIP_TOP + chip.offsetHeight, point.doorTop.y - DOOR_CHIP_GAP);
           chip.style.transform = `translate(${x}px, ${y}px) translate(-50%, -100%)`;
           return;
         }
+        // to the side or behind: pinned to that edge of the screen
         const turn = point.turn;
         const edge = Math.abs(turn) > DOOR_BEHIND ? "bottom" : turn > 0 ? "right" : "left";
         chip.dataset.edge = edge;
@@ -398,6 +419,7 @@ export default function RuntimeView({ project, onExit, title, exitLabel = "Back 
           chip.style.transform = `translate(${x}px, ${y}px) translate(${edge === "right" ? "-100%" : "0"}, -50%)`;
         }
       });
+      if (moveBy !== "tour") return; // the tour markers only show in Tour spots
       spots.forEach((spot, index) => {
         const marker = markerRefs.current[index];
         if (!marker) return;
@@ -409,7 +431,7 @@ export default function RuntimeView({ project, onExit, title, exitLabel = "Back 
     };
     place();
     return () => cancelAnimationFrame(frame);
-  }, [moveBy, spots, doors]);
+  }, [moveBy, spots, doors, tryIt]);
 
   // Hotspots: the Viewport draws a dot inside the room over every thing that does something
   // (playHotspots.ts). The keyboard buttons below that used this list are switched off.
@@ -546,22 +568,28 @@ export default function RuntimeView({ project, onExit, title, exitLabel = "Back 
         </>
       )}
 
+      {/* door chips: placed (and shown or hidden) every frame by the effect above */}
+      {!tryIt && (
+        <div className="play-spot-layer">
+          {doors.map((door, index) => (
+            <button
+              key={door.sceneId}
+              ref={(element) => { doorChipRefs.current[index] = element; }}
+              className="play-door-chip"
+              style={{ display: "none" }}
+              onClick={() => goThrough(door.sceneId)}
+              title={`Go to ${door.label}`}
+              aria-label={`Go to ${door.label}`}
+            >
+              {door.label}
+            </button>
+          ))}
+        </div>
+      )}
+
       {moveBy === "tour" && (
         <>
           <div className="play-spot-layer">
-            {doors.map((door, index) => (
-              <button
-                key={door.sceneId}
-                ref={(element) => { doorChipRefs.current[index] = element; }}
-                className="play-door-chip"
-                style={{ display: "none" }}
-                onClick={() => goThrough(door.sceneId)}
-                title={`Go to ${door.label}`}
-                aria-label={`Go to ${door.label}`}
-              >
-                {door.label}
-              </button>
-            ))}
             {spots.map((item, index) => (
               <button
                 key={item.objectId}

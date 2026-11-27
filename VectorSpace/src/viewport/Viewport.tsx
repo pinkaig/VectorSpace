@@ -100,6 +100,10 @@ export type DoorScreenPoint = {
   inView: boolean
   /** The door is on screen but its label isn't: where the top of the door is (viewport pixels). */
   doorTop: { x: number; y: number } | null
+  /** Metres across the floor from the visitor to the door. */
+  distance: number
+  /** The door is within the sides of the view (up/down tilt ignored, as right at a door its label is above the top of the screen). */
+  facing: boolean
 }
 
 interface ViewportProps {
@@ -1363,7 +1367,13 @@ const Viewport = forwardRef<ViewportHandle, ViewportProps>(function Viewport(
       // label over that part, not to an edge, or it looks like another door
       const door = label ? null : doorController.doorOnScreen(sceneId, camera)
       const doorTop = door ? toPixels(new THREE.Vector3(door.x, door.top, 0)) : null
-      return { ...toPixels(point.clone().project(camera)), turn, inView: !!label, doorTop }
+      // flat on the floor: the way to the door, and the way the visitor faces
+      const toDoor = new THREE.Vector3(point.x - camera.position.x, 0, point.z - camera.position.z)
+      const distance = toDoor.length()
+      const ahead = camera.getWorldDirection(new THREE.Vector3()).setY(0)
+      const halfWidth = Math.atan(Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)) * camera.aspect)
+      const facing = distance > 1e-3 && ahead.lengthSq() > 1e-6 && ahead.angleTo(toDoor) < halfWidth
+      return { ...toPixels(point.clone().project(camera)), turn, inView: !!label, doorTop, distance, facing }
     }
     let pressAt: { x: number; y: number } | null = null
     const onPickDown = (event: PointerEvent) => { pressAt = event.button === 0 ? { x: event.clientX, y: event.clientY } : null }

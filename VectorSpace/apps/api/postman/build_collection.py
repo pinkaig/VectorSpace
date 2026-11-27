@@ -61,7 +61,7 @@ REQUEST_ID_MATCHES = ("pm.test('the body quotes the same request id as the heade
                       "pm.expect(pm.response.json().requestId).to.eql(pm.response.headers.get('x-request-id')));")
 HEALTH = obj(status={"const": "ok"}, service=STR)
 ME = obj(id=UUID, organisation_id=UUID, display_name=STR, role={"enum": ["admin", "teacher", "student"]},
-         class_ids=array(UUID), tutorial_seen=BOOL)
+         class_ids=array(UUID), tutorial_seen=BOOL, rooms_new_seen=BOOL)
 NOTIFICATION = obj(id=UUID, kind={"enum": ["assigned", "sent_back", "approved", "reminder"]},
                    project_id=nullable(UUID), submission_id=nullable(UUID), payload={"type": "object"},
                    created_at=STR, seen_at=nullable(STR), read_at=nullable(STR))
@@ -305,6 +305,10 @@ me = folder("Me", "Who each token belongs to. Saves the ids the later folders ne
         description="Sets tutorial_seen on the student's account; doing it twice is fine."),
     req("Student is remembered as having seen them", "GET", "/me", as_="student", status=200, schema=ME, writes=True,
         tests="pm.test('tutorial_seen is now true', () => pm.expect(pm.response.json().tutorial_seen).to.eql(true));"),
+    req("Student presses the rooms button (New badge)", "POST", "/me/rooms-new-seen", as_="student", status=204, writes=True,
+        description="Sets rooms_new_seen on the student's account; doing it twice is fine."),
+    req("Student is remembered as having pressed it", "GET", "/me", as_="student", status=200, schema=ME, writes=True,
+        tests="pm.test('rooms_new_seen is now true', () => pm.expect(pm.response.json().rooms_new_seen).to.eql(true));"),
 ])
 
 classes = folder("Classes", "Rosters: teachers see their classes; students may not list one.", [
