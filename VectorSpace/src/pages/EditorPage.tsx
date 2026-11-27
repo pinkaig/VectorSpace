@@ -17,7 +17,7 @@
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type DragEvent as ReactDragEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react'
 import { Link } from 'react-router'
 import { AlertTriangle, Box, Check, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, DoorOpen, House, User, Circle, Clock, Cylinder, Lock, MoreHorizontal, Pencil, Music, Palette, Plus, Play, Redo2, Search, Settings, Undo2, X, type LucideIcon } from 'lucide-react'
-import { ProjectData, SceneObject, environmentLibrary, type AssetKind, type CameraPose, type EnvironmentDefinition, type RoomCell, type RoomSurfaces, type TourStopSetting, zoneSizeInfo, zoneSizeSteps, type ZoneDefinition, type ZoneSize } from '../project/model'
+import { ProjectData, SceneObject, environmentLibrary, type AssetKind, type CameraPose, type EnvironmentDefinition, type RoomCell, type RoomSurfaces, type TourStopSetting, ZONE_SIZES, zoneSizeInfo, zoneSizeSteps, type ZoneDefinition, type ZoneSize } from '../project/model'
 import { downloadProject, loadProjectWithSource, type ProjectLoadResult, type ProjectSharing } from '../project/serializer'
 import { isTypingTarget } from '../viewport/viewportTypes' // Esc in a text box should not drop the selection
 import { findZoneWrapping, removeZone, renameZone, resizeZone, wrapZone } from '@vectorspace/authoring-engine' // zones: wrap, rename, resize, delete
@@ -185,6 +185,7 @@ export default function EditorPage({ start, preview = false }: { start?: Project
   const selectZone = (id: string) => {
     selectOnly(null)
     setSelectedZoneId(id)
+    setPickedZoneIds([id]) // the selected zone counts as picked, like a selected thing, so Shift-click adds to it
   }
   // a thing selected some other way (a step, a card task, a new thing) starts a fresh pick and drops a selected zone
   useEffect(() => {
@@ -744,7 +745,7 @@ export default function EditorPage({ start, preview = false }: { start?: Project
           <button className="tree-fold" onClick={() => toggleZoneFold(zone.id)} aria-expanded={!folded} aria-label={folded ? `Open ${zone.name}` : `Fold ${zone.name}`}>{folded ? <ChevronRight size={14} /> : <ChevronDown size={14} />}</button>
           {/* tick zones (and things) then press Zone to wrap them in a bigger zone */}
           <input type="checkbox" className="tree-pick" checked={pickedZoneIds.includes(zone.id)} onChange={() => togglePickZone(zone.id)} aria-label={`Pick ${zone.name}`} title="Pick to put inside a bigger zone" />
-          <button className="tree-item-select" onClick={() => selectZone(zone.id)}>
+          <button className="tree-item-select" onClick={(event) => (event.shiftKey ? togglePickZone(zone.id) : selectZone(zone.id))}>
             <span className="object-dot zone" /><span className="tree-name">{zone.name}</span>
             <span className="tree-count" title={`${count} inside this zone`}>{count}</span>
             {zone.locked && <Lock size={11} aria-label="Locked by your teacher" />}
@@ -804,6 +805,12 @@ export default function EditorPage({ start, preview = false }: { start?: Project
       setStepNotice('Wait a moment for everything to finish loading, then press Zone again.')
       return
     }
+
+    const biggest = ZONE_SIZES[ZONE_SIZES.length - 1]
+    if (footprint.across > biggest.across) { // even Extra big can't cover them, so no zone is made
+      setStepNotice(`Those are too far apart for one zone (${biggest.label} is about ${biggest.across} m across). Move them closer, then press Zone again.`)
+      return
+    }
     const result = wrapZone(project, { sceneId: scene.id, zoneId: `zone-${Date.now()}`, objectIds: ids, zoneIds, footprint }) // ids made the same way as makeObject's
     commit('Wrap in a zone', result.project)
     selectZone(result.zone.id) // also clears the picks
@@ -821,8 +828,20 @@ export default function EditorPage({ start, preview = false }: { start?: Project
       setZoneHintAt({ x: box.left + box.width / 2, y: box.top }) // the bubble floats just above the Zone button
       return
     }
+
+    const onlyThatZone = (scene.zones ?? []).find((zone) => zoneIds.length === 1 && zone.id === zoneIds[0])
+    if (onlyThatZone && ids.every((id) => onlyThatZone.objectIds?.includes(id))) { // nothing new to put with it
+      setStepNotice(`${onlyThatZone.name} is already a zone. Tick another zone or thing to put them in a bigger zone together.`)
+      return
+    }
+
     setZoneHintAt(null)
-    wrapThings(ids, zoneIds)
+    // things ticked instead of their zones: any zone whose things are all picked goes in whole, so it nests like the prototype
+    const picked = new Set(ids)
+    const whole = (scene.zones ?? []).filter((zone) => zone.objectIds && zone.objectIds.length > 0 && zone.objectIds.every((id) => picked.has(id)))
+    const insideOf = (inner: string, outer: string): boolean => (scene.zones ?? []).find((zone) => zone.id === outer)?.zoneIds?.some((id) => id === inner || insideOf(inner, id)) ?? false
+    const outermost = whole.filter((zone) => !whole.some((other) => other.id !== zone.id && insideOf(zone.id, other.id))).map((zone) => zone.id)
+    wrapThings(ids, [...new Set([...zoneIds, ...outermost])])
   }
   // things in this room that no zone wraps yet
   const unzoned = scene.objects.filter((object) => !(scene.zones ?? []).some((zone) => zone.objectIds?.includes(object.id)))
