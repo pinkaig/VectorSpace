@@ -124,19 +124,29 @@ export const resizeZone = (project: ProjectData, sceneId: string, zoneId: string
   return { project: next, zone }
 }
 
+// takes these zones out of the room; a zone that held one of them now holds that zone's inner zones instead
+// (shared by deleting a zone and deleting the last thing in a zone, so no zone is left listing a zone that's gone)
+export const dropZones = (scene: { zones?: ZoneDefinition[] }, gone: ReadonlySet<string>): void => {
+  const removed = (scene.zones ?? []).filter((zone) => gone.has(zone.id))
+  const handedUp = (id: string): string[] => { // a removed zone's inner zones, or theirs if those went too
+    const zone = removed.find((item) => item.id === id)
+    return zone ? (zone.zoneIds ?? []).flatMap((inner) => (gone.has(inner) ? handedUp(inner) : [inner])) : []
+  }
+  scene.zones = (scene.zones ?? []).filter((zone) => !gone.has(zone.id)) // keep every other zone
+  for (const zone of scene.zones) {
+    if (!zone.zoneIds?.some((id) => gone.has(id))) continue
+    const zoneIds = [...new Set(zone.zoneIds.flatMap((id) => (gone.has(id) ? handedUp(id) : [id])))]
+    if (zoneIds.length > 0) zone.zoneIds = zoneIds
+    else delete zone.zoneIds
+  }
+}
+
 // deletes the zone and any reactions that point at it, so the save still validates
 export const removeZone = (project: ProjectData, sceneId: string, zoneId: string): ProjectData => {
   const next = cloneProject(project)
   const scene = requireScene(next, sceneId)
   requireZone(next, sceneId, zoneId) // throws if it's already gone
-  const removed = (scene.zones ?? []).find((zone) => zone.id === zoneId)
-  scene.zones = (scene.zones ?? []).filter((zone) => zone.id !== zoneId) // keep every other zone
-  for (const zone of scene.zones) { // the zone around it now holds the zones it held instead
-    if (!zone.zoneIds?.includes(zoneId)) continue
-    const zoneIds = [...new Set([...zone.zoneIds.filter((id) => id !== zoneId), ...(removed?.zoneIds ?? [])])]
-    if (zoneIds.length > 0) zone.zoneIds = zoneIds
-    else delete zone.zoneIds
-  }
+  dropZones(scene, new Set([zoneId]))
   if (Array.isArray(next.rules)) next.rules = next.rules.filter((rule) => rule.zoneId !== zoneId) // drop reactions aimed at this zone
   return next
 }
