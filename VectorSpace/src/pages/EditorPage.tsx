@@ -53,6 +53,7 @@ import { SpotlightTour, tourStops } from '../sections/tutorial/SpotlightTour'
 import { ZonesTip, markZonesTipSeen, zonesTipSeen } from '../sections/tutorial/ZonesTip'
 import { ZoneDomeIcon } from '../sections/zonePanel/ZoneDomeIcon' // the dome on the Zone button
 import { ZonePanel } from '../sections/zonePanel/ZonePanel' // the selected zone's panel
+import { ActionMessages, useActionMessages } from '../sections/actionMessages/ActionMessages' // the messages above the bottom bar
 import { useUserAssets } from '../editor/hooks/useUserAssets'
 import { usePackAssets } from '../editor/hooks/usePackAssets'
 import { AssetGate } from '../content/AssetGate'
@@ -143,8 +144,13 @@ export default function EditorPage({ start, preview = false }: { start?: Project
   const [syncToken, setSyncToken] = useState(0)
   const bumpSync = useCallback(() => setSyncToken((value) => value + 1), [])
   const viewportRef = useRef<ViewportHandle>(null) // moved up: the zone fix-up below measures things through it
+  // the short messages above the bottom bar: every edit, undo and redo says what it did
+  const actionMessages = useActionMessages()
   // every edit keeps wrapping zones over their things, in the same undo step
-  const { project, timelineRef, commit, runCommand, resetTimeline, undo, redo } = useEditorHistory(initialProject, bumpSync, (next) => keepZonesOverThings(next, (id) => viewportRef.current?.localBoundsOf(id) ?? null))
+  const { project, timelineRef, commit, runCommand, resetTimeline, undo, redo, endReactionStep } = useEditorHistory(initialProject, bumpSync, (next) => keepZonesOverThings(next, (id) => viewportRef.current?.localBoundsOf(id) ?? null), (text, kind) => {
+    if (kind === 'reactionPick') return // a reaction saves on every pick; Done says it once instead
+    actionMessages.push(text, kind)
+  })
   const { getToken, role } = useSession()
   const [selectedId, setSelectedId] = useState<string | null>(null)
   // every thing picked for wrapping in a zone (Shift-click or tick boxes); selectedId is the one the panel shows
@@ -157,8 +163,6 @@ export default function EditorPage({ start, preview = false }: { start?: Project
   const [step, setStep] = useState<EditStep>(1)
   // a short line telling the student where a step took them ("Add info to Pedestal")
   const [stepNotice, setStepNotice] = useState<string | null>(null)
-  // a short "saved" pop-up in the corner after the student saves a fact card, a video or a link
-  const [toast, setToast] = useState<{ text: string; key: number } | null>(null)
 
   // a plain click: just this thing, or nothing
   const selectOnly = (id: string | null) => {
@@ -193,7 +197,7 @@ export default function EditorPage({ start, preview = false }: { start?: Project
     if (selectedId !== null) setSelectedZoneId(null)
   }, [selectedId])
 
-  const showToast = (text: string) => setToast({ text, key: Date.now() })
+  const showToast = actionMessages.push // one-off notes join the messages above the bottom bar
 
   // where the "pick something first" bubble floats (just above the Zone button), or null when hidden
   const [zoneHintAt, setZoneHintAt] = useState<{ x: number; y: number } | null>(null)
@@ -362,9 +366,9 @@ export default function EditorPage({ start, preview = false }: { start?: Project
     // a student (or a teacher previewing as one) can't change what the teacher locked
     isLocked: (objectId) => studentView && !!scene.objects.find((object) => object.id === objectId)?.locked,
     // a gizmo drag has already moved the mesh, so pull it back to the saved pose
-    onLocked: (object) => { bumpSync(); setStepNotice(`${object.name} is locked by your teacher. You can't move or delete it.`) },
+    onLocked: (object) => { bumpSync(); showToast(`${object.name} is locked by your teacher. You can't move or delete it.`, 'warn') },
     isPinned: (objectId) => spotNumbers.has(objectId),
-    onPinned: (object) => { bumpSync(); setStepNotice(`${object.name} stays on spot ${spotNumbers.get(object.id)}. You can turn it, resize it, or pick the spot to swap it.`) },
+    onPinned: (object) => { bumpSync(); showToast(`${object.name} stays on spot ${spotNumbers.get(object.id)}. You can turn it, resize it, or pick the spot to swap it.`, 'warn') },
   })
   useStressTestKey(project, commit) // STRESS TEST — F8 spawns 100 pedestels
   const { loadDraft, importFile, reset, isAudioDemoLoaded, loadAudioDemo } = useProjectFile({
@@ -663,7 +667,7 @@ export default function EditorPage({ start, preview = false }: { start?: Project
   const makeZoneReaction = () => {
     const thingId = panelZone?.objectIds?.[0] // reactions belong to a thing, so use the first thing the zone wraps
     if (!panelZone || !thingId) {
-      showToast('Wrap something in this zone first, then add a reaction.')
+      showToast('Wrap something in this zone first, then add a reaction.', 'warn')
       return
     }
     selectOnly(thingId)
@@ -706,7 +710,7 @@ export default function EditorPage({ start, preview = false }: { start?: Project
         if (thing && !now.objectIds?.includes(id)) left.set(thing.name, [...(left.get(thing.name) ?? []), now.name])
       }
     }
-    if (left.size > 0) showToast(`${[...left].map(([thing, zones]) => `${thing} left ${zones.join(' and ')}`).join(', ')} (too far away). Undo to put it back.`)
+    if (left.size > 0) showToast(`${[...left].map(([thing, zones]) => `${thing} left ${zones.join(' and ')}`).join(', ')} (too far away). Undo to put it back.`, 'warn')
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [scene.zones])
 
@@ -762,7 +766,7 @@ export default function EditorPage({ start, preview = false }: { start?: Project
   const openCardTask = (objectId: string) => {
     const room = project.scenes.find((item) => item.objects.some((object) => object.id === objectId))
     if (!room) return
-    if (room.id !== scene.id) commit('Select scene', selectEditorScene(project, room.id).project)
+    if (room.id !== scene.id) commit('Went to another room', selectEditorScene(project, room.id).project)
     openTab(2)
     setSelectedId(objectId)
     setFocusRequest((count) => count + 1)
@@ -802,7 +806,7 @@ export default function EditorPage({ start, preview = false }: { start?: Project
     }
     const footprint = measureFromFloor(ids)
     if (!footprint) {
-      setStepNotice('Wait a moment for everything to finish loading, then press Zone again.')
+      showToast('Wait a moment for everything to finish loading, then press Zone again.', 'warn')
       return
     }
 
@@ -812,7 +816,7 @@ export default function EditorPage({ start, preview = false }: { start?: Project
       return
     }
     const result = wrapZone(project, { sceneId: scene.id, zoneId: `zone-${Date.now()}`, objectIds: ids, zoneIds, footprint }) // ids made the same way as makeObject's
-    commit('Wrap in a zone', result.project)
+    commit('Made a zone', result.project)
     selectZone(result.zone.id) // also clears the picks
   }
   // the Zone button: wraps the picked things, or explains how to pick them
@@ -859,15 +863,15 @@ export default function EditorPage({ start, preview = false }: { start?: Project
   const renameSelectedZone = (name: string) => {
     const trimmed = name.trim()
     if (!selectedZone || zoneLocked || !trimmed || trimmed === selectedZone.name) return
-    commit('Rename zone', renameZone(project, scene.id, selectedZone.id, trimmed).project)
+    commit('Renamed a zone', renameZone(project, scene.id, selectedZone.id, trimmed).project)
   }
   const resizeSelectedZone = (size: ZoneSize) => {
     if (!selectedZone || zoneLocked) return
-    commit('Resize zone', resizeZone(project, scene.id, selectedZone.id, size).project)
+    commit('Resized a zone', resizeZone(project, scene.id, selectedZone.id, size).project)
   }
   const removeSelectedZone = () => {
     if (!selectedZone || zoneLocked) return
-    commit('Delete zone', removeZone(project, scene.id, selectedZone.id))
+    commit('Deleted a zone', removeZone(project, scene.id, selectedZone.id))
     setSelectedZoneId(null)
   }
   // which sizes − and + may step to: never smaller than the things' floor footprint, never wider than the room
@@ -878,7 +882,7 @@ export default function EditorPage({ start, preview = false }: { start?: Project
   // the doors in this room, and going to a room (from its door or the rooms pop-up)
   const roomDoors = useMemo(() => doorsFor(project, scene), [project, scene])
   const openRoom = (id: string) => {
-    commit('Select scene', selectEditorScene(project, id).project)
+    commit('Went to another room', selectEditorScene(project, id).project)
     setSelectedId(null)
   }
   // a picked spot belongs to its room: changing rooms lets it go
@@ -890,13 +894,6 @@ export default function EditorPage({ start, preview = false }: { start?: Project
     const timer = window.setTimeout(() => setStepNotice(null), 6000)
     return () => window.clearTimeout(timer)
   }, [stepNotice])
-
-  // the saved pop-up goes after a moment; a new save restarts it
-  useEffect(() => {
-    if (!toast) return
-    const timer = window.setTimeout(() => setToast(null), 2600)
-    return () => window.clearTimeout(timer)
-  }, [toast])
 
   return (
     <main className="app-shell">
@@ -1123,6 +1120,8 @@ export default function EditorPage({ start, preview = false }: { start?: Project
 
           {/* Bottom-right: zoom, walls, framing, and the settings menu opening above them */}
           <div className="floating-controls bottom-right" ref={advancedMenuRef}>
+            {/* what the last few edits did, docked right above the bar */}
+            <ActionMessages messages={actionMessages.messages} />
             {advancedMenuOpen && (
               <div className="float-group float-menu">
                 <span className="float-menu-label">Camera</span>
@@ -1168,11 +1167,6 @@ export default function EditorPage({ start, preview = false }: { start?: Project
           </div>
           <div className="stage-footer">{cameraMode === 'walk' ? <><span><kbd>Drag</kbd> look around</span><span><kbd>WASD</kbd> walk</span><span><kbd>Click</kbd> select</span></> : <><span><kbd>Click</kbd> select</span><span><kbd>Drag</kbd> move / gizmo handle</span><span><kbd>Esc</kbd> clear selection</span></>}<span className="stage-footer-hint">{viewportHintText(cameraMode, true, shownGizmo)}</span></div>
         </section>
-        {toast && (
-          <div className="save-toast" role="status" key={toast.key}>
-            <Check size={16} strokeWidth={3} /> {toast.text}
-          </div>
-        )}
         {/* nothing picked when Zone was pressed: a bubble just above the button */}
         {zoneHintAt && (
           <div className="zone-hint" role="status" style={{ left: zoneHintAt.x, top: zoneHintAt.y }}>
@@ -1267,6 +1261,7 @@ export default function EditorPage({ start, preview = false }: { start?: Project
             onAddRule={addRule}
             onUpdateRule={updateRuleById}
             onRemoveRule={removeRuleById}
+            onRuleDone={() => { endReactionStep(); showToast(`Saved ${panelObject.name}'s reaction`, 'saved') }} // picks save as they go, but only Done says so; the next reaction gets its own undo step
             makeFirst={makeFirst?.objectId === selectedId ? makeFirst.key : undefined} // selectedId is state, so no ref read
             makeFirstZone={makeFirst?.objectId === selectedId ? makeFirst.zoneId : undefined} // the zone a zone-panel request starts on
             onTryRule={tryReaction}
@@ -1295,26 +1290,24 @@ export default function EditorPage({ start, preview = false }: { start?: Project
             onAddMediaLink={(url) => {
               const added = addLocalMediaLink(url, 'editor')
               if ('error' in added) return added
-              showToast('Link sent to your teacher to approve')
+              showToast('Link sent to your teacher to approve', 'saved')
               return choiceFor(added)
             }}
             video={videoFor(panelObject, mediaLibrary)}
             onSaveVideo={(assetId) => {
               const result = saveObjectVideo(project, scene.id, panelObject.id, assetId)
               if (!result.ok) return result.error
-              commit('Save video', result.project)
-              showToast('Video saved')
+              commit('Saved a video', result.project) // its message says it was saved
               return null
             }}
-            onRemoveVideo={() => { commit('Remove video', removeObjectVideo(project, scene.id, panelObject.id)); showToast('Video removed') }}
+            onRemoveVideo={() => { commit('Removed a video', removeObjectVideo(project, scene.id, panelObject.id)) }}
             onSaveCard={(input) => {
               const result = saveObjectInfoCard(project, scene.id, panelObject.id, input)
               if (!result.ok) return result.error
-              commit('Save info card', result.project)
-              showToast('Fact card saved')
+              commit('Saved an info card', result.project) // its message says it was saved
               return null
             }}
-            onRemoveCard={() => { commit('Remove info card', removeObjectCard(project, scene.id, panelObject.id)); showToast('Fact card removed') }}
+            onRemoveCard={() => { commit('Removed an info card', removeObjectCard(project, scene.id, panelObject.id)) }}
           />
           )}
         </aside>}

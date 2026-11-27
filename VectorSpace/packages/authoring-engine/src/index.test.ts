@@ -21,6 +21,19 @@ describe('command timeline', () => {
     expect(timeline.current).toEqual({ value: 1 })
   })
 
+  it('names the next undo and redo steps', () => {
+    const timeline = createCommandTimeline({ value: 0 }, (state) => ({ ...state }))
+    expect(timeline.undoLabel).toBeUndefined()
+    timeline.commit('first', { value: 1 })
+    timeline.commit('second', { value: 2 })
+    expect(timeline.undoLabel).toBe('second')
+    timeline.undo()
+    expect(timeline.undoLabel).toBe('first')
+    expect(timeline.redoLabel).toBe('second')
+    timeline.commit('third', { value: 3 })
+    expect(timeline.redoLabel).toBeUndefined()
+  })
+
   it('records one history entry for one committed user action', () => {
     const timeline = createCommandTimeline({ value: 0 }, (state) => ({ ...state }))
 
