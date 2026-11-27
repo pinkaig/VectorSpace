@@ -68,6 +68,7 @@ import {
   requireScene,
 } from './objectAccess'
 import { composeWorldTransform, localTransformForNewParent, type WorldTransform } from './transformMath'
+import { dropZones } from './zoneOperations'
 
 const identityWorldTransform: WorldTransform = {
   position: { x: 0, y: 0, z: 0 },
@@ -269,7 +270,7 @@ export const removeObject = (
     zone.objectIds = zone.objectIds.filter((id) => !subtreeIds.has(id)) // drop the removed things
     if (zone.objectIds.length === 0 && !zone.locked) emptiedZoneIds.add(zone.id) // a teacher's locked zone stays even when empty
   }
-  if (emptiedZoneIds.size > 0) scene.zones = (scene.zones ?? []).filter((zone) => !emptiedZoneIds.has(zone.id))
+  if (emptiedZoneIds.size > 0) dropZones(scene, emptiedZoneIds) // also takes them out of the zones around them
   // a rule referencing a removed object or zone would fail validateRules on the
   // next load, so it must be dropped alongside the thing it targets
   const goesWith = (rule: InteractionRule): boolean =>

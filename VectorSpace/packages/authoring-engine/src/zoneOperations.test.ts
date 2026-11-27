@@ -162,6 +162,17 @@ describe('followWrappedObjects', () => {
 })
 
 describe('removeObject with zones', () => {
+  it('deleting the last thing in an inner zone also takes that zone out of the zone around it', () => {
+    let project = wrap(projectWith('a', 'b', 'c'), 'z1', ['a'])
+    project = wrap(project, 'z2', ['b'])
+    project = wrapZone(project, { sceneId: SCENE, zoneId: 'big', objectIds: ['a', 'b', 'c'], zoneIds: ['z1', 'z2'], footprint: footprint(3) }).project
+    const next = removeObject(project, { sceneId: SCENE, objectId: 'a' }).project
+    expect(zonesOf(next).map((zone) => zone.id)).toEqual(['z2', 'big'])
+    expect(zonesOf(next).find((zone) => zone.id === 'big')).toMatchObject({ objectIds: ['b', 'c'], zoneIds: ['z2'] })
+    const ids = new Set(zonesOf(next).map((zone) => zone.id))
+    expect(zonesOf(next).every((zone) => (zone.zoneIds ?? []).every((id) => ids.has(id)))).toBe(true) // no zone lists a zone that's gone, so it still opens
+  })
+
   it('keeps a zone that still wraps something', () => {
     const project = wrap(projectWith('a', 'b'), 'z1', ['a', 'b'])
     const next = removeObject(project, { sceneId: SCENE, objectId: 'a' }).project
