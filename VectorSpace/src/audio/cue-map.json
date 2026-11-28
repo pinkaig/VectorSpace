@@ -1,14 +1,16 @@
 {
   "sounds": {
-    "success": { "url": "/audio/SFX/Success.wav", "channel": "ui", "volume": 0.8, "note": "Masterlist V3.05: Success. Trimmed and levelled to -3 dBFS peak (was -18) in the V5.03a audio pass." },
+    "tip": { "url": "/audio/SFX/vs-tip.wav", "channel": "ui", "volume": 1, "note": "UI sound pass v2: Soundly SND115491 UI Buttons Bubbly Option. Mono 48 kHz, trimmed, levelled to -31 dBFS (loudest 50 ms). Level lives in the file, so volume stays 1." },
 
-    "brief": { "url": "/audio/SFX/Brief.wav", "channel": "ui", "volume": 0.6, "note": "Masterlist V3.05: Brief. Trimmed and levelled to -3 dBFS peak in the V5.03a audio pass." },
+    "notice": { "url": "/audio/SFX/vs-notice.wav", "channel": "ui", "volume": 1, "note": "UI sound pass v2: Soundly SND115484 UI Buttons Glassy Touch. Levelled to -30 dBFS." },
 
-    "quit-c-4": { "url": "/audio/SFX/ui-quit-c-4.wav", "channel": "ui", "volume": 0.6, "note": "UI pack: UI-Quit-C_4. Low and falling, so real errors only. Replaces Error.wav (60 ms, read as a click)." },
+    "todo-done": { "url": "/audio/SFX/vs-todo-done.wav", "channel": "ui", "volume": 1, "note": "UI sound pass v2: Soundly SND115490 UI Buttons Bubbly Select. Levelled to -30 dBFS." },
 
-    "notification-d": { "url": "/audio/SFX/ui-notification-d.wav", "channel": "ui", "volume": 0.45, "note": "UI pack: UI Notification D. The tutorial opening. Replaces Tip.wav (falling pitch read as a fail)." },
+    "error": { "url": "/audio/SFX/vs-error.wav", "channel": "ui", "volume": 1, "note": "UI sound pass v2: Soundly SND115489 UI Buttons Confirm Dull. Low, soft thud. Levelled to -29 dBFS." },
 
-    "click-positive-1": { "url": "/audio/SFX/ui-button-click-positive-1.wav", "channel": "ui", "volume": 0.5, "note": "UI pack: UI Button Click Positive_1. A mission to-do ticks itself off." },
+    "sent-back": { "url": "/audio/SFX/vs-sent-back.wav", "channel": "ui", "volume": 1, "note": "UI sound pass v2: Soundly SND115478 UI Buttons Select Previous. Falling, for work returned with feedback. Levelled to -29 dBFS." },
+
+    "success": { "url": "/audio/SFX/vs-success.wav", "channel": "ui", "volume": 1, "note": "UI sound pass v2: Soundly SND83205 Games Video Menu UI Notification 01. The one completion sound for every role. Levelled to -27 dBFS, a little above the rest." },
 
     "museum-ambience": { "url": "/audio/sec-bgm-ambience-museum.ogg", "channel": "bgm", "volume": 0.6, "loop": true, "note": "Real clip already in public/audio: Soundly museum foyer ambience. Stands in for 'Museum hum'." }
   },
@@ -23,12 +25,12 @@
     { "id": "ui.toggle.off", "label": "A switch is turned off", "group": "Switches and doors", "tier": 2, "sounds": [] },
     { "id": "ui.select", "label": "One option is picked from a group", "group": "Touch feedback", "tier": 2, "sounds": [], "gain": 0.7, "rateJitter": 0.04 },
     { "id": "ui.dialog.open", "label": "A dialog or dropdown opens", "group": "Switches and doors", "tier": 2, "sounds": [] },
-    { "id": "ui.tip", "label": "The tutorial or the spotlight tour opens", "group": "Outcome and notice", "tier": 2, "sounds": ["notification-d"] },
-    { "id": "ui.brief", "label": "The tutorial ends and the Mission brief opens", "group": "Outcome and notice", "tier": 2, "sounds": ["brief"] },
-    { "id": "ui.error", "label": "Something went wrong and a popup says so", "group": "Outcome and notice", "tier": 1, "sounds": ["quit-c-4"] },
+    { "id": "ui.tip", "label": "The tutorial or the spotlight tour opens", "group": "Outcome and notice", "tier": 2, "sounds": ["tip"], "cooldownMs": 1500 },
+    { "id": "ui.brief", "label": "The tutorial ends and the Mission brief opens", "group": "Outcome and notice", "tier": 2, "sounds": ["notice"], "cooldownMs": 1500 },
+    { "id": "ui.error", "label": "Something went wrong and a popup says so", "group": "Outcome and notice", "tier": 1, "sounds": ["error"], "cooldownMs": 1500 },
     { "id": "ui.loading", "label": "The 'Loading your room' popup appears", "group": "Movement and transition", "tier": 3, "sounds": [], "gain": 0.7 },
-    { "id": "ui.notify", "label": "A status banner appears (project assigned)", "group": "Outcome and notice", "tier": 1, "sounds": [] },
-    { "id": "ui.task-complete", "label": "A Mission brief to-do ticks itself off", "group": "Outcome and notice", "tier": 1, "sounds": ["click-positive-1"], "note": "The one reward moment in the building loop." },
+    { "id": "ui.notify", "label": "A status banner appears (project assigned)", "group": "Outcome and notice", "tier": 1, "sounds": [], "note": "Not called from code yet." },
+    { "id": "ui.task-complete", "label": "A Mission brief to-do ticks itself off", "group": "Outcome and notice", "tier": 1, "sounds": ["todo-done"], "cooldownMs": 1500, "note": "The one reward moment in the building loop." },
     { "id": "editor.pick-up", "label": "A catalogue item is picked up and follows the cursor", "group": "Building", "tier": 2, "sounds": [], "gain": 0.8 },
     { "id": "editor.drop", "label": "An object is dropped into the room", "group": "Building", "tier": 1, "sounds": [], "rateJitter": 0.05 },
     { "id": "editor.step", "label": "Move between the four steps", "group": "Movement and transition", "tier": 1, "sounds": [] },
@@ -38,9 +40,11 @@
     { "id": "editor.undo", "label": "Undo or Redo", "group": "Touch feedback", "tier": 3, "sounds": [], "gain": 0.8 },
     { "id": "editor.info-added", "label": "A fact card or video is added to an exhibit", "group": "Building", "tier": 2, "sounds": [] },
     { "id": "editor.room-added", "label": "A room is added and a door appears", "group": "Building", "tier": 2, "sounds": [] },
-    { "id": "publish.sent", "label": "Museum is sent to the teacher for approval", "group": "Outcome and notice", "tier": 1, "sounds": ["success"] },
-    { "id": "review.approve", "label": "Teacher approves and publishes", "group": "Outcome and notice", "tier": 1, "sounds": ["success"] },
-    { "id": "review.send-back", "label": "Teacher sends a museum back with a comment", "group": "Outcome and notice", "tier": 2, "sounds": [] },
+    { "id": "publish.sent", "label": "Museum is sent to the teacher for approval", "group": "Outcome and notice", "tier": 1, "sounds": ["success"], "cooldownMs": 1500 },
+    { "id": "review.approve", "label": "Teacher approves and publishes", "group": "Outcome and notice", "tier": 1, "sounds": ["success"], "cooldownMs": 1500 },
+    { "id": "teacher.assigned", "label": "Teacher assigns a project to a class", "group": "Outcome and notice", "tier": 1, "sounds": ["success"], "cooldownMs": 1500 },
+    { "id": "admin.saved", "label": "Admin finishes a big job: pack published, class list imported", "group": "Outcome and notice", "tier": 1, "sounds": ["success"], "cooldownMs": 1500 },
+    { "id": "review.send-back", "label": "Teacher sends a museum back with a comment", "group": "Outcome and notice", "tier": 2, "sounds": ["sent-back"], "cooldownMs": 1500 },
     { "id": "nav.screen", "label": "A whole screen changes: sign-in, tabs, role", "group": "Movement and transition", "tier": 2, "sounds": [], "gain": 0.6 },
     { "id": "nav.carousel", "label": "The sign-in carousel moves to another museum", "group": "Movement and transition", "tier": 3, "sounds": [], "gain": 0.5 },
     { "id": "play.start", "label": "Play is pressed: builder becomes visitor view", "group": "Movement and transition", "tier": 1, "sounds": [] },

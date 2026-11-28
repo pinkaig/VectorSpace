@@ -18,6 +18,7 @@
 import { useRef, useState, type DragEvent } from "react";
 import { ALL_SCHOOLS, type ImportRow } from "../../../api/admin";
 import { describeError } from "../../../api/client";
+import { uiSound } from "../../../audio";
 import { Motion } from "../../../motion/useMotion";
 import { Button } from "../../../ui/button";
 import { Field } from "../../../ui/field";
@@ -131,8 +132,10 @@ export function ImportCsvPopup({ onClose, onImported }: ImportCsvPopupProps) {
     try {
       setDone(await api.importAccounts(chosenSchool, file.text, false));
       onImported();
+      uiSound.play("admin.saved");
     } catch (error) {
       setProblem(reason(error));
+      uiSound.play("ui.error");
     } finally {
       setBusy(false);
     }
