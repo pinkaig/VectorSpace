@@ -1,9 +1,14 @@
 /**
- * @file        serializer.ts
- * @author      Sherman Goh Wee Hao
- * @date        2026-09-13
- * @reviewed    2026-09-13
- * @brief       Project JSON serialization, validation, import, export, and draft recovery.
+ * @file       serializer.ts
+ * @project    Spatial Experience Builder
+ * @author     Sherman Goh Wee Hao
+ * @author     Goh Pin Kai
+ * @author     Weian Ching
+ * @author     Daniel Tee
+ * @author     Chloe Lau Rey En
+ * @date       2026-09-13
+ * @reviewed   2026-11-25
+ * @brief      Project JSON serialization, validation, import, export, and draft recovery.
  *
  * @responsibility
  * Converts ProjectData to and from JSON, validates untrusted project input,
@@ -17,15 +22,25 @@
  * describing rejected input or failed storage operations.
  *
  * @members
- * ProjectLoadResult, serializeProject, deserializeProject, importProjectFile,
- * loadProjectWithSource, saveProject, downloadProject, and copyProject.
+ * PersistenceResult, ProjectLoadSource, ProjectLoadResult, ProjectSharing,
+ * MAX_PROJECT_FILE_BYTES, MAX_CARD_FIELDS, MAX_FIELD_ANSWER, serializeProject,
+ * deserializeProject, importProjectFile, loadProjectWithSource, loadProject,
+ * saveProject, downloadProject, and copyProject.
+ * Validation (on load only) covers the object hierarchy, zones and zones in zones,
+ * suggested spots, room surfaces, room music, tour stops, rules, audio, attachments and cards,
+ * text assets, the mission brief and card tasks, and the environment.
+ *
+ * @copyright  Copyright (C) 2026 DigiPen Institute of Technology.
+ *             Reproduction or disclosure of this file or its contents without the
+ *             prior written consent of DigiPen Institute of Technology is prohibited.
  *
  * @documentation
  * Larger system guide: https://github.com/gsherman01/Project5_Team17_DoReMi-yaki/wiki/Project-Serialization
  * Links point at the project wiki; migration is still in progress.
  */
-import { Attachment, CardField, CardMedia, CardTask, ProjectData, TextPresentation, TextStyle, cloneProject, defaultAudioSettings, defaultCameraPose, defaultEnvironmentId, defaultProject } from './model'
-  import { createLogger } from '@vectorspace/debugging'
+/****************************************************************************************************/
+import { Attachment, CardField, CardMedia, CardTask, ProjectData, TextPresentation, TextStyle, ZoneDefinition, cloneProject, defaultAudioSettings, defaultCameraPose, defaultEnvironmentId, defaultProject, isZoneSize } from './model'
+import { createLogger } from '@vectorspace/debugging'
 
 const STORAGE_KEY = 'vectorspace-project-v1'
 const BACKUP_STORAGE_KEY = 'vectorspace-project-v1-backup'
@@ -40,6 +55,7 @@ const MAX_ZONES = 500
 const MAX_SPOTS = 50
 const MAX_SPOT_TEXT = 60
 const MAX_RULES = 5_000
+const MAX_RULE_DELAY_SECONDS = 30 // "Wait first" goes up to 30s in the editor
 const MAX_AUDIO_ASSETS = 1_000
 const MAX_ATTACHMENTS_PER_HOST = 16
 const MAX_ATTACHMENTS_TOTAL = 5_000
@@ -51,10 +67,11 @@ const MAX_TEXT_ASSET_BYTES = 65_536
 const MAX_PROJECT_TEXT_BYTES = 524_288
 // card captions and alt text are a line or two, never a second text body
 const MAX_CAPTION_LENGTH = 500
-const MAX_CARD_FIELDS = 50
+// exported so the card editor checks the same numbers before it saves (cardEditorOperations.ts)
+export const MAX_CARD_FIELDS = 50
 // a teacher's fixed words can run longer than a label; a student's answer longer still
 const MAX_FIELD_TEXT = 500
-const MAX_FIELD_ANSWER = 2000
+export const MAX_FIELD_ANSWER = 2000
 const MAX_CARD_TASKS = 20
 // a brief is something a student reads at a glance; these are generous ceilings, not targets
 const MAX_BRIEF_ITEMS = 50
@@ -168,6 +185,14 @@ const validateSceneHierarchy = (scene: ProjectData['scenes'][number]): void => {
   }
 }
 
+// wrapped things must be real, listed once, and in the zone's own room
+const validZoneObjectIds = (value: unknown, locked: unknown, roomIds: ReadonlySet<string>): boolean => {
+  if (!Array.isArray(value)) return false // must be a list
+  if (value.length === 0) return locked === true // only a teacher's locked zone may wrap nothing
+  if (new Set(value).size !== value.length) return false // no thing listed twice
+  return value.every((id) => typeof id === 'string' && roomIds.has(id)) // every id is a thing in this room
+}
+
 /**
  * Zones are spatial, so they belong to a scene. Validated for id uniqueness
  * within the scene and for a shape the zone tracker can actually test against —
@@ -188,10 +213,36 @@ const validateSceneZones = (scene: ProjectData['scenes'][number], zoneIds: Set<s
     } else {
       throw new Error('Project contains a zone with an unknown shape')
     }
+    if (zone.objectIds !== undefined && !validZoneObjectIds(zone.objectIds, zone.locked, new Set(scene.objects.map((object) => object.id)))) throw new Error('Project contains a zone wrapping things that are not in its room')
+    if (zone.size !== undefined && !isZoneSize(zone.size)) throw new Error('Project contains a zone with an unknown size') // only our four sizes
+    if (zone.locked !== undefined && typeof zone.locked !== 'boolean') throw new Error('Project contains a zone with an invalid lock') // must be true or false
+    if (zone.ownLock !== undefined && typeof zone.ownLock !== 'boolean') throw new Error('Project contains a zone with an invalid lock')
     if (zone.marker !== undefined && zone.marker !== 'hotspot') throw new Error('Project contains a zone with an unknown marker')
     if (zoneIds.has(zone.id)) throw new Error('Project contains duplicate zone IDs')
     zoneIds.add(zone.id)
     validateAttachments(zone.attachments, attachmentTracker)
+  }
+  validateZonesInZones(scene.zones)
+}
+
+// zones inside zones: each one must be another zone in this room, listed once, and a zone can never end up inside itself
+const validateZonesInZones = (zones: readonly ZoneDefinition[]): void => {
+  const byId = new Map(zones.map((zone) => [zone.id, zone]))
+  for (const zone of zones) {
+    if (zone.zoneIds === undefined) continue
+    const ids: unknown = zone.zoneIds
+    if (!Array.isArray(ids) || new Set(ids).size !== ids.length || !ids.every((id) => typeof id === 'string' && id !== zone.id && byId.has(id))) throw new Error('Project contains a zone holding zones that are not in its room')
+  }
+  for (const zone of zones) { // walk inwards from each zone; meeting it again means a loop
+    const waiting = [...(zone.zoneIds ?? [])]
+    const seen = new Set<string>()
+    while (waiting.length > 0) {
+      const id = waiting.pop() as string
+      if (id === zone.id) throw new Error('Project contains zones inside each other in a loop')
+      if (seen.has(id)) continue
+      seen.add(id)
+      waiting.push(...(byId.get(id)?.zoneIds ?? []))
+    }
   }
 }
 
@@ -205,6 +256,37 @@ const validateSceneSpots = (scene: ProjectData['scenes'][number]): void => {
     if (ids.has(spot.id)) throw new Error('Project contains duplicate spot IDs')
     ids.add(spot.id)
     spot.text = spot.text.replace(CONTROL_CHARS, '')
+  }
+}
+
+/** A room's wall and floor style (content/roomSurfaces.ts): absent, or two short style names. */
+const validateSceneSurfaces = (scene: ProjectData['scenes'][number]): void => {
+  if (scene.surfaces === undefined) return
+  const { surfaces } = scene
+  if (!surfaces || typeof surfaces !== 'object' || !isShortText(surfaces.walls, MAX_LABEL_LENGTH) || !isShortText(surfaces.floor, MAX_LABEL_LENGTH)) {
+    throw new Error('Project contains an invalid room style')
+  }
+}
+
+/** A room's background music: absent, or a short track id (or null for none) and one of the three volumes. */
+const validateSceneMusic = (scene: ProjectData['scenes'][number]): void => {
+  if (scene.music === undefined) return
+  const { music } = scene
+  const trackOk = music?.track === null || isShortText(music?.track, MAX_LABEL_LENGTH)
+  if (!music || typeof music !== 'object' || !trackOk || !['Quiet', 'Normal', 'Loud'].includes(music.volume)) {
+    throw new Error('Project contains invalid room music')
+  }
+}
+
+/** A room's tour order, unique object ids, each on or off. Ids of things since deleted are fine (they are skipped). */
+const validateSceneTour = (scene: ProjectData['scenes'][number]): void => {
+  if (scene.tour === undefined) return
+  if (!Array.isArray(scene.tour) || scene.tour.length > MAX_OBJECTS) throw new Error('Project contains an invalid tour list')
+  const ids = new Set<string>()
+  for (const stop of scene.tour) {
+    if (!stop || typeof stop !== 'object' || !stop.objectId || !isShortText(stop.objectId, MAX_LABEL_LENGTH) || typeof stop.on !== 'boolean') throw new Error('Project contains an invalid tour stop')
+    if (ids.has(stop.objectId)) throw new Error('Project contains duplicate tour stops')
+    ids.add(stop.objectId)
   }
 }
 
@@ -235,6 +317,8 @@ const validateRules = (project: ProjectData, objectIds: Set<string>, zoneIds: Se
     // cardId is deliberately not checked against the card list, so deleting a card can never stop a project loading.
     if (rule.triggerParams !== undefined && (typeof rule.triggerParams !== 'object' || rule.triggerParams === null || Array.isArray(rule.triggerParams))) throw new Error('Project contains an interaction rule with invalid trigger parameters')
     if (rule.priority !== undefined && (typeof rule.priority !== 'number' || !Number.isFinite(rule.priority))) throw new Error('Project contains an interaction rule with an invalid priority')
+    if (rule.firstTimeOnly !== undefined && typeof rule.firstTimeOnly !== 'boolean') throw new Error('Project contains an interaction rule with an invalid "how often" setting') // must be true/false
+    if (rule.delaySeconds !== undefined && (typeof rule.delaySeconds !== 'number' || !Number.isFinite(rule.delaySeconds) || rule.delaySeconds < 0 || rule.delaySeconds > MAX_RULE_DELAY_SECONDS)) throw new Error('Project contains an interaction rule with an invalid wait') // same 0-30s range the editor allows
     if (rule.objectId !== undefined && !objectIds.has(rule.objectId)) throw new Error('Project contains an interaction rule referencing an object that does not exist')
     if (rule.zoneId !== undefined && !zoneIds.has(rule.zoneId)) throw new Error('Project contains an interaction rule referencing a zone that does not exist')
   }
@@ -455,6 +539,9 @@ const validateProject = (parsed: unknown): ProjectData => {
     validateSceneHierarchy(scene)
     validateSceneZones(scene, zoneIds, attachmentTracker)
     validateSceneSpots(scene)
+    validateSceneSurfaces(scene)
+    validateSceneMusic(scene)
+    validateSceneTour(scene)
   }
   if (!sceneIds.has(candidate.activeSceneId)) throw new Error('Project active scene does not exist')
   // Rules are validated after every scene, so object and zone ids from the whole

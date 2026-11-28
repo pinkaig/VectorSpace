@@ -1,7 +1,7 @@
 /**
  * @file        missionBriefPanel.css
  * @project     VectorSpace
- * @author      <your name>
+ * @author      Daniel Tee Ming Zhe
  * @brief       Styles for MissionBriefPanel: the open card and the folded tab. Both hang from
  *              the top edge of the editor's room, 24px in from the left; while the World / Local
  *              toggle is showing there (Rotate or Scale handle in use), they drop below it (that

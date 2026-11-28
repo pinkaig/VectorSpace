@@ -1,0 +1,42 @@
+/* ActionMessages.tsx: the stack of short dark messages just above the bottom-right bar */
+.action-messages {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end; /* lines up with the bar's right edge */
+  gap: 6px;
+  pointer-events: none; /* never blocks the room or the bar */
+}
+
+.action-message {
+  max-width: 360px;
+  padding: 10px 16px;
+  border-radius: var(--radius-pill);
+  background: var(--ink);
+  color: var(--White);
+  font-size: 14px;
+  font-weight: 800;
+  box-shadow: 0 8px 24px rgba(31, 27, 58, 0.25);
+  animation: action-message-in 0.2s ease-out;
+}
+
+/* colour by kind: ordinary edits stay dark (above) */
+.action-message.tone-saved { background: var(--green-800); } /* something kept */
+.action-message.tone-undo { background: var(--purple-600); } /* Undo and Redo */
+.action-message.tone-warn { border: 1px solid var(--amber-200); background: var(--amber-50); color: var(--amber-900); } /* it didn't go as asked */
+
+/* each one eases out on its own */
+.action-message.leaving {
+  opacity: 0;
+  transform: translateY(6px);
+  transition: opacity 0.3s ease-in, transform 0.3s ease-in;
+}
+
+@keyframes action-message-in {
+  from { opacity: 0; transform: translateY(6px); }
+  to { opacity: 1; transform: none; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .action-message { animation: none; }
+  .action-message.leaving { transition: none; }
+}

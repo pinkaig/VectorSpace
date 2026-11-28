@@ -65,9 +65,17 @@ describe('createZoneTracker', () => {
 
   it('tests a sphere zone by radius, not by bounding box', () => {
     const tracker = createZoneTracker([sphere])
-    // (0.8, 0.8, 0) is inside a radius-1 box corner but outside a radius-1 sphere
-    expect(tracker.tick([{ id: 'visitor', position: [10.8, 0.8, 0] }])).toEqual([])
+    // (0.8, 0, 0.8) is inside a radius-1 box corner but outside the zone's floor circle
+    expect(tracker.tick([{ id: 'visitor', position: [10.8, 0, 0.8] }])).toEqual([])
     expect(tracker.tick([{ id: 'visitor', position: [10.5, 0, 0] }])).toEqual([
+      { kind: 'zoneEnter', objectId: 'visitor', zoneId: 'zone-sphere' },
+    ])
+  })
+
+  // a visitor's eyes sit 1.75m up, above a Small or Medium dome, but standing in its circle still counts
+  it('counts a visitor standing in a sphere zone at any height', ()=> {
+    const tracker = createZoneTracker([sphere])
+    expect(tracker.tick([{ id: 'visitor', position: [10.5, 1.75, 0] }])).toEqual([
       { kind: 'zoneEnter', objectId: 'visitor', zoneId: 'zone-sphere' },
     ])
   })

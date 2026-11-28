@@ -1,9 +1,26 @@
-Ambience, Public Place, London, National Gallery, Museum Entrance, Foyer, People SND14256
-Cartoon, Musical, Fail, Negative, Descending, Musical, Tuba, Marimba, Oboe SND15215
-Cartoon, Musical, Tip Toe, Sneaky Walk SND15411
-Crowds, Walla, Close Up, Exterior, Queue, Public Square, Museum, Gallery, City, Day, Paris SND130308
-Fire, Burning, Campfire, Night, Wet Wood Burning Slow, Hizz, Crickets In Background, Slight Distance SND35582
-Vehicles, ATV, Driving, Onboard, Varying Speed SND59548
-Rocks, Crash   Debris, Medium Size, Rubble SND30254
-Musical, Loop, Epic, Ambient, Woodwind, Voice, Dune SND115714
+Source names (Soundly) of the bundled clips, by file.
 
+Student sound library (public/audio, shown in "play a sound"):
+sec-bgm-ambience-museum.ogg   Ambience, Public Place, London, National Gallery, Museum Entrance, Foyer, People SND14256
+sfx-rock-debris.ogg           Rocks, Crash   Debris, Medium Size, Rubble SND30254
+sfx-triceratops-roar.ogg      Creatures, Dinosaur, Triceratops, Aggro, Layer 02 SND167287 S02
+sfx-brachiosaurus-cry.ogg     Creatures, Dinosaur, Brachiosaurus, Pain, Full, All Layers SND167383 S00
+sec-bgm-magic-forest.ogg      Ambience, Fantasy, Designed Forest, Magic, Day, Birds, Distant Creatures SND39869 S00 (first 2 min)
+sec-bgm-morning-woodland.ogg  Ambience, Suburban, Neighborhood, Morning, Woodland Edge, Distant Train, Summer, Texas, USA SND164914 S00
+sec-bgm-deep-forest-wind.ogg  Wind, Vegetation, Large Boreal Forest, Birds, Deep Inside Forest 02 SND160018 S00
+sec-bgm-energy-portal.ogg     Scifi, Energy, Portal, Force Field, Swirling SND75001 S00 (first 2 min)
+sec-bgm-spaceship-hum.ogg     Scifi, Spaceship, UFO, Interior, Spooky SND73724 S00
+
+Room music (public/audio/music, shown in Your rooms > Music):
+music-zen-garden.ogg          Musical, Loop, Games, Zen, Beautiful, Calm SND66861 S00
+music-happy-piano.ogg         Musical, Sample, Classical, Piano, Happy, Beautiful, Calm SND94339 S00
+music-medieval-strings.ogg    Musical, Sample, Classical, Stringed, Plucked, Sad, Beautiful, Medival SND94336 S00
+music-desert-flute.ogg        Musical, Loop, Cinematic, Arabic, Underscore, Minimalistic, Flute, Mysterious SND77282 S00
+music-mystery-tune.ogg        Musical, Loop, Mysterious, Intriguing, Catchy SND96424 S00
+music-jazz-lounge.ogg         Musical, Loop, Cinema, Games, Bar Jazz, Lounge 02 SND66818 S00
+music-spooky-forest.ogg       Musical, Loop, Cinema, Games, Horror Hidden Forest Reverberant, Spooky SND66922 S00
+music-deep-cave.ogg           Ambience, Underground, Cave, Magic, Cold, Deep, Wind, Eerie SND46573 S00
+music-lonely-space.ogg        Designed, Drone, Dystopic, Dark, Etheral, Vast, Spacious, Lonely, Eerie SND122977 S00 (first 2 min)
+
+All clips: 44.1 kHz Ogg Vorbis, levelled (music about -20 LUFS, ambience about -24 LUFS, creature sounds about -18 LUFS, peaks under -1 dBFS).
+Removed in the audio pass (off-theme): crowd walla, campfire, ATV driving, Dune vocal theme, cartoon fail sting, cartoon tip-toe.

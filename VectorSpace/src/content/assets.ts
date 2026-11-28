@@ -35,14 +35,14 @@
  * Links point at the project wiki; migration is still in progress.
  */
 import { AssetKind, type ProjectData } from '../project/model'
-import { getUserModelUrlModifier } from './userAssets'
+import { getUserModelUrlModifier, isUserAsset } from './userAssets'
 import { registerLocalAsset, resolveLocalAssetUrl } from '../content/assetResolution'
 
 // ── CATALOGUE CATEGORIES ──
 // The catalogue's tabs, left to right. Each asset lists the tabs it shows under
 // (AssetDefinition.categories), so one asset can be in more than one.
 // To add a tab: add its id to CatalogueCategoryId and a row to catalogueCategories.
-export type CatalogueCategoryId = 'exhibits' | 'signs' | 'misc' | 'zones'
+export type CatalogueCategoryId = 'exhibits' | 'signs' | 'misc' // zones have their own Zone button, not a tab
 
 export interface CatalogueCategory {
   id: CatalogueCategoryId
@@ -55,7 +55,6 @@ export const catalogueCategories: CatalogueCategory[] = [
   { id: 'exhibits', label: 'Exhibits', singular: 'Exhibit' },
   { id: 'signs', label: 'Signs', singular: 'Sign' },
   { id: 'misc', label: 'Misc', singular: 'Misc' },
-  { id: 'zones', label: 'Zones and markers', singular: 'Zone or marker', tone: 'zone' },
 ]
 
 export interface AssetDefinition {
@@ -177,6 +176,11 @@ export const resolveModelUrlModifier = (assetId: string): ((url: string) => stri
 // in use can't be removed from the library, or those objects would lose their model.
 export const countAssetUses = (project: ProjectData, assetId: string): number =>
   project.scenes.reduce((total, scene) => total + scene.objects.filter((object) => object.assetId === assetId).length, 0)
+
+//checks assetId if the assets is from exhibit tab from the catalogue
+const BUILT_IN_EXHIBIT_IDS = new Set(assetCatalog.filter((asset) => asset.categories.includes('exhibits')).map((asset) => asset.assetId))
+export const isExhibitAsset = (assetId: string): boolean =>
+  BUILT_IN_EXHIBIT_IDS.has(assetId) || assetId.startsWith('pack:') || isUserAsset(assetId)
 
 // The assets under one catalogue tab
 export const assetsInCategory = (categoryId: CatalogueCategoryId, catalog: readonly AssetDefinition[] = assetCatalog): AssetDefinition[] =>

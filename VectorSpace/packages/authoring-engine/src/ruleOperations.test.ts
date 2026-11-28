@@ -45,3 +45,4 @@ describe('updateRule', () => {
       .toThrow(/cannot move/) // it would fire for the wrong exhibit
   })
 })
+

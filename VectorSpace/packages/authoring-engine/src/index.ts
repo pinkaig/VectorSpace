@@ -1,26 +1,37 @@
 /**
- * @file        index.ts
- * @author      Sherman Goh Wee Hao
- * @date        2026-09-13
- * @reviewed    2026-09-13
- * @brief       Renderer-independent command timeline for editor history.
+ * @file       index.ts
+ * @project    Spatial Experience Builder
+ * @author     Sherman Goh Wee Hao
+ * @author     Weian Ching
+ * @author     Goh Pin Kai
+ * @author     Chloe Lau Rey En
+ * @date       2026-09-13
+ * @reviewed   2026-11-25
+ * @brief      Renderer-independent command timeline for editor history, plus the
+ *             project operations the editor commits through it.
  *
  * @responsibility
  * Stores immutable past and future snapshots and provides commit, undo, and
- * redo operations without depending on React, Three.js, or persistence.
+ * redo operations without depending on React, Three.js, or persistence. Every
+ * operation returns a new ProjectData, so one edit is one undo step.
  *
  * @inputs
- * Generic state values, a clone function, labels, and a history limit.
+ * Generic state values, a clone function, labels, and a history limit; ProjectData
+ * and the ids and values each operation needs.
  *
  * @outputs
- * CommandTimeline snapshots with current state and undo/redo capabilities.
+ * CommandTimeline snapshots with current state and undo/redo capabilities, and
+ * ObjectOperationResult values (the new project plus the changed object).
  *
  * @members
- * HistoryEntry, CommandTimeline, createCommandTimeline, object operations
- * (create, duplicate, remove, reparent, transform, rename, visible, enabled),
- * attachment operations (add, remove, update, reorder — host-addressed),
- * scene operations, commit, undo, and redo, plus the re-exported command path
- * (executeCommand, transform commands, and the shared object access helpers).
+ * HistoryEntry, CommandTimeline, createCommandTimeline (commit, undo, redo).
+ * Object operations: create, duplicate, remove, reparent, transform, rename,
+ * asset id, visible, enabled.
+ * Scene operations: update (name, environment, start view, layout, surfaces, music, tour),
+ * create, set active, remove, move.
+ * Attachment operations: add, remove, update, reorder (host-addressed).
+ * Re-exported: the command path (command types, transform commands, executeCommand),
+ * rule operations, zone operations, the shared object access helpers, and transform math.
  *
  * @boundary
  * This file is the package's only entry point: package.json declares
@@ -28,9 +39,14 @@
  * `@vectorspace/authoring-engine/commands` do not resolve. Anything consumers need
  * must be re-exported here.
  *
+ * @copyright  Copyright (C) 2026 DigiPen Institute of Technology.
+ *             Reproduction or disclosure of this file or its contents without the
+ *             prior written consent of DigiPen Institute of Technology is prohibited.
+ *
  * @documentation
  * Larger system guide: https://github.com/gsherman01/Project5_Team17_DoReMi-yaki/wiki/Authoring-Engine
  */
+/****************************************************************************************************/
 import {
   AssetKind,
   Attachment,
@@ -52,6 +68,7 @@ import {
   requireScene,
 } from './objectAccess'
 import { composeWorldTransform, localTransformForNewParent, type WorldTransform } from './transformMath'
+import { dropZones } from './zoneOperations'
 
 const identityWorldTransform: WorldTransform = {
   position: { x: 0, y: 0, z: 0 },
@@ -65,6 +82,7 @@ export * from './commands/types'
 export * from './commands/transformCommands'
 export * from './commands/commandService'
 export * from './ruleOperations'
+export * from './zoneOperations' // wrap, rename, resize, delete and follow for zones
 export { composeWorldTransform, localTransformForNewParent } from './transformMath'
 export type { Quaternion, Vector3, WorldTransform } from './transformMath'
 
@@ -79,6 +97,8 @@ export interface CommandTimeline<T> {
   readonly canRedo: boolean
   readonly past: readonly HistoryEntry<T>[]
   readonly future: readonly HistoryEntry<T>[]
+  readonly undoLabel: string | undefined // the step Undo would take back, read without cloning any state
+  readonly redoLabel: string | undefined // the step Redo would put back, read without cloning any state
   commit(label: string, state: T): CommandTimeline<T>
   undo(): CommandTimeline<T>
   redo(): CommandTimeline<T>
@@ -99,6 +119,8 @@ export const createCommandTimeline = <T>(
     get canRedo() { return future.length > 0 },
     get past() { return past.map((entry) => ({ ...entry, state: clone(entry.state) })) },
     get future() { return future.map((entry) => ({ ...entry, state: clone(entry.state) })) },
+    get undoLabel() { return past.at(-1)?.label },
+    get redoLabel() { return future.at(-1)?.label },
     commit(label, state) {
       past.push({ label, state: clone(current) })
       if (past.length > limit) past.shift()
@@ -245,13 +267,24 @@ export const removeObject = (
   // removing an object removes its whole subtree so no child is left orphaned
   const subtreeIds = collectSubtreeIds(scene.objects, object.id)
   scene.objects = scene.objects.filter((item) => !subtreeIds.has(item.id))
-  // a rule referencing a removed object would fail validateRules on the next
-  // load, so it must be dropped alongside the object it targets
+  // zones keep only the things still here; an unlocked zone left wrapping nothing goes too
+  const emptiedZoneIds = new Set<string>()
+  for (const zone of scene.zones ?? []) {
+    if (!zone.objectIds) continue // free zones don't wrap anything
+    zone.objectIds = zone.objectIds.filter((id) => !subtreeIds.has(id)) // drop the removed things
+    if (zone.objectIds.length === 0 && !zone.locked) emptiedZoneIds.add(zone.id) // a teacher's locked zone stays even when empty
+  }
+  if (emptiedZoneIds.size > 0) dropZones(scene, emptiedZoneIds) // also takes them out of the zones around them
+  // a rule referencing a removed object or zone would fail validateRules on the
+  // next load, so it must be dropped alongside the thing it targets
+  const goesWith = (rule: InteractionRule): boolean =>
+    (rule.objectId !== undefined && subtreeIds.has(rule.objectId)) // aimed at a removed thing
+    || (rule.zoneId !== undefined && emptiedZoneIds.has(rule.zoneId)) // aimed at a removed zone
   let removedRules: InteractionRule[] | undefined
   if (Array.isArray(next.rules)) {
-    removedRules = next.rules.filter((rule) => rule.objectId !== undefined && subtreeIds.has(rule.objectId))
+    removedRules = next.rules.filter(goesWith)
     if (removedRules.length > 0) {
-      next.rules = next.rules.filter((rule) => !(rule.objectId !== undefined && subtreeIds.has(rule.objectId)))
+      next.rules = next.rules.filter((rule) => !goesWith(rule))
     } else {
       removedRules = undefined
     }
@@ -262,6 +295,22 @@ export const removeObject = (
     originalIndex: index,
     removedRules,
   }
+}
+
+/**
+ * Would putting `objectId` under `newParentId` make a parent loop? True when the new parent is the
+ * object itself or sits somewhere inside it (its child, grandchild, ...). The editor asks this
+ * before a drop; reparentObject refuses the same moves.
+ */
+export const wouldCreateCycle = (objects: readonly SceneObject[], objectId: string, newParentId: string): boolean => {
+  // walk up from the new parent: meeting the object being moved means a loop
+  let ancestor = objects.find((item) => item.id === newParentId)
+  while (ancestor) {
+    if (ancestor.id === objectId) return true
+    const parentId: string | undefined = ancestor.parentId
+    ancestor = parentId === undefined ? undefined : objects.find((item) => item.id === parentId)
+  }
+  return false
 }
 
 export const reparentObject = (
@@ -281,14 +330,7 @@ export const reparentObject = (
   if (input.parentId === object.id) throw new ObjectOperationError(`Object "${object.id}" cannot be its own parent`)
   const parent = scene.objects.find((item) => item.id === input.parentId)
   if (!parent) throw new ObjectOperationError(`Parent object "${input.parentId}" was not found`)
-  // walking up from the new parent must never reach the object being moved,
-  // otherwise the hierarchy would contain a cycle
-  let ancestor: SceneObject | undefined = parent
-  while (ancestor) {
-    if (ancestor.id === object.id) throw new ObjectOperationError(`Parenting "${object.id}" under "${input.parentId}" would create a cycle`)
-    const parentId: string | undefined = ancestor.parentId
-    ancestor = parentId === undefined ? undefined : scene.objects.find((item) => item.id === parentId)
-  }
+  if (wouldCreateCycle(scene.objects, object.id, parent.id)) throw new ObjectOperationError(`Parenting "${object.id}" under "${input.parentId}" would create a cycle`)
   const newParentWorld = composeWorldTransform(scene.objects, input.parentId)
   object.transform = localTransformForNewParent(childWorld, newParentWorld)
   object.parentId = input.parentId
@@ -342,7 +384,7 @@ export const setObjectEnabled = (project: ProjectData, input: ObjectFlagInput): 
 export const updateScene = (
   project: ProjectData,
   input: SceneUpdateInput,
-  changes: Partial<Pick<ProjectData['scenes'][number], 'name' | 'environmentId' | 'startCamera' | 'layout' | 'surfaces'>>,
+  changes: Partial<Pick<ProjectData['scenes'][number], 'name' | 'environmentId' | 'startCamera' | 'layout' | 'surfaces' | 'music' | 'tour'>>,
 ): ObjectOperationResult => {
   const next = cloneProject(project)
   const scene = requireScene(next, input.sceneId)

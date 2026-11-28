@@ -23,6 +23,7 @@ import type { CardTask } from '../../project/model'
 import { InfoCardSection, type MediaChoice } from './InfoCardSection'
 export type { MediaChoice } from './InfoCardSection'
 import { ReactionsSection, type RoomCard } from './ReactionsSection'
+import { cardReaction } from '../../runtime/builtInInteractions'
 import './objectPanel.css'
 
 export type Vec3 = [number, number, number]
@@ -63,15 +64,25 @@ export type ObjectPanelProps = {
   // locked by the teacher: no moving, turning, resizing or removing, only copying (the Info
   // and Reactions tabs still work). Absent = not locked.
   locked?: boolean
+  // present when the lock is the person's own (the padlock in Things in this room): the note
+  // says so and offers to unlock it. Absent = the teacher's lock.
+  onUnlock?: () => void
   // standing on the teacher's spot with this number: it can turn and resize but not move (no
   // Move tool, no position numbers). Absent = it moves freely.
   onSpot?: number
   rules: InteractionRule[]
-  onAddRule: (when: ReactionWhen, choice: ReactionChoice) => string | null // returns the new rule's id
+  onAddRule: (when: ReactionWhen, choice: ReactionChoice, ruleId?: string) => string | null // returns the new rule's id
   onUpdateRule?: (ruleId: string, when: ReactionWhen, choice: ReactionChoice) => void // absent = edits aren't saved (layout test)
   onRemoveRule: (ruleId: string) => void
+  onRuleDone?: () => void // Done pressed on a saved reaction
+  makeFirst? : number // "Make my first one" for this object: open a draft with  WHEN showing
+  makeFirstZone?: string // set when the zone panel asked: the new reaction starts on walking into this zone
+  onTryRule?: (ruleId: string) => void // a saved reaction's Try it
+  onMakeFirstHandled?: () => void // the Reactions tab used the request
   roomName?: string // the object's room, for "Which room?"
   roomCards?: readonly RoomCard[] // every fact card in the room, for "Which Card?" dropdown
+  roomVideos?: readonly RoomCard[] // every video in the room, for "Which video?"
+  roomZones?: readonly RoomCard[] // every zone in the room, for "Which zone?"
   textAssets?: readonly TextAssetMeta[] // so Edit can show an older reaction's message
   // Info tab. All optional, so a caller that has not connected them yet still works.
   // onSaveCard and onSaveVideo return an error to show, or null when saved.
@@ -81,6 +92,8 @@ export type ObjectPanelProps = {
   mediaChoices?: MediaChoice[]
   onUploadMedia?: (file: File) => Promise<MediaChoice | { error: string }>
   onAddMediaLink?: (url: string) => MediaChoice | { error: string }
+  // takes a picture or video the editor added out of the library (the picker's remove button)
+  onRemoveMedia?: (assetId: string) => void
   onSaveCard?: (input: CardInput) => string | null
   onRemoveCard?: () => void
   video?: { attachmentId?: string; assetId: string; label: string } | null
@@ -95,9 +108,9 @@ const tabs = [
 ] as const
 
 const tools: { tool: ObjectPanelTool; label: string; hint: string }[] = [
-  { tool: 'move', label: 'Move', hint: 'Drag the coloured arrows. The yellow square slides it along the floor.' },
+  { tool: 'move', label: 'Move', hint: 'Drag a coloured arrow to move it one way, or the white ball to move it freely.' },
   { tool: 'rotate', label: 'Rotate', hint: 'Drag the green ring to spin it around.' },
-  { tool: 'scale', label: 'Size', hint: 'Drag a white corner to make it bigger or smaller.' },
+  { tool: 'scale', label: 'Size', hint: 'Drag the white cube up or right to make it bigger, down or left to make it smaller. The coloured handles stretch it one way.' },
 ]
 
 // X, Y and Z keep the colours of the 3D view's axes: red, green, blue
@@ -171,11 +184,11 @@ export function ObjectPanel(props: ObjectPanelProps) {
         <InfoCardSection
           key={object.id}
           card={props.infoCard ?? null}
+          cardRule={props.infoCardId ? cardReaction(props.rules, props.infoCardId) : undefined}
           video={props.video ?? null}
           mediaChoices={props.mediaChoices ?? []}
-          addMedia={{ upload: props.onUploadMedia, link: props.onAddMediaLink }}
+          addMedia={{ upload: props.onUploadMedia, link: props.onAddMediaLink, remove: props.onRemoveMedia }}
           cardTasks={props.cardTasks ?? []}
-          objectId={object.id}
           onSaveCard={props.onSaveCard}
           onRemoveCard={props.onRemoveCard}
           onSaveVideo={props.onSaveVideo}
@@ -195,8 +208,15 @@ export function ObjectPanel(props: ObjectPanelProps) {
           onAdd={props.onAddRule}
           onUpdate={props.onUpdateRule}
           onRemove={props.onRemoveRule}
+          onDone={props.onRuleDone}
+          makeFirst={props.makeFirst}
+          makeFirstZone={props.makeFirstZone}
+          onTryIt={props.onTryRule}
+          onMakeFirstHandled={props.onMakeFirstHandled}
           roomName={props.roomName}
           roomCards={props.roomCards}
+          roomVideos={props.roomVideos}
+          roomZones={props.roomZones}
           textAssets={props.textAssets}
         />
       )}
@@ -204,7 +224,7 @@ export function ObjectPanel(props: ObjectPanelProps) {
   )
 }
 
-function PositionTab({ object, tool, onToolChange, onRotateBy, onExactChange, onCopy, onRemove, locked, onSpot }: ObjectPanelProps & { object: ObjectPanelItem }) {
+function PositionTab({ object, tool, onToolChange, onRotateBy, onExactChange, onCopy, onRemove, locked, onUnlock, onSpot }: ObjectPanelProps & { object: ObjectPanelItem }) {
   // open or closed is only how the panel looks, not editor data, so it can live here
   const [exactOpen, setExactOpen] = useState(false)
   // on a spot it keeps its place, so there is nothing to move it with
@@ -222,11 +242,12 @@ function PositionTab({ object, tool, onToolChange, onRotateBy, onExactChange, on
             <path d="M8 11V7a4 4 0 018 0v4" />
           </svg>
           <div>
-            <strong>Locked by your teacher</strong>
-            <span>It stays where it is. Make a copy if you want one you can move.</span>
+            <strong>{onUnlock ? 'Locked' : 'Locked by your teacher'}</strong>
+            <span>{onUnlock ? 'It stays where it is until you unlock it.' : 'It stays where it is. Make a copy if you want one you can move.'}</span>
           </div>
         </div>
         <div className="object-panel-actions">
+          {onUnlock && <button className="object-panel-action" onClick={onUnlock}>Unlock</button>}
           <button className="object-panel-action" onClick={onCopy}>Copy</button>
         </div>
       </div>

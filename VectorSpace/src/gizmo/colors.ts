@@ -28,3 +28,7 @@ export const AXIS_HOVER_COLORS: Record<AxisName, number> = {
 
 export const ORIGIN_COLOR = 0xffffff; // white, distinct from all three axis colors
 export const ORIGIN_HOVER_COLOR = 0xffe98a; // light yellow hover state
+
+// The middle of the move and scale gizmos is kept clear for their centre handle (the white
+// ball, the white cube): the axis shafts start this far out (gizmo units), so they never cover it
+export const CENTRE_GAP = 0.24;

@@ -68,8 +68,14 @@ export interface ViewportInteractionData {
   // for input is decided here: pointer picking, look, drags, runtime key
   // triggers, and walk movement all pause until the panel closes.
   modalOpen: boolean
-  // a text panel or info card is showing: Walk must not take the mouse away from it
+  // a text panel or info card is showing: Walk must not take the mouse away from it, and
+  // Walk and Tap to go hold still (no looking round, no tap to walk) until it's closed
   panelOpen?: boolean
+  // Play's Walk and Tap to go: a thing is clicked only by its hotspot dot (playHotspots.ts),
+  // not by clicking the thing itself
+  clickByDotOnly?: boolean
+  // placing a thing from the catalogue: a click places it (Viewport), so it neither selects nor drags
+  placing?: boolean
   // How the visitor moves in play mode ('tap' to go, 'walk', 'tour' spots); look is a drag
   // in all three. null keeps the older pointer-lock look.
   playMove: 'tap' | 'walk' | 'tour' | null
@@ -77,8 +83,10 @@ export interface ViewportInteractionData {
 
 export interface ViewportInteractionCallbacks {
   getData: () => ViewportInteractionData
-  select: (id: string | null) => void
+  select: (id: string | null, additive?: boolean) => void // additive: Shift was held, so add or take away instead of replacing
   commitMove: (id: string, position: [number, number, number]) => void
+  // where a thing being moved may go (stops it at a boundary like a wall; Viewport's placement)
+  constrainMove?: (id: string, from: THREE.Vector3, to: THREE.Vector3) => THREE.Vector3
   commitScale: (id: string, scale: [number, number, number]) => void
   commitRotate: (id: string, rotation: [number, number, number], position?: [number, number, number]) => void
   // OctaOrb / axis-indicator navigation — camera policy lives in cameraController and
@@ -104,6 +112,9 @@ export interface ViewportInteractionCallbacks {
   // Play mode, Tap to go: a click that hit no object, as a world ray; the viewport walks
   // the visitor to where it meets the floor.
   tapFloor?: (ray: THREE.Ray) => void
+  // Play mode: the hotspot dot under the ray (playHotspots.ts), as its thing's id and distance.
+  // A dot nearer than any thing counts as clicking (or hovering) its thing.
+  pickHotspot?: (raycaster: THREE.Raycaster) => { objectId: string; distance: number } | null
 }
 
 export interface ViewportInteractionInput {
@@ -182,7 +193,18 @@ export const createViewportInteractionController = (input: ViewportInteractionIn
   callbacks: { commitMove: callbacks.commitMove, commitScale: callbacks.commitScale, commitRotate: callbacks.commitRotate },
   getSnap: () => callbacks.getData().snap,
   getGridOrigin: () => callbacks.getData().gridOrigin ?? [0, 0],
+  constrainMove: (id, from, to) => callbacks.constrainMove?.(id, from, to) ?? to,
 })
+  // Play's Walk and Tap to go: only a hotspot dot is clicked, not the thing it's over
+  const pickDot = (event: PointerEvent) => {
+    getPointer(event)
+    if (document.pointerLockElement === element) pointer.set(0, 0) // Walk: the crosshair
+    raycaster.setFromCamera(pointer, activeCamera.current)
+    const hotspot = callbacks.pickHotspot?.(raycaster) ?? null
+    const node = hotspot ? objectsGroup.getObjectByName(hotspot.objectId) ?? null : null
+    if (!node || !node.visible || node.userData.enabled === false) return null
+    return node
+  }
   const pick = (event: PointerEvent) => {
     getPointer(event)
     // Walk holds the mouse for looking around, which freezes the cursor where the lock
@@ -192,11 +214,13 @@ export const createViewportInteractionController = (input: ViewportInteractionIn
     // An object whose asset is still resolving or has failed has no confirmed
     // visual representation yet, so it must not be selectable or draggable.
     const { unpickableAssetIds, runtimeActive } = callbacks.getData()
+    const hotspot = runtimeActive ? callbacks.pickHotspot?.(raycaster) ?? null : null
     // Recursive because objects nest (parentId) and a `model` artefact is a Group of
     // sub-meshes; each hit is walked up to the nearest ancestor stamped with
     // userData.entityId, then checked for pickability. Non-pickable hits are skipped
     // so an object behind a disabled/unresolved one can still be selected.
     for (const hit of raycaster.intersectObjects(objectsGroup.children, true)) {
+      if (hotspot && hit.distance > hotspot.distance) break
       let node: THREE.Object3D | null = hit.object
       while (node && node.userData.entityId === undefined) node = node.parent
       if (!node || !hit.object.visible) continue
@@ -206,7 +230,7 @@ export const createViewportInteractionController = (input: ViewportInteractionIn
       if (unpickableAssetIds.has(node.userData.entityId as string)) continue
       return node
     }
-    return null
+    return hotspot ? objectsGroup.getObjectByName(hotspot.objectId) ?? null : null
   }
 
   // Gizmo hits are kept separate from artefact hits because they start a
@@ -217,11 +241,12 @@ export const createViewportInteractionController = (input: ViewportInteractionIn
     const mode = callbacks.getData().gizmoMode
     if (mode === 'move') {
       if (raycaster.intersectObject(originHandle.mesh, true)[0]) return { kind: 'origin' }
-      for (const arrow of axisArrows) if (raycaster.intersectObjects(arrow.group.children, true)[0]) return { axis: arrow.axis, kind: 'arrow' }
+      // an arrow faded out (pointing at the camera, syncGizmo) can't be grabbed: three.js picks hidden meshes too
+      for (const arrow of axisArrows) if (arrow.group.visible && raycaster.intersectObjects(arrow.group.children, true)[0]) return { axis: arrow.axis, kind: 'arrow' }
     }
     if (mode === 'scale') {
       if (raycaster.intersectObject(uniformScaleHandle.mesh, true)[0]) return { kind: 'uniformScale' }
-      for (const handle of scaleHandles) if (raycaster.intersectObjects(handle.group.children, true)[0]) return { axis: handle.axis, kind: 'scale' }
+      for (const handle of scaleHandles) if (handle.group.visible && raycaster.intersectObjects(handle.group.children, true)[0]) return { axis: handle.axis, kind: 'scale' }
     }
     if (mode === 'rotate') {
       for (const handle of rotateHandles) if (raycaster.intersectObject(handle.mesh, true)[0]) return { axis: handle.axis, kind: 'rotate' }
@@ -372,6 +397,7 @@ export const createViewportInteractionController = (input: ViewportInteractionIn
   const onPointerDown = (event: PointerEvent) => {
     const data = callbacks.getData()
     if (data.modalOpen) return
+    if (data.placing) return
     if (event.button === 0) pointerDownAt = { x: event.clientX, y: event.clientY }
     if (data.cameraMode === 'walk') {
       if (event.button !== 0) return
@@ -385,7 +411,13 @@ export const createViewportInteractionController = (input: ViewportInteractionIn
         if (!data.panelOpen && document.pointerLockElement !== element) element.requestPointerLock()
         return
       }
-      looking = { startPointerX: event.clientX, startPointerY: event.clientY, startYaw: yaw.current, startPitch: pitch.current }
+      // Play's Tour spots holds the view on the exhibit: no drag-to-look. A tap still clicks
+      // things (onPointerUp's runtime click runs off pointerDownAt, not `looking`).
+      if (!interactive && data.runtimeActive && data.playMove === 'tour') return
+      // a card open in Walk or Tap to go: the view holds still (no looking round, no tap to
+      // walk) until it's closed; a tap can still click another hotspot
+      if (!interactive && data.runtimeActive && data.panelOpen) return
+      looking ={ startPointerX: event.clientX, startPointerY: event.clientY, startYaw: yaw.current, startPitch: pitch.current }
       element.setPointerCapture(event.pointerId)
       return
     }
@@ -410,19 +442,14 @@ export const createViewportInteractionController = (input: ViewportInteractionIn
         dragSessions.beginFreeDrag({ id: selected.id, plane, offset: origin.clone().sub(dragPoint) })
       }
     } else if (gizmoHit.kind === 'uniformScale') { // clicked the center scale cube, start a uniform-scale drag
-      const cameraForward = camera.getWorldDirection(new THREE.Vector3())
-      const plane = new THREE.Plane().setFromNormalAndCoplanarPoint(cameraForward, origin) // camera-facing plane, same technique as free-move
-      const hitPoint = new THREE.Vector3()
-      if (raycaster.ray.intersectPlane(plane, hitPoint)) {
-        controls.enabled = false
-        dragSessions.beginUniformScaleDrag({
-          id: selected.id,
-          origin,
-          cameraForward,
-          grabDistance: Math.max(0.01, hitPoint.distanceTo(origin)), // baseline distance, ratio to this drives the scale factor
-          startScale: [selectedMesh.scale.x, selectedMesh.scale.y, selectedMesh.scale.z],
-        })
-      }
+      // sized by how far the mouse moves on screen from here (dragSessions.ts)
+      controls.enabled = false
+      dragSessions.beginUniformScaleDrag({
+        id: selected.id,
+        startX: event.clientX,
+        startY: event.clientY,
+        startScale: [selectedMesh.scale.x, selectedMesh.scale.y, selectedMesh.scale.z],
+      })
     } else if (gizmoHit.kind === 'arrow') {
         const arrow = axisArrows.find((item) => item.axis === gizmoHit.axis)!
         getPointer(event); raycaster.setFromCamera(pointer, activeCamera.current)
@@ -466,7 +493,7 @@ export const createViewportInteractionController = (input: ViewportInteractionIn
       pressedEmpty = true
       return
     }
-    callbacks.select(hit.name)
+    callbacks.select(hit.name, event.shiftKey) // Shift-click adds to the picksf
     element.setPointerCapture(event.pointerId)
   }
   const onPointerMove = (event: PointerEvent) => {
@@ -524,7 +551,7 @@ export const createViewportInteractionController = (input: ViewportInteractionIn
     if (callbacks.onRuntimeEvent && pointerDownAt && event.button === 0 && callbacks.getData().runtimeActive) {
       const travelled = Math.hypot(event.clientX - pointerDownAt.x, event.clientY - pointerDownAt.y)
       if (travelled < 4) {
-        const hit = pick(event)
+        const hit = callbacks.getData().clickByDotOnly ? pickDot(event) : pick(event)
         if (hit) callbacks.onRuntimeEvent({ kind: 'click', objectId: hit.name })
       }
     }
@@ -533,7 +560,7 @@ export const createViewportInteractionController = (input: ViewportInteractionIn
     if (pressedEmpty && event.button === 0) {
       pressedEmpty = false
       const travelled = pointerDownAt ? Math.hypot(event.clientX - pointerDownAt.x, event.clientY - pointerDownAt.y) : Infinity
-      if (travelled < 4) callbacks.select(null)
+      if (travelled < 4 && !event.shiftKey) callbacks.select(null) // a Shift-click that misses keeps the picks
     }
     if (event.button === 0) pointerDownAt = null
     if (looking) {
@@ -547,7 +574,7 @@ export const createViewportInteractionController = (input: ViewportInteractionIn
         callbacks.tapFloor?.(raycaster.ray.clone())
         return
       }
-      callbacks.select(hit?.name ?? null)
+      callbacks.select(hit?.name ?? null, event.shiftKey)
       return
     }
 

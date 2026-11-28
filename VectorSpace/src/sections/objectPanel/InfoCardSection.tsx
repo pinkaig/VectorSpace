@@ -19,10 +19,11 @@
  */
 /******************************************************************************/
 import { useState } from 'react'
+import { triggerLabel, type InteractionRule } from '@vectorspace/project'
 import type { CardMedia } from '../../project/model'
 import { checkCardInput, MAX_CARD_CAPTION_LENGTH, MAX_CARD_TITLE_LENGTH, type CardInput } from '../../editor/cardEditorOperations'
 import type { CardField, CardTask } from '../../project/model'
-import { blankCount, cardBody, isComplete, startFields } from '../../mission/cardTasks'
+import { ALL_TASKS, OWN_TEXT, cardBody, factCardBody, fieldsForTasks, groupByTask, isComplete } from '../../mission/cardTasks'
 import MediaView from '../../runtime/MediaView'
 
 /** One entry the pickers offer from the media library: a file from this computer or a link. */
@@ -32,12 +33,19 @@ export interface MediaChoice {
   label: string
   // a link added in the editor waits for an admin; until then cards show it as unavailable
   status?: 'approved' | 'pending' | 'rejected'
+  // added in the editor (an upload or a link), so it can be removed from the picker; the admin's
+  // library entries can't be
+  removable?: boolean
+  // how many things in this project show it (a card's picture or video, a video), for the warning
+  usedOn?: number
 }
 
 /** Adds a file or a link to the library; returns the new choice, or an error to show. */
 export type AddMedia = {
   upload?: (file: File) => Promise<MediaChoice | { error: string }>
   link?: (url: string) => MediaChoice | { error: string }
+  // takes an entry out of the library (asked first in the picker)
+  remove?: (assetId: string) => void
 }
 
 const ACCEPT: Record<CardMedia['kind'], string> = { image: 'image/png,image/jpeg,image/webp', video: 'video/mp4,video/webm' }
@@ -46,14 +54,19 @@ const ACCEPT: Record<CardMedia['kind'], string> = { image: 'image/png,image/jpeg
  * The list of library entries of one kind, plus "Upload from computer" and a
  * box to paste a link. Picking, uploading or adding a link all select it.
  */
-function MediaPicker({ kind, choices, selectedId, onPick, addMedia }: {
+function MediaPicker({ kind, choices, selectedId, onPick, onRemoved, addMedia }: {
   kind: CardMedia['kind']
   choices: MediaChoice[]
   selectedId: string
   onPick: (choice: MediaChoice) => void
+  // an entry was removed from the library (the picker lets go of it if it was picked)
+  onRemoved?: (assetId: string) => void
   addMedia: AddMedia
 }) {
   const [link, setLink] = useState('')
+  // the entry whose "Remove?" is showing, or null
+  const [confirming, setConfirming] = useState<string | null>(null)
+  const what = kind === 'image' ? 'picture' : 'video'
   const [busy, setBusy] = useState(false)
   const [problem, setProblem] = useState<string | null>(null)
   const upload = async (file: File | undefined) => {
@@ -79,20 +92,38 @@ function MediaPicker({ kind, choices, selectedId, onPick, addMedia }: {
   return (
     <div className="info-pick-list">
       {shown.length === 0 && <div className="info-note">Nothing in the media library yet. Upload one or paste a link.</div>}
-      {shown.map((choice) => (
-        <button
-          key={choice.assetId}
-          className={selectedId === choice.assetId ? 'info-pick selected' : 'info-pick'}
-          disabled={choice.status === 'rejected'}
-          title={choice.status === 'rejected' ? 'Your teacher sent this link back' : undefined}
-          onClick={() => onPick(choice)}
-        >
-          <span className="info-pick-label">{choice.label}</span>
-          {choice.status === 'pending'
-            ? <span className="info-pick-status">Waiting for approval</span>
-            : choice.status === 'rejected' ? <span className="info-pick-status rejected">Sent back</span>
-            : kind === 'video' && <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M7 4.5v15l12-7.5z" /></svg>}
-        </button>
+      {shown.map((choice) => confirming === choice.assetId ? (
+        // REMOVE?: asked in the row, saying what it would break
+        <div key={choice.assetId} className="info-pick-confirm" role="group" aria-label={`Remove ${choice.label}?`}>
+          <span className="info-pick-confirm-text">
+            Remove <b>{choice.label}</b> from the library?
+            {choice.usedOn ? ` It's on ${choice.usedOn} ${choice.usedOn === 1 ? 'thing' : 'things'} in this project, which will show "${kind === 'image' ? 'Image' : 'Video'} unavailable".` : ''}
+          </span>
+          <span className="info-pick-confirm-actions">
+            <button type="button" className="info-pick-confirm-yes" onClick={() => { addMedia.remove?.(choice.assetId); onRemoved?.(choice.assetId); setConfirming(null) }}>Remove</button>
+            <button type="button" className="info-pick-confirm-no" onClick={() => setConfirming(null)}>Keep</button>
+          </span>
+        </div>
+      ) : (
+        <div key={choice.assetId} className="info-pick-row">
+          <button
+            className={selectedId === choice.assetId ? 'info-pick selected' : 'info-pick'}
+            disabled={choice.status === 'rejected'}
+            title={choice.status === 'rejected' ? 'Your teacher sent this link back' : undefined}
+            onClick={() => onPick(choice)}
+          >
+            <span className="info-pick-label">{choice.label}</span>
+            {choice.status === 'pending'
+              ? <span className="info-pick-status">Waiting for approval</span>
+              : choice.status === 'rejected' ? <span className="info-pick-status rejected">Sent back</span>
+              : kind === 'video' && <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M7 4.5v15l12-7.5z" /></svg>}
+          </button>
+          {addMedia.remove && choice.removable && (
+            <button type="button" className="info-pick-remove" onClick={() => setConfirming(choice.assetId)} title={`Remove this ${what} from the library`} aria-label={`Remove ${choice.label}`}>
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 12a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-12M9 7V4h6v3" /></svg>
+            </button>
+          )}
+        </div>
       ))}
       {addMedia.upload && (
         <label className={busy ? 'info-upload busy' : 'info-upload'}>
@@ -133,13 +164,13 @@ const VideoIcon = ({ stroke = 'currentColor' }: { stroke?: string }) => (
 )
 
 // the line under an item: in Play, clicking the exhibit (or reaching it on a tour) shows it
-function ShowsWhenLine({ onGo }: { onGo: () => void }) {
+function ShowsWhenLine({ onGo, when = 'someone clicks it' }: { onGo: () => void; when?: string }) {
   return (
     <button className="info-rule-line" onClick={onGo}>
       <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#C98414" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
         <path d="M13 3L5 14h6l-1 7 8-11h-6z" />
       </svg>
-      <span>Shows when: <b className="info-rule-when">someone clicks it</b></span>
+      <span>Shows when: <b className="info-rule-when">{when}</b></span>
       <span className="info-rule-action">Change</span>
     </button>
   )
@@ -171,6 +202,10 @@ function ShowAs({ value, onChange, off, on, note }: { value: boolean; onChange: 
 
 // a card from a task whose task was since removed still opens: its kind is read from its fields
 const kindOf = (fields: CardField[]): CardTask['kind'] => (fields.some((field) => field.locked) ? 'blanks' : 'prompts')
+
+// what the student wrote themselves: kept apart from the answers on a card with tasks
+const ownText = (card: CardInput | null) =>
+  card?.taskId ? card.fields?.find((field) => field.key === OWN_TEXT)?.value ?? '' : card?.body ?? ''
 
 /** The teacher's card as the student fills it in: the passage with boxes, or each question with a box. */
 function TaskFields({ kind, fields, onChange }: { kind: CardTask['kind']; fields: CardField[]; onChange: (fields: CardField[]) => void }) {
@@ -210,13 +245,13 @@ function TaskFields({ kind, fields, onChange }: { kind: CardTask['kind']; fields
   )
 }
 
-export function InfoCardSection({ objectId, card, video, mediaChoices, addMedia, cardTasks, onSaveCard, onRemoveCard, onSaveVideo, onRemoveVideo, onGoToReactions, onCardCreated }: {
+export function InfoCardSection({ card, cardRule, video, mediaChoices, addMedia, cardTasks, onSaveCard, onRemoveCard, onSaveVideo, onRemoveVideo, onGoToReactions, onCardCreated }: {
   card: CardInput | null
+  cardRule?: InteractionRule      // the card's own reaction, once the student changed it
   video: { assetId: string; label: string } | null
   mediaChoices: MediaChoice[]
   addMedia: AddMedia
   cardTasks: CardTask[]           // the info cards the teacher's mission brief asks for
-  objectId: string                // the thing this panel is for: its suggested cards come first
   onSaveCard?: (input: CardInput) => string | null
   onRemoveCard?: () => void
   onSaveVideo?: (assetId: string) => string | null
@@ -230,22 +265,15 @@ export function InfoCardSection({ objectId, card, video, mediaChoices, addMedia,
 
   // fact card draft
   const [title, setTitle] = useState(card?.title ?? '')
-  const [body, setBody] = useState(card?.body ?? '')
+  const [body, setBody] = useState(ownText(card))
   const [picture, setPicture] = useState<CardMedia | null>(card?.media?.kind === 'image' ? card.media : null)
   const [choosingPicture, setChoosingPicture] = useState(false)
-  // a card started from the teacher's task: which task, and its fields with the answers so far
-  const [taskId, setTaskId] = useState<string | null>(card?.taskId ?? null)
-  const [fields, setFields] = useState<CardField[]>(card?.fields ?? [])
-  const task = cardTasks.find((item) => item.id === taskId)
-  const taskKind = task?.kind ?? kindOf(fields)
-  const startTask = (next: CardTask) => {
-    setTaskId(next.id)
-    setFields(startFields(next))
-    if (!title.trim()) setTitle(next.title)
-    // the teacher can place the card in the room; the student can still change it
-    if (next.inRoom) setInRoom(true)
-    setProblem(null)
-  }
+  // the teacher's fact card tasks, on every card, with the answers so far. An older card that was
+  // started from one picked task keeps only that task.
+  const oldTaskId = card?.taskId && card.taskId !== ALL_TASKS ? card.taskId : null
+  const startingFields = () => (oldTaskId ? card?.fields ?? [] : fieldsForTasks(cardTasks, card?.fields))
+  const [fields, setFields] = useState<CardField[]>(startingFields)
+  const left = fields.filter((field) => !field.locked && !(field.value ?? '').trim()).length
   // video draft
   const [videoId, setVideoId] = useState(video?.assetId ?? '')
   // where visitors see the card: as a pop-up only, or also as a sign inside the room
@@ -258,10 +286,9 @@ export function InfoCardSection({ objectId, card, video, mediaChoices, addMedia,
     setChoosingPicture(false)
     if (next === 'fact') {
       setTitle(card?.title ?? '')
-      setBody(card?.body ?? '')
+      setBody(ownText(card))
       setPicture(card?.media?.kind === 'image' ? card.media : null)
-      setTaskId(card?.taskId ?? null)
-      setFields(card?.fields ?? [])
+      setFields(startingFields())
       setInRoom(card?.inRoom === true)
     }
     if (next === 'video') setVideoId(video?.assetId ?? '')
@@ -269,12 +296,12 @@ export function InfoCardSection({ objectId, card, video, mediaChoices, addMedia,
   }
 
   const doneFact = () => {
-    const fromTask = taskId !== null && fields.length > 0
+    const hasTasks = fields.length > 0
     const input: CardInput = {
       title,
-      // a task card's text is built from its answers, so it shows in Play like any card
-      body: fromTask ? cardBody(taskKind, fields) : body,
-      ...(fromTask ? { fields, taskId } : {}),
+      // the visible text is built from the answers, so it shows in Play like any card
+      body: oldTaskId ? cardBody(kindOf(fields), fields) : hasTasks ? factCardBody(body, fields) : body,
+      ...(!hasTasks ? {} : oldTaskId ? { fields, taskId: oldTaskId } : { fields: [...fields, { key: OWN_TEXT, label: '', value: body }], taskId: ALL_TASKS }),
       ...(inRoom ? { inRoom: true } : {}),
       ...(picture ? { media: picture } : {}),
       // the form has no timer, so a timer set elsewhere is kept as it was
@@ -308,32 +335,23 @@ export function InfoCardSection({ objectId, card, video, mediaChoices, addMedia,
               Title
               <input value={title} maxLength={MAX_CARD_TITLE_LENGTH} onChange={(event) => setTitle(event.target.value)} />
             </label>
-            {cardTasks.length > 0 && !taskId && (
-              <div className="info-field">
-                Start from your teacher's card
-                <div className="info-pick-list">
-                  {[...cardTasks].sort((a, b) => Number(b.objectId === objectId) - Number(a.objectId === objectId)).map((item) => (
-                    <button key={item.id} className={item.objectId === objectId ? 'info-pick suggested' : 'info-pick'} onClick={() => startTask(item)}>
-                      <span className="info-pick-label">{item.title || `Card ${cardTasks.indexOf(item) + 1}`}</span>
-                      <span className="info-pick-status">{item.objectId === objectId ? 'Suggested for this' : item.kind === 'blanks' ? `${blankCount(item.fields)} blanks` : `${blankCount(item.fields)} questions`}</span>
-                    </button>
-                  ))}
-                </div>
-              </div>
-            )}
-            {taskId && fields.length > 0 ? (
+            {fields.length > 0 && (
               <>
-                <TaskFields kind={taskKind} fields={fields} onChange={setFields} />
-                <div className="info-task-note">
-                  {isComplete(fields) ? 'All filled in.' : `${fields.filter((field) => !field.locked && !(field.value ?? '').trim()).length} still to fill in. You can save and come back.`}
-                  {' '}
-                  <button className="info-link" onClick={() => { setTaskId(null); setFields([]) }}>Write my own instead</button>
-                </div>
+                {groupByTask(fields).map((group) => (
+                  <TaskFields
+                    key={group.taskId}
+                    kind={oldTaskId ? kindOf(fields) : group.kind}
+                    fields={group.fields}
+                    onChange={(next) => setFields((all) => all.map((field) => next.find((item) => item.key === field.key) ?? field))}
+                  />
+                ))}
+                <div className="info-task-note">{left === 0 ? 'All filled in.' : `${left} still to fill in. You can save and come back.`}</div>
               </>
-            ) : (
+            )}
+            {!oldTaskId && (
               <label className="info-field">
-                What should visitors learn?
-                <textarea rows={4} value={body} placeholder="Write a fun fact about this exhibit" onChange={(event) => setBody(event.target.value)} />
+                {fields.length > 0 ? 'Anything else visitors should learn? (optional)' : 'What should visitors learn?'}
+                <textarea rows={fields.length > 0 ? 3 : 4} maxLength={fields.length > 0 ? 2000 : undefined} value={body} placeholder="Write a fun fact about this exhibit" onChange={(event) => setBody(event.target.value)} />
               </label>
             )}
             <div className="info-field">
@@ -356,6 +374,7 @@ export function InfoCardSection({ objectId, card, video, mediaChoices, addMedia,
                   selectedId={picture?.assetId ?? ''}
                   addMedia={addMedia}
                   onPick={(choice) => { setPicture({ kind: 'image', assetId: choice.assetId, caption: picture?.caption }); setChoosingPicture(false) }}
+                  onRemoved={(assetId) => { if (picture?.assetId === assetId) setPicture(null) }}
                 />
               )}
               {picture && choiceFor(picture.assetId)?.status === 'pending' && <div className="info-note">This picture shows once an admin approves the link.</div>}
@@ -377,7 +396,7 @@ export function InfoCardSection({ objectId, card, video, mediaChoices, addMedia,
         {view === 'video' && (
           <>
             <div className="info-heading">Pick a video</div>
-            <MediaPicker kind="video" choices={mediaChoices} selectedId={videoId} addMedia={addMedia} onPick={(choice) => { setVideoId(choice.assetId); setProblem(null) }} />
+            <MediaPicker kind="video" choices={mediaChoices} selectedId={videoId} addMedia={addMedia} onPick={(choice) => { setVideoId(choice.assetId); setProblem(null) }} onRemoved={(assetId) => { if (videoId === assetId) setVideoId('') }} />
             <div className="info-note">From your school's video library. Visitors open it in a pop-up and can play, pause and close it.</div>
           </>
         )}
@@ -407,13 +426,13 @@ export function InfoCardSection({ objectId, card, video, mediaChoices, addMedia,
           <button className="info-item" onClick={() => open('fact')}>
             <CardIcon />
             <span className="info-item-text">
-              <span className="info-item-kind">Fact card{card.taskId ? (isComplete(card.fields ?? []) ? " · teacher's card, done" : " · teacher's card, not finished") : ''}</span>
+              <span className="info-item-kind">Fact card{card.taskId ? (isComplete(card.fields ?? []) ? ' · tasks done' : ' · tasks not finished') : ''}</span>
               <span className="info-item-name">{card.title}</span>
             </span>
             <span className="info-item-edit">Edit</span>
           </button>
-          <ShowsWhenLine onGo={onGoToReactions} />
-          <AutoNote />
+          <ShowsWhenLine onGo={onGoToReactions} when={cardRule?.triggers.map(triggerLabel).join(' or ')} />
+          {!cardRule && <AutoNote />}
         </div>
       )}
       {video && (

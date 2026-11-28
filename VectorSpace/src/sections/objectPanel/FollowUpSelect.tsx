@@ -149,3 +149,26 @@ export function FollowUpSelect({ label, value, options, tone, onChange }: Follow
     </div>
   )
 }
+
+// a follow-up that steps to the next choice on each click instead of opening a list (cards, as in V3.05)
+export function FollowUpCycle({ tone, label, value, options, onChange }: {
+  tone: 'when' | 'then'
+  label: string
+  value: string
+  options: readonly { value: string; label: string }[]
+  onChange: (value: string) => void
+}) {
+  const index = options.findIndex((option) => option.value === value)
+  const next = options[(index + 1) % options.length] // after the last it wraps back to the first
+  return (
+    <div className={`followup-select ${tone}`}>
+      <button type="button" className="followup-select-button"
+        aria-label={`${label}: ${options[index]?.label ?? 'none'}. Click for the next one`} // screen readers hear what a click does
+        disabled={options.length < 2} // nothing else to cycle to
+        onClick={() => { if (next && next.value !== value) onChange(next.value) }}>
+        <span className="followup-select-value">{options[index]?.label ?? 'Pick one'}</span>
+        <ChevronDown size={14} aria-hidden="true" />
+      </button>
+    </div>
+  )
+}

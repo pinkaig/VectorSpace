@@ -530,6 +530,68 @@
   color: #3326A0;
 }
 
+/* a picker row: the entry, and (for ones added in the editor) its remove button */
+.info-pick-row {
+  display: flex;
+  gap: 6px;
+}
+.info-pick-row .info-pick {
+  flex: 1;
+  min-width: 0;
+}
+.info-pick-remove {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 40px;
+  border: 1px solid #E3DFF3;
+  border-radius: 12px;
+  background: #FFFFFF;
+  color: #8A84A6;
+  cursor: pointer;
+}
+.info-pick-remove:hover {
+  border-color: #F1B5B0;
+  background: #FEF3F2;
+  color: #B42318;
+}
+
+/* REMOVE?: in place of the row, until Remove or Keep */
+.info-pick-confirm {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 12px;
+  border: 1px solid #F1B5B0;
+  border-radius: 12px;
+  background: #FEF3F2;
+  color: #3B3363;
+  font-size: 13px;
+  line-height: 1.4;
+}
+.info-pick-confirm-actions {
+  display: flex;
+  gap: 6px;
+}
+.info-pick-confirm-actions button {
+  flex: 1;
+  height: 34px;
+  border-radius: 10px;
+  font: inherit;
+  font-weight: 800;
+  cursor: pointer;
+}
+.info-pick-confirm-yes {
+  border: none;
+  background: #B42318;
+  color: #FFFFFF;
+}
+.info-pick-confirm-no {
+  border: 1px solid #E3DFF3;
+  background: #FFFFFF;
+  color: #3B3363;
+}
+
 .info-note {
   color: #5E5878;
   font-size: 12px;

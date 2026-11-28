@@ -1,7 +1,7 @@
 /**
  * @file        MissionBriefPanel.tsx
  * @project     VectorSpace
- * @author      <your name>
+ * @author      Daniel Tee Ming Zhe
  * @brief       The mission brief as students see it in the editor: hangs from the top edge of
  *              the room, 24px in from the left. Two looks:
  *                open:   the full card (to-dos, rules, "Got it, let's build")
@@ -17,7 +17,7 @@
  *              To-dos that clash (mission/conflicts.ts) still tick themselves here: not every
  *              to-do has to be done, and the teacher was warned about the clash at setup.
  *
- *              Under the rules, "Info cards to write" lists the cards the teacher set
+ *              Under the rules, "On every fact card" lists the questions the teacher set
  *              (brief.cardTasks) and how far each one is: not started, in progress on a
  *              thing, or done. A card the teacher assigned to a thing is a button that goes
  *              to that thing (Weian Ching).
@@ -31,19 +31,22 @@
  */
 /******************************************************************************/
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Check, ChevronDown, ChevronRight, ClipboardList } from "lucide-react";
-import type { ProjectData } from "../../project/model";
+import type { CardTask, ProjectData } from "../../project/model";
 import type { MissionBrief } from "../../mission/missionBrief";
 import { parseTodo } from "../../mission/parseTodo";
-import { checkGoal, progressLabel, type GoalProgress } from "../../mission/checkTodo";
-import { taskStatus } from "../../mission/cardTasks";
+import { checkGoal, progressLabel, type GoalProgress, type IsExhibit } from "../../mission/checkTodo";
+import { blanksText, taskStatus } from "../../mission/cardTasks";
+import { uiSound } from "../../audio";
 import "./missionBriefPanel.css";
 
 type MissionBriefPanelProps = {
   brief: MissionBrief;
   // the project being built, which the to-dos are counted against
   project: ProjectData;
+  // which placed things count as exhibits ("Place 3 exhibits"); left out = every thing
+  isExhibit?: IsExhibit;
   // the teacher who assigned it, for "From Ms Tan" under the title; left out = only the due date
   teacherName?: string | null;
   // a card assigned to a thing was clicked: go to that thing
@@ -61,16 +64,29 @@ const shortTeacherName = (name: string): string => {
   return TITLES.includes(title.replace(".", "")) && surname ? `${title} ${surname}` : name.trim();
 };
 
-export function MissionBriefPanel({ brief, project, teacherName, onOpenCard }: MissionBriefPanelProps) {
+// a task as one line: its question, or its sentence with the gaps
+const taskText = (task: CardTask): string =>
+  task.kind === "blanks" ? blanksText(task.fields) : task.fields.map((field) => field.label).join(" ");
+
+export function MissionBriefPanel({ brief, project, isExhibit, teacherName, onOpenCard }: MissionBriefPanelProps) {
   const [open, setOpen] = useState(true);
 
   // worked out again on every render, so the ticks follow the student's edits
   const todos: TodoState[] = brief.todos.map((todo) => {
     const goal = parseTodo(todo.text);
-    return { id: todo.id, text: todo.text, progress: goal ? checkGoal(goal, project) : null };
+    return { id: todo.id, text: todo.text, progress: goal ? checkGoal(goal, project, isExhibit) : null };
   });
   const doneCount = todos.filter((todo) => todo.progress?.complete).length;
   const doneText = `${doneCount} of ${todos.length} done`;
+  // the one reward sound while building: a to-do ticking itself off (ui.task-complete). Only a rise
+  // in the same brief counts, so opening a half-done project, or the teacher changing the brief, is silent
+  const todoKey = todos.map((todo) => todo.id).join("|");
+  const lastDone = useRef<{ key: string; count: number } | null>(null);
+  useEffect(() => {
+    const last = lastDone.current;
+    if (last && last.key === todoKey && doneCount > last.count) uiSound.play("ui.task-complete");
+    lastDone.current = { key: todoKey, count: doneCount };
+  }, [todoKey, doneCount]);
   // "Friday, 6 Nov" → "Friday": the prototype shows only the day
   const dueDay = brief.due ? brief.due.split(",")[0].trim() : "";
   // "From Ms Tan · due Friday", or just "Due Friday" when the teacher isn't known
@@ -134,7 +150,7 @@ export function MissionBriefPanel({ brief, project, teacherName, onOpenCard }: M
       {/*INFO CARDS TO WRITE: the teacher's cards, and how far each one is*/}
       {cardTasks.length > 0 && (
         <>
-          <h3 className="mb-heading">Info cards to write</h3>
+          <h3 className="mb-heading">On every fact card</h3>
           <ul className="mb-todos">
             {cardTasks.map(({ task, index, status }) => {
               const rowClass = `mb-todo ${status.state === "done" ? "mb-todo-done" : ""}`;
@@ -143,7 +159,7 @@ export function MissionBriefPanel({ brief, project, teacherName, onOpenCard }: M
                   <span className={`mb-tick ${status.state === "done" ? "mb-tick-done" : ""}`}>
                     {status.state === "done" && <Check size={14} strokeWidth={3.5} />}
                   </span>
-                  <span className="mb-todo-text">{task.title || `Card ${index + 1}`}</span>
+                  <span className="mb-todo-text">{task.title || taskText(task) || `Task ${index + 1}`}</span>
                   <span className="mb-todo-count">
                     {status.state === "todo"
                       ? suggestedName(task.objectId) ? `for ${suggestedName(task.objectId)}` : task.kind === "blanks" ? "fill in the blanks" : "answer the questions"
@@ -164,8 +180,7 @@ export function MissionBriefPanel({ brief, project, teacherName, onOpenCard }: M
             })}
           </ul>
           <p className="mb-card-hint">
-            {cardTasks.some(({ task }) => canOpen(task.objectId)) ? "Click a card to go to its thing, then open Fact card. " : "Pick a thing, open Info, then Fact card. "}
-            Start from your teacher's card.
+            {cardTasks.some(({ task }) => canOpen(task.objectId)) ? "Click one to go to its thing, then open Fact card." : "Pick an exhibit, open Info, then Fact card."}
           </p>
         </>
       )}

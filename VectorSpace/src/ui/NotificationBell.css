@@ -2,6 +2,7 @@
  * @file        NotificationBell.css
  * @project     VectorSpace
  * @author      Chloe Lau Rey En
+ * @contributor Weian Ching (the four student kinds and unread rows, sizes from prototype V3.06)
  * @brief       Styles for NotificationBell: the bell button with its unread dot,
  *              and the Notifications dropdown under it. Values from the V3 manual
  *              and the 2.03 prototype.
@@ -21,8 +22,8 @@
   position: relative;
   display: grid;
   place-items: center;
-  width: 48px;
-  height: 48px;
+  width: 44px;
+  height: 44px;
   padding: 0;
   border: 1px solid var(--border);
   border-radius: var(--radius-btn);
@@ -39,10 +40,10 @@
 /* the unread dot, top right of the bell */
 .notification-bell-dot {
   position: absolute;
-  top: 10px;
-  right: 11px;
-  width: 9px;
-  height: 9px;
+  top: 8px;
+  right: 9px;
+  width: 10px;
+  height: 10px;
   border: 2px solid var(--surface);
   border-radius: var(--radius-pill);
   background: var(--red-500);
@@ -54,10 +55,11 @@
   top: calc(100% + 10px);
   right: 0;
   z-index: 50;
-  width: 500px;
+  width: 380px;
+  max-width: calc(100vw - 24px);
   box-sizing: border-box;
   padding: 20px;
-  border: 1px solid var(--border);
+  border: 1px solid #E3DFF3;
   border-radius: var(--radius-card);
   background: var(--surface);
   box-shadow: var(--shadow-popup);
@@ -108,9 +110,15 @@
   border-radius: var(--radius-btn);
 }
 
-.notification-bell-icon-project {
+.notification-bell-icon-assigned,
+.notification-bell-icon-reminder {
   background: var(--purple-100);
-  color: var(--purple-600);
+  color: var(--purple-500);
+}
+
+.notification-bell-icon-sent_back {
+  background: var(--amber-50);
+  color: #E39A1E;
 }
 
 .notification-bell-icon-visits {
@@ -120,7 +128,33 @@
 
 .notification-bell-icon-approved {
   background: var(--green-50);
-  color: var(--green-500);
+  color: #23845A;
+}
+
+/* a row that opens its notification */
+.notification-bell-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 14px;
+  width: 100%;
+  margin: -6px;
+  padding: 6px;
+  border: 0;
+  border-radius: var(--radius-btn);
+  background: none;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.notification-bell-row:hover,
+.notification-bell-row:focus-visible {
+  background: var(--purple-50);
+}
+
+/* not opened yet */
+.notification-bell-item.is-unread .notification-bell-row {
+  background: var(--purple-50);
 }
 
 .notification-bell-text {

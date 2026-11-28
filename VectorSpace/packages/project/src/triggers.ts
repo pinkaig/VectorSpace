@@ -2,7 +2,7 @@
  * @file        triggers.ts
  * @project     VectorSpace
  * @author      Chloe Lau Rey En
- * @brief       Shared list of reaction triggers (WHEN): the student-facing text from the V3.05
+ * @brief       Shared list of reaction triggers (WHEN): the student-facing text from the updated
  *              prototype, each trigger's follow-up question, and whether it is built yet.
  *              The editor pickers and rule summaries read from here.
  * @copyright   Copyright (C) 2026 DigiPen Institute of Technology.
@@ -40,9 +40,9 @@ export const TRIGGERS = {
   zoneEnter: {
     label: 'someone walks into a zone',
     description: 'Make zones with the Zone tool',
-    status: 'soon', // built with the Zones epic
+    status: 'ready',
     roomWide: true,
-    followUp: { question: 'Which zone?', param: null },
+    followUp: { question: 'Which zone?', param: null }, // saved as the rule's own zoneId, not in triggerParams
   },
   sceneStart: {
     label: 'someone arrives in a room',

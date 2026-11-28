@@ -13,21 +13,21 @@
  /******************************************************************************/
 import * as THREE from 'three'
 import { AxisName, AxisArrow } from './types'
-import { AXIS_COLORS } from './colors'
+import { AXIS_COLORS, CENTRE_GAP } from './colors'
 import { addOutline } from './outline'
 
 // builds one arrow pointing along the given axis; cylinder/cone point along Y by default, so X and Z need rotation, Y doesn't
 export const makeAxisArrow = (axis: AxisName): AxisArrow => {
   const color = AXIS_COLORS[axis]
   const body = new THREE.Mesh(
-    new THREE.CylinderGeometry(0.03, 0.03, 0.9, 12), // thin shaft
+    new THREE.CylinderGeometry(0.03, 0.03, 0.9 - CENTRE_GAP, 12), // thin shaft, from CENTRE_GAP out to 0.9
     new THREE.MeshBasicMaterial({ color }),
   )
   const head = new THREE.Mesh(
     new THREE.ConeGeometry(0.08, 0.15, 12), // arrowhead
     new THREE.MeshBasicMaterial({ color }),
   )
-  body.position.y = 0.45 // shift shaft so its base sits at the group's origin, not its center
+  body.position.y = (0.9 + CENTRE_GAP) / 2 // the shaft starts CENTRE_GAP out, leaving the middle clear for the centre handle
   head.position.y = 0.95 // sit cone just past the end of the shaft
 
   // always-on-top rendering

@@ -50,6 +50,10 @@
   --amber-50: #FFF5E3;
   --amber-200: #F3D29C;
   --amber-900: #5C3A00;
+  /* the darker ambers the tip cards use: outline/try button, its hover, and the label text */
+  --amber-600: #C98414;
+  --amber-700: #A96D0C;
+  --amber-800: #9A6200;
   --red-500: #D93A2B;
   --red-700: #A3341F;
   /* the chip and destructive-button colours the manual's component specs list but its token

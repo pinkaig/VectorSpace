@@ -8,6 +8,8 @@
  *
  *                GET  /me                -> { ..., tutorial_seen }
  *                POST /me/tutorial-seen  -> 204, sets it to true
+ *              The rooms button's "New" badge works the same way (rooms_new_seen,
+ *              POST /me/rooms-new-seen).
  *
  * @copyright   Copyright (C) 2026 DigiPen Institute of Technology.
  *              Reproduction or disclosure of this file or its contents without the
@@ -17,10 +19,21 @@
 
 import { apiFetch, type GetToken } from "./client";
 
-/** True when this account has already seen the tips. An older server without the field reads as false. */
-export const fetchTutorialSeen = async (getToken: GetToken): Promise<boolean> =>
-  (await apiFetch<{ tutorial_seen?: boolean }>(getToken, "/me")).tutorial_seen ?? false;
+/** What this account has already seen, from one GET /me. A missing field reads as false. */
+export interface SeenFlags {
+  tutorialSeen: boolean;
+  roomsNewSeen: boolean;
+}
+
+export const fetchSeenFlags = async (getToken: GetToken): Promise<SeenFlags> => {
+  const me = await apiFetch<{ tutorial_seen?: boolean; rooms_new_seen?: boolean }>(getToken, "/me");
+  return { tutorialSeen: me.tutorial_seen ?? false, roomsNewSeen: me.rooms_new_seen ?? false };
+};
 
 /** Remember on the account that the tips were shown and closed. Safe to call twice. */
 export const saveTutorialSeen = (getToken: GetToken): Promise<void> =>
   apiFetch<void>(getToken, "/me/tutorial-seen", { method: "POST" });
+
+/** Remember on the account that the rooms button was pressed. Safe to call twice. */
+export const saveRoomsNewSeen = (getToken: GetToken): Promise<void> =>
+  apiFetch<void>(getToken, "/me/rooms-new-seen", { method: "POST" });
