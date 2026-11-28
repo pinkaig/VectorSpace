@@ -36,13 +36,14 @@ import "./soundDesignPage.css";
 
 const shipped = cueMapJson as unknown as CueMap;
 
-/** The five sounds, with when each plays (V5.03a audio pass). */
+/** The six sounds, with when each plays (UI sound pass v2). Every file is levelled, so all play at volume 1. */
 const FIVE: { id: string; name: string; when: string }[] = [
-  { id: "notification-d", name: "Notice", when: "The kick-off tutorial or the spotlight tour opens." },
-  { id: "brief", name: "Brief", when: "The tutorial ends and the student lands in the editor with the Mission brief." },
-  { id: "click-positive-1", name: "To-do done", when: "A Mission brief to-do ticks itself off." },
-  { id: "success", name: "Success", when: "A project is submitted, or a teacher approves one." },
-  { id: "quit-c-4", name: "Error", when: "A popup says something went wrong. Never for selection, arrows or closing." },
+  { id: "tip", name: "Tip", when: "The kick-off tutorial or the spotlight tour opens." },
+  { id: "notice", name: "Notice", when: "The tutorial ends and the student lands in the editor with the Mission brief." },
+  { id: "todo-done", name: "To-do done", when: "A Mission brief to-do ticks itself off." },
+  { id: "success", name: "Success", when: "Any role finishes a big job: sent for approval, assigned, approved, pack published, class list imported." },
+  { id: "sent-back", name: "Sent back", when: "A teacher sends a museum back with a comment." },
+  { id: "error", name: "Error", when: "A popup or an admin job says something went wrong. Never for selection, arrows or closing." },
 ];
 
 const RULES = [
