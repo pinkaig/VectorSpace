@@ -133,18 +133,37 @@ export const createPlacementController = ({
       .map((child) => footprintOf(child))
       .filter((area): area is FloorArea => area !== null)
   }
+  // While a thing is dragged or placed, the other things stand still, so measuring them all again
+  // every frame gives the same answer: remember the list for a moment (REMEMBER_MS). A model that
+  // finishes loading mid-drag is picked up within that time. The final checks (a click to place,
+  // a drag let go) still measure afresh with othersThan.
+  const REMEMBER_MS = 250
+  let othersMemo: { self: THREE.Object3D | null; at: number; areas: FloorArea[] } | null = null
+  const othersThanRecent = (self: THREE.Object3D | null): FloorArea[] => {
+    const now = performance.now()
+    if (othersMemo && othersMemo.self === self && now - othersMemo.at < REMEMBER_MS) return othersMemo.areas
+    othersMemo = { self, at: now, areas: othersThan(self) }
+    return othersMemo.areas
+  }
   // whether a thing's space cuts into the room's walls. Its box starts a little above the floor (or
   // its own bottom, if higher), so the floor it stands on doesn't count, and is a touch smaller all
   // round, so a thing standing flush against a wall is fine
   const wallContact = createWallContact(environmentGroup)
   const WALL_FLOOR_GAP = 0.05
+  let wallMemo: { key: string; at: number; hit: boolean } | null = null
   const hitsWall = (area: FloorArea): boolean => {
     const floorY = getFloorY()
     const box = new THREE.Box3(
       new THREE.Vector3(area.minX + TOUCH_SLACK, floorY + Math.max(area.bottom ?? 0, 0) + WALL_FLOOR_GAP, area.minZ + TOUCH_SLACK),
       new THREE.Vector3(area.maxX - TOUCH_SLACK, floorY + (area.top ?? 1.7) - TOUCH_SLACK, area.maxZ - TOUCH_SLACK),
     )
-    return box.min.x < box.max.x && box.min.y < box.max.y && box.min.z < box.max.z && wallContact(box)
+    if (!(box.min.x < box.max.x && box.min.y < box.max.y && box.min.z < box.max.z)) return false
+    // the same box as just now (the pointer is still): the same answer, without testing the walls again
+    const key = `${box.min.toArray()}|${box.max.toArray()}`
+    const now = performance.now()
+    if (wallMemo && wallMemo.key === key && now - wallMemo.at < REMEMBER_MS) return wallMemo.hit
+    wallMemo = { key, at: now, hit: wallContact(box) }
+    return wallMemo.hit
   }
 
   /**
@@ -183,7 +202,7 @@ export const createPlacementController = ({
     const node = objectsGroup.getObjectByName(id)
     const here = node ? footprintOf(node) : null
     if (!node || !here) return to
-    const others = othersThan(node) // worked out once per move, not for every point tried
+    const others = othersThanRecent(node) // worked out once per move, not for every point tried
     // not into the floor, nor through the ceiling. A thing already clearly past one (a model that
     // dips below its base as it was made, or something placed before these rules) may stay where it
     // is but go no further out. Only "clearly" past: one just within the touching slack counts as
@@ -332,13 +351,13 @@ export const createPlacementController = ({
     const reach = state.pointerReach
     if (ghost && pointerOnFloor) {
       footprint = ghostFootprint(pointerOnFloor)
-      others = othersThan(null)
+      others = othersThanRecent(null)
     } else if (editing && reach && pointerOnFloor) {
       footprint = { minX: pointerOnFloor.x - reach, maxX: pointerOnFloor.x + reach, minZ: pointerOnFloor.z - reach, maxZ: pointerOnFloor.z + reach }
     } else if (editing && isDragging() && state.selectedId) {
       const node = objectsGroup.getObjectByName(state.selectedId)
       footprint = node ? footprintOf(node) : null
-      others = node ? othersThan(node) : null
+      others = node ? othersThanRecent(node) : null
     }
     if (ghost?.node) ghost.node.visible = !!pointerOnFloor
     const show = editing && (!!state.placeGuide || !!ghost || footprint !== null)
