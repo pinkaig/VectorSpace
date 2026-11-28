@@ -69,7 +69,8 @@ const taskText = (task: CardTask): string =>
   task.kind === "blanks" ? blanksText(task.fields) : task.fields.map((field) => field.label).join(" ");
 
 export function MissionBriefPanel({ brief, project, isExhibit, teacherName, onOpenCard }: MissionBriefPanelProps) {
-  const [open, setOpen] = useState(true);
+  // open on desktop; folded to its tab on tablets and phones, where the card would cover the room
+  const [open, setOpen] = useState(() => !window.matchMedia("(max-width: 1024px)").matches);
 
   // worked out again on every render, so the ticks follow the student's edits
   const todos: TodoState[] = brief.todos.map((todo) => {

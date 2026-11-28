@@ -16,7 +16,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type DragEvent as ReactDragEvent, type PointerEvent as ReactPointerEvent } from 'react'
 import { Link } from 'react-router'
-import { AlertTriangle, Box, Check, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, DoorOpen, House, User, Circle, Clock, Cylinder, LocateFixed, Lock, LockOpen, MoreHorizontal, Pencil, Music, Palette, Plus, Play, Redo2, Search, Settings, Square, Undo2, X, type LucideIcon } from 'lucide-react'
+import { AlertTriangle, Box, Check, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, DoorOpen, GripHorizontal, House, User, Circle, Clock, Cylinder, LocateFixed, Lock, LockOpen, MoreHorizontal, Pencil, Music, Palette, Plus, Play, Redo2, RotateCwSquare, Search, Settings, SlidersHorizontal, Square, Undo2, X, type LucideIcon } from 'lucide-react'
 import { ProjectData, SceneObject, environmentLibrary, type AssetKind, type CameraPose, type EnvironmentDefinition, type RoomCell, type RoomMusic, type RoomSurfaces, type TourStopSetting, ZONE_SIZES, zoneSizeInfo, zoneSizeSteps, type ZoneDefinition, type ZoneSize } from '../project/model'
 import { MUSIC_LEVEL, MUSIC_MOODS, MUSIC_PACKS, MUSIC_TRACKS, MUSIC_VOLUMES, NO_MUSIC, musicUrl, sameMusic as isSameMusic, type MusicMood } from '../content/roomMusic'
 import { downloadProject, loadProjectWithSource, type ProjectLoadResult, type ProjectSharing } from '../project/serializer'
@@ -282,15 +282,21 @@ export default function EditorPage({ start, preview = false }: { start?: Project
   // The Advanced menu closes on any press outside its corner group, like a dropdown.
   // Only the menu closes: its settings stay as chosen.
   const [advancedMenuOpen, setAdvancedMenuOpen] = useState(false)
+  // narrow-room camera menu (tablet/phone CSS): open state, closed by the same press-outside as Advanced
+  const [cameraMenuOpen, setCameraMenuOpen] = useState(false)
+  // phone-landscape CSS: the catalogue is a bottom sheet, opened from "Add things"
+  const [catalogueSheetOpen, setCatalogueSheetOpen] = useState(false)
+  // tablet-portrait CSS: the object panel is a bottom sheet; the id of the thing whose sheet is folded down
+  const [foldedPanelId, setFoldedPanelId] = useState<string | null>(null)
   const advancedMenuRef = useRef<HTMLDivElement>(null)
   useEffect(() => {
-    if (!advancedMenuOpen) return
+    if (!advancedMenuOpen && !cameraMenuOpen) return
     const onPointerDown = (event: PointerEvent) => {
-      if (!advancedMenuRef.current?.contains(event.target as Node)) setAdvancedMenuOpen(false)
+      if (!advancedMenuRef.current?.contains(event.target as Node)) { setAdvancedMenuOpen(false); setCameraMenuOpen(false) }
     }
     document.addEventListener('pointerdown', onPointerDown)
     return () => document.removeEventListener('pointerdown', onPointerDown)
-  }, [advancedMenuOpen])
+  }, [advancedMenuOpen, cameraMenuOpen])
   // "More" only shows on narrow screens .top-more in css; on wide ones its items sit inline.
   const [moreMenuOpen, setMoreMenuOpen] = useState(false)
   const moreMenuRef = useRef<HTMLDivElement>(null)
@@ -1053,6 +1059,8 @@ export default function EditorPage({ start, preview = false }: { start?: Project
 
   return (
     <main className="app-shell">
+      {/* phone portrait only (responsive.css): asks to turn the device sideways */}
+      <div className="rotate-notice" role="status"><RotateCwSquare size={56} strokeWidth={1.75} aria-hidden="true" /><strong>Turn your device sideways to build</strong><span>The editor needs a wider screen.</span></div>
       <header className="topbar">
         {/* project name + room; opens "Your rooms" (SceneRoomPopUp, at the end of this file) */}
         <SceneRoomPopUp
@@ -1255,6 +1263,12 @@ export default function EditorPage({ start, preview = false }: { start?: Project
               <Plus size={18} /> Add things
             </button>
           )}
+          {/* phone landscape only (responsive.css): opens the catalogue sheet on step 1 */}
+          {step === 1 && (
+            <button type="button" className="add-things catalogue-sheet-toggle" aria-expanded={catalogueSheetOpen} onClick={() => { setThingsOpen(false); setCatalogueSheetOpen((open) => !open) }}>
+              <Plus size={18} /> Add things
+            </button>
+          )}
 
           {/* Top-right: view angles; the OctaOrb column starts below them (overlayInsetTop) */}
           <div className="floating-controls top-right">
@@ -1263,6 +1277,13 @@ export default function EditorPage({ start, preview = false }: { start?: Project
               {VIEW_PRESETS.map(({ preset, label }) => (
                 <button key={preset} className={cameraMode === 'orbit' && activeViewPreset === preset ? 'float-button active' : 'float-button'} disabled={cameraMode !== 'orbit'} onClick={() => viewportRef.current?.setViewPreset(preset)}>{label}</button>
               ))}
+              {/* phone landscape only (responsive.css): the same views as one dropdown */}
+              <label className="float-select view-select">
+                <select aria-label="View" value={cameraMode === 'orbit' ? activeViewPreset ?? '' : ''} disabled={cameraMode !== 'orbit'} onChange={(event) => { if (event.target.value) viewportRef.current?.setViewPreset(event.target.value as ViewPreset) }}>
+                  <option value="" disabled>View</option>
+                  {VIEW_PRESETS.map(({ preset, label }) => <option key={preset} value={preset}>{label}</option>)}
+                </select>
+              </label>
             </div>
           </div>
           {/* Bottom-left: "Things in this room" (folded until clicked). The list is the old Scene
@@ -1270,7 +1291,7 @@ export default function EditorPage({ start, preview = false }: { start?: Project
               when it is added (the "+" in "Your rooms"), not changed afterwards. */}
           <div className="floating-controls bottom-left">
             <div className="float-group things-in-room">
-              <button className="float-button things-toggle" aria-expanded={thingsOpen} onClick={() => setThingsOpen((open) => !open)}>
+              <button className="float-button things-toggle" aria-expanded={thingsOpen} onClick={() => { setCatalogueSheetOpen(false); setThingsOpen((open) => !open) }}>
                 Things in this room · {scene.objects.length + (scene.zones ?? []).length}{step === 2 && reactable.length > 0 && <em className="things-info-count">{withInfo} with info</em>}{pickedIds.length > 1 && <em className="things-picked-count">{pickedIds.length} picked</em>}<ChevronDown className={thingsOpen ? 'things-toggle-chevron open' : 'things-toggle-chevron'} size={16} strokeWidth={2.6} aria-hidden="true" />
               </button>
               {thingsOpen && <div className="tree-list">
@@ -1384,7 +1405,7 @@ export default function EditorPage({ start, preview = false }: { start?: Project
           </div>
 
           {/* Bottom-right: zoom, walls, framing, and the settings menu opening above them */}
-          <div className="floating-controls bottom-right" ref={advancedMenuRef}>
+          <div className={cameraMenuOpen ? 'floating-controls bottom-right camera-menu-open' : 'floating-controls bottom-right'} ref={advancedMenuRef}>
             {/* what the last few edits did, docked right above the bar */}
             <ActionMessages messages={actionMessages.messages} />
             {advancedMenuOpen && (
@@ -1447,6 +1468,10 @@ export default function EditorPage({ start, preview = false }: { start?: Project
               <button className="float-button" disabled={cameraMode !== 'orbit'} onClick={() => viewportRef.current?.frameAll()} title="Frame the whole room">⛶ Whole room <kbd>H</kbd></button>
               <button className={advancedMenuOpen ? 'float-button icon active' : 'float-button icon'} onClick={() => setAdvancedMenuOpen((open) => !open)} title="View settings: camera, layout and overlays" aria-label="View settings" aria-expanded={advancedMenuOpen}><Settings size={17} /></button>
             </div>
+            {/* only shown by the tablet/phone CSS when the room is narrow: opens the buttons above */}
+            <div className="float-group camera-menu-toggle">
+              <button className={cameraMenuOpen ? 'float-button icon active' : 'float-button icon'} onClick={() => setCameraMenuOpen((open) => !open)} title="Camera controls" aria-label="Camera controls" aria-expanded={cameraMenuOpen}><SlidersHorizontal size={17} /></button>
+            </div>
           </div>
           </div>
           <div className="stage-footer">{cameraMode === 'walk' ? <><span><kbd>Drag</kbd> look around</span><span><kbd>WASD</kbd> walk</span><span><kbd>Click</kbd> select</span></> : <><span><kbd>Click</kbd> select</span><span><kbd>Drag</kbd> move / gizmo handle</span><span><kbd>Esc</kbd> clear selection</span></>}<span className="stage-footer-hint">{viewportHintText(cameraMode, true, shownGizmo)}</span></div>
@@ -1475,7 +1500,9 @@ export default function EditorPage({ start, preview = false }: { start?: Project
         )}
         {/* clicking a thing opens the panel on the tab of the step being worked on; it slides open
             and shut (styles.css) and stays mounted while shut so it can slide */}
-        {(panelObject || panelZone) && <aside className={selected || selectedZone ? 'inspector-popup open' : 'inspector-popup'} inert={!selected && !selectedZone}>
+        {(panelObject || panelZone) && <aside className={[selected || selectedZone ? 'inspector-popup open' : 'inspector-popup', foldedPanelId !== null && foldedPanelId === (selectedId ?? selectedZoneId) ? 'folded' : ''].filter(Boolean).join(' ')} inert={!selected && !selectedZone}>
+          {/* tablet portrait only (responsive.css): folds the bottom sheet down and up again */}
+          <button type="button" className="sheet-handle" aria-label="Fold the panel down or open it" onClick={() => setFoldedPanelId((id) => (id !== null && id === (selectedId ?? selectedZoneId) ? null : selectedId ?? selectedZoneId))}><GripHorizontal size={22} aria-hidden="true" /></button>
           {panelZone ? (
             <ZonePanel
               key={`${panelZone.id}:${panelZone.name}`} // a fresh name box after a save or an undo
@@ -1597,7 +1624,9 @@ export default function EditorPage({ start, preview = false }: { start?: Project
       </div>
       {/* the catalogue slides down out of the way on steps 2-3 so the room grows into its space,
           and back up on step 1 (styles.css, .catalogue-slot); it stays mounted so it can slide */}
-      <div className={step === 1 ? 'catalogue-slot' : 'catalogue-slot closed'} inert={step !== 1}>
+      {/* phone landscape only (responsive.css): tapping outside the catalogue sheet closes it */}
+      {step === 1 && catalogueSheetOpen && <button type="button" className="catalogue-sheet-scrim" aria-label="Close the catalogue" onClick={() => setCatalogueSheetOpen(false)} />}
+      <div className={[step === 1 ? 'catalogue-slot' : 'catalogue-slot closed', catalogueSheetOpen ? 'sheet-open' : ''].filter(Boolean).join(' ')} inert={step !== 1}>
       <div className="catalogue-clip">
       <section className="catalogue" data-tour="catalogue">
         <div className="catalogue-head">
@@ -1630,7 +1659,7 @@ export default function EditorPage({ start, preview = false }: { start?: Project
                   <Search size={18} aria-hidden="true" />
                   <input aria-label="Search assets" placeholder="dinosaur, lamp, sign…" value={assetQuery} onChange={(event) => setAssetQuery(event.target.value)} />
                 </label>
-                <div className="catalogue-list" ref={catalogueListRef}>
+                <div className="catalogue-list" ref={catalogueListRef} onClick={() => setCatalogueSheetOpen(false)}>
                   {shownAssets.map((asset, index) => {
                     const Icon = catalogueIcons[asset.kind] ?? Box
                     return (
