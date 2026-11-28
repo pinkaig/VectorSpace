@@ -50,6 +50,8 @@ export interface PlayRunDeps {
   stopAudio: () => void // the AudioSystem stays in the Viewport; the run only needs to silence it
   onClick: (objectId: string) => void // built-in "click shows its card or video", which needs the text system
   onReset: () => void // forces one object rebuild from the untouched project data
+  // sees every event the run accepts, before dispatch; the visitor's analytics (src/analytics/visitTracker.ts)
+  observe?: (event: RuntimeEvent) => void
 }
 
 export interface PlayRun {
@@ -112,6 +114,11 @@ export const createPlayRun = (deps: PlayRunDeps): PlayRun => {
    */
   const emit = (event: RuntimeEvent) => {
     if (getData().runtimeMode !== 'play' || !runtimeState) return
+    try {
+      deps.observe?.(event)
+    } catch {
+      // an observer must never stop the museum from running
+    }
     // Built in: clicking a thing (or reaching it on a tour) shows its info card, or its
     // video if it has no card, before and alongside any reactions the student added.
     if (event.kind === 'click' && event.objectId) deps.onClick(event.objectId)
