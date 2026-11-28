@@ -12,6 +12,28 @@ The rules:
 - `/health` stays unversioned for the infrastructure probes (Render `healthCheckPath`, Docker
   `HEALTHCHECK`). `/api/v1/health` is the same answer for clients.
 
+## v1, assignment analytics (28 Nov 2026)
+
+- `GET /api/v1/visit/{slug}` answers a new field, `session_id`: the id a visitor's page sends with
+  its analytics events. Empty for the museum's owner, who is not counted.
+- `GET /api/v1/visit/{slug}` takes a new optional query parameter, `visitor`: a random id the browser
+  keeps (16-64 letters, digits or dashes; anything else is ignored, never refused). Visits are now
+  counted the usual web analytics way: one per visitor until 30 minutes pass with nothing from
+  them. The visitor is the account when signed in, else this id; without either, only an immediate
+  reload is left out. Stored on `analytics_events.visitor_key` (migration 0015).
+- Added `POST /api/v1/analytics/events` (no token): `{session_id, event_type, payload}` with
+  `event_type` one of `room_reached`, `hotspot_click`, `card_opened`, `time_spent`. **202**; 404 for an
+  unknown, expired (8 h) or unpublished session; 422 for anything else in the payload; 429 after 500
+  events in one session.
+- Built `GET /api/v1/projects/{id}/analytics/summary` and `.../analytics/events` (were 501), and
+  added `GET /api/v1/analytics/overview?project_id=|class_id=&days=`: the teacher's Results numbers.
+  Students get 403.
+- The unbuilt `POST /api/v1/projects/{id}/analytics/events` is gone; visitors post to the route above.
+- Clients: a page that ignores `session_id` and sends no `visitor` keeps working and is counted the
+  old way.
+- Postman collection: the Analytics folder covers every route above, including two devices on one
+  network counting as two visits.
+
 ## v1, rooms "New" badge seen (24 Nov 2026)
 
 - `GET /api/v1/me` answers a new field, `rooms_new_seen` (boolean): this account has already pressed

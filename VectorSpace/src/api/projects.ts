@@ -311,3 +311,58 @@ export interface MuseumVisits {
 export function listMuseumVisits(getToken: GetToken, days?: number, base?: string): Promise<MuseumVisits[]> {
   return apiFetch<MuseumVisits[]>(getToken, `/analytics/visits${days ? `?days=${days}` : ''}`, {}, base)
 }
+
+/** One thing a visitor did inside a published museum (assignment analytics, M3-audit #7). */
+export type VisitorEvent =
+  | { event_type: 'room_reached'; payload: { room_id: string } }
+  | { event_type: 'hotspot_click'; payload: { object_id: string } }
+  | { event_type: 'card_opened'; payload: { object_id: string } }
+  | { event_type: 'time_spent'; payload: { seconds: number; room_id?: string } }
+
+/** The designer's Results numbers, for one museum or (ClassUsage) the whole class. */
+export interface Usage {
+  visits: number
+  sessions: number
+  total_seconds: number
+  average_seconds: number
+  reached_second_room_pct: number
+  cards_opened: number
+  rooms_reached: Record<string, number>
+  hotspot_clicks: Record<string, number>
+}
+
+export interface AnalyticsSummary extends Usage {
+  project_id: string
+  names: Record<string, string> // object and room id -> its name in the museum
+}
+
+export interface ClassUsage extends Usage {
+  museums: number
+  top_clicks: { object_id: string; name: string; clicks: number; museums: number }[]
+}
+
+/**
+ * The visitor's page: record one event for the visit GET /visit/{slug} opened. The server finds the
+ * museum from the session id, so the page never needs the project's id. keepalive lets the last
+ * time report leave while the page is closing.
+ */
+export function recordVisitorEvent(getToken: GetToken, sessionId: string, event: VisitorEvent, base?: string): Promise<{ recorded: boolean }> {
+  // apiFetch JSON-encodes the body itself: pass the object, not a string
+  const body = { session_id: sessionId, ...event }
+  return apiFetch<{ recorded: boolean }>(getToken, '/analytics/events', { method: 'POST', body, keepalive: true }, base)
+}
+
+/** Teachers only: how one museum was used. */
+export function getAnalyticsSummary(getToken: GetToken, projectId: string, days?: number, base?: string): Promise<AnalyticsSummary> {
+  return apiFetch<AnalyticsSummary>(getToken, `/projects/${projectId}/analytics/summary${days ? `?days=${days}` : ''}`, {}, base)
+}
+
+/** Teachers only: every published museum they can see, added together; classId narrows it to one class. */
+export function getClassOverview(getToken: GetToken, options: { classId?: string; projectIds?: string[]; days?: number } = {}, base?: string): Promise<ClassUsage> {
+  const params = new URLSearchParams()
+  if (options.classId) params.set('class_id', options.classId)
+  for (const id of options.projectIds ?? []) params.append('project_id', id) // one assignment's museums
+  if (options.days) params.set('days', String(options.days))
+  const query = params.toString()
+  return apiFetch<ClassUsage>(getToken, `/analytics/overview${query ? `?${query}` : ''}`, {}, base)
+}

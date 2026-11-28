@@ -17,9 +17,20 @@
  */
 import type { ActionRegistry } from '@vectorspace/interaction'
 import type { ChannelId } from '@vectorspace/project'
-import type { AudioSystem } from '../AudioSystem'
+import type { AudioSystem, VoiceSelector } from '../AudioSystem'
 
 const isChannelId = (value: unknown): value is ChannelId => typeof value === 'string' && value.length > 0
+
+// the voices stop/pause/resume act on, read from an action's params; null when it names none
+const selectorFrom = (params: Record<string, unknown>): VoiceSelector | null => {
+  const selector: VoiceSelector = {
+    ...(typeof params.voiceId === 'string' ? { voiceId: params.voiceId } : {}),
+    ...(typeof params.assetId === 'string' ? { assetId: params.assetId } : {}),
+    ...(isChannelId(params.channel) ? { channel: params.channel } : {}),
+    ...(typeof params.tag === 'string' && params.tag ? { tag: params.tag } : {}),
+  }
+  return Object.keys(selector).length > 0 ? selector : null
+}
 
 export interface RegisterAudioActionsOptions {
   /** Clock for retrigger cooldowns, in milliseconds. Injectable so tests need no real waiting. */
@@ -54,6 +65,7 @@ export const registerAudioActions = (registry: ActionRegistry, audio: AudioSyste
       rate: typeof params.rate === 'number' ? params.rate : undefined,
       startAt: typeof params.startAt === 'number' ? params.startAt : undefined,
       fadeIn: typeof params.fadeIn === 'number' ? params.fadeIn : undefined,
+      tag: typeof params.tag === 'string' && params.tag ? params.tag : undefined, // so a later stopAudio can name just this voice
     })
     ctx.effects.add(() => audio.stop({ voiceId: voice.id }))
     return ctx.state
@@ -61,39 +73,27 @@ export const registerAudioActions = (registry: ActionRegistry, audio: AudioSyste
 
   registry.register('stopAudio', (action, ctx) => {
     const params = action.params ?? {}
-    const { voiceId, assetId, channel } = params
-    if (typeof voiceId !== 'string' && typeof assetId !== 'string' && !isChannelId(channel)) {
-      console.warn('[audio] stopAudio requires one of voiceId, assetId, channel', action)
+    const selector = selectorFrom(params)
+    if (!selector) {
+      console.warn('[audio] stopAudio requires one of voiceId, assetId, channel, tag', action)
       return ctx.state
     }
     audio.stop(
-      {
-        voiceId: typeof voiceId === 'string' ? voiceId : undefined,
-        assetId: typeof assetId === 'string' ? assetId : undefined,
-        channel: isChannelId(channel) ? channel : undefined,
-      },
+      selector,
       { fadeOutSeconds: typeof params.fadeOut === 'number' ? params.fadeOut : undefined },
     )
     return ctx.state
   })
 
   registry.register('pauseAudio', (action, ctx) => {
-    const params = action.params ?? {}
-    audio.pause({
-      voiceId: typeof params.voiceId === 'string' ? params.voiceId : undefined,
-      assetId: typeof params.assetId === 'string' ? params.assetId : undefined,
-      channel: isChannelId(params.channel) ? params.channel : undefined,
-    })
+    const selector = selectorFrom(action.params ?? {})
+    if (selector) audio.pause(selector) // an empty selector matches nothing anyway
     return ctx.state
   })
 
   registry.register('resumeAudio', (action, ctx) => {
-    const params = action.params ?? {}
-    audio.resume({
-      voiceId: typeof params.voiceId === 'string' ? params.voiceId : undefined,
-      assetId: typeof params.assetId === 'string' ? params.assetId : undefined,
-      channel: isChannelId(params.channel) ? params.channel : undefined,
-    })
+    const selector = selectorFrom(action.params ?? {})
+    if (selector) audio.resume(selector)
     return ctx.state
   })
 

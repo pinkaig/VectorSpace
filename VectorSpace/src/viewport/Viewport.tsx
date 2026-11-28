@@ -224,6 +224,18 @@ interface ViewportProps {
   startPose?: CameraPose
   /** Play, Tour spots: the exhibit being visited, spotlit while the room's other exhibits hide. */
   tourFocusId?: string | null
+  /**
+   * Play: the room the play session says has started, with its arrival count. Each new arrival
+   * starts the room's run (playRun's arrive) once, and only while this room is the one shown.
+   * Left out (not managed by a play session), the run starts on its first frame as before.
+   */
+  startedRoom?: { sceneId: string; arrival: number } | null
+  /** Play: this room's environment has loaded (the play session's 'environment' part). */
+  onRoomReady?: (sceneId: string) => void
+  /** Play: this room's environment failed to load. */
+  onRoomFailed?: (sceneId: string, reason: string) => void
+  /** Play: every runtime event (click, sceneStart, zoneEnter, ...), for the visitor's analytics. */
+  onPlayEvent?: (event: { kind: string; objectId?: string; payload?: Record<string, unknown> }) => void
 }
 
 export type ViewportPick = { objectId: string | null; floorPoint: [number, number, number] | null; spotId?: string | null }
@@ -456,6 +468,10 @@ const Viewport = forwardRef<ViewportHandle, ViewportProps>(function Viewport(
     startAt,
     startPose,
     tourFocusId,
+    startedRoom,
+    onRoomReady,
+    onRoomFailed,
+    onPlayEvent,
   },
   ref,
 ) {
@@ -464,8 +480,8 @@ const Viewport = forwardRef<ViewportHandle, ViewportProps>(function Viewport(
   // runtimeMode/rules/zones travel through this same ref rather than a second
   // mechanism, so flipping into play mode never re-runs the setup effect and
   // never tears down the WebGL context.
-  const dataRef = useRef({ objects, selectedId, onSelect, onMove, onScale, onRotate, gizmoMode, scaleSpace, rotateSpace, snap, startCamera, cameraMode, orthographic, onOrthographicChange, showOctaOrb, showAxisIndicator, compactOverlays, overlayInsetTop, showStats, syncToken, runtimeMode, rules, zones, selectedZoneId, focusZoneIds, audioAssets, audioSettings, sceneId, playMove, onPick, doors, onDoor, arriveFrom, tourFocusId, startAt, startPose, placing, onPlace, placeGuide, pointerReach, clearDoorways, onClearDoorways, onLookCloser })
-  dataRef.current = { objects, selectedId, onSelect, onMove, onScale, onRotate, gizmoMode, scaleSpace, rotateSpace, snap, startCamera, cameraMode, orthographic, onOrthographicChange, showOctaOrb, showAxisIndicator, compactOverlays, overlayInsetTop, showStats, syncToken, runtimeMode, rules, zones, selectedZoneId, focusZoneIds, audioAssets, audioSettings, sceneId, playMove, onPick, doors, onDoor, arriveFrom, tourFocusId, startAt, startPose, placing, onPlace, placeGuide, pointerReach, clearDoorways, onClearDoorways, onLookCloser }
+  const dataRef = useRef({ objects, selectedId, onSelect, onMove, onScale, onRotate, gizmoMode, scaleSpace, rotateSpace, snap, startCamera, cameraMode, orthographic, onOrthographicChange, showOctaOrb, showAxisIndicator, compactOverlays, overlayInsetTop, showStats, syncToken, runtimeMode, rules, zones, selectedZoneId, focusZoneIds, audioAssets, audioSettings, sceneId, playMove, onPick, doors, onDoor, arriveFrom, tourFocusId, startAt, startPose, placing, onPlace, placeGuide, pointerReach, clearDoorways, onClearDoorways, onLookCloser, startedRoom, onRoomReady, onRoomFailed, onPlayEvent })
+  dataRef.current = { objects, selectedId, onSelect, onMove, onScale, onRotate, gizmoMode, scaleSpace, rotateSpace, snap, startCamera, cameraMode, orthographic, onOrthographicChange, showOctaOrb, showAxisIndicator, compactOverlays, overlayInsetTop, showStats, syncToken, runtimeMode, rules, zones, selectedZoneId, focusZoneIds, audioAssets, audioSettings, sceneId, playMove, onPick, doors, onDoor, arriveFrom, tourFocusId, startAt, startPose, placing, onPlace, placeGuide, pointerReach, clearDoorways, onClearDoorways, onLookCloser, startedRoom, onRoomReady, onRoomFailed, onPlayEvent }
 
   // One TextSystem for the mounted viewport lifetime, created lazily so React
   // strict/dev re-renders don't build spare instances. TextPanelHost renders
@@ -962,6 +978,7 @@ const Viewport = forwardRef<ViewportHandle, ViewportProps>(function Viewport(
           effects.add(() => handle.close())
         }
       },
+      observe: (event) => dataRef.current.onPlayEvent?.(event),
       onReset: () => { synced = null }, // one rebuild from the untouched project data
     })
     exitRoomRef.current = () => playRun.leave() // reachable from RuntimeView through the handle
@@ -1774,7 +1791,10 @@ const Viewport = forwardRef<ViewportHandle, ViewportProps>(function Viewport(
       group: holder,
       environmentId,
       currentDispose: currentEnvDisposeRef,
-      onStatus: setEnvStatus,
+      onStatus: (status) => {
+        setEnvStatus(status)
+        if (status.state === 'error') dataRef.current.onRoomFailed?.(sceneId, status.message ?? 'The room could not load')
+      },
       onReady: () => {
         styleRoomSurfaces(holder, surfacesRef.current) // before the wall cut, so the cut lands on the worn materials
         applyWallCut(holder, wallsRef.current)
@@ -1788,6 +1808,8 @@ const Viewport = forwardRef<ViewportHandle, ViewportProps>(function Viewport(
         applyPoseRef.current(entrancePoseRef.current())
         carryOn()
         requestRenderRef.current()
+        // the play session's 'environment' part for this room
+        dataRef.current.onRoomReady?.(sceneId)
       },
     })
     return loadHandle.cancel
