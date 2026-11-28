@@ -6,7 +6,8 @@
  *              editor/placementRules.ts). Moved out of Viewport.tsx; the Viewport creates it, calls
  *              update() every frame and hands its checks to the handle.
  *                - PLACING from the catalogue (or a teacher's starter object): the thing follows the
- *                  pointer over the floor, see-through, until a click where it fits places it.
+ *                  pointer over the floor, see-through and turned as picked (placingTurn), until a
+ *                  click where it fits places it.
  *                - FLOOR COLOURS (placementGuide.ts) while placing, dragging, or when asked: green
  *                  floor, red in front of each door, and the thing's own space green or red.
  *                - A drag, resize or turn that ends in red is refused (the thing goes back).
@@ -22,8 +23,10 @@
 /******************************************************************************/
 import * as THREE from 'three'
 import type { SceneObject } from '../project/model'
-import { clearOfDoorways, HANG_CLEARANCE, inWalkingBand, overlaps, placementMessage, placementProblem, type FloorArea, type PlacementProblem } from '../editor/placementRules'
+import { clearOfDoorways, HANG_CLEARANCE, inWalkingBand, overlaps, placementMessage, placementProblem, TOUCH_SLACK, type FloorArea, type PlacementProblem } from '../editor/placementRules'
 import { createPlacementGuide } from './placementGuide'
+import { createWallContact } from './wallContact'
+import { isExhibitAsset } from '../content/assets'
 import { createArtefactNode } from './syncArtefacts'
 import type { FloorLayout } from './floorGrid'
 import type { LoadedRoom } from './doorController'
@@ -37,6 +40,11 @@ export interface PlacementState {
   selectedId: string | null
   doors?: readonly RoomDoor[]
   placing?: SceneObject | null
+  /**
+   * How far (radians, about the vertical) the thing being placed is turned from how it was made.
+   * A live value, read every frame: holding R turns it smoothly without re-rendering the page.
+   */
+  placingTurn?: { readonly current: number }
   onPlace?: (position: [number, number, number]) => void
   placeGuide?: boolean
   pointerReach?: number | null
@@ -53,11 +61,15 @@ export interface DoorKeepClear {
 export interface PlacementControllerInput {
   scene: THREE.Scene
   objectsGroup: THREE.Group
+  // the room model: things may not go into its walls
+  environmentGroup: THREE.Group
   canvas: HTMLElement
   // the floor the pointer is followed on (at the room's floor height)
   floorPlane: THREE.Plane
   getFloorLayout: () => FloorLayout
   getFloorY: () => number
+  // the top of the room's walls (world y): things may not go higher; null when there is no room yet
+  getCeilingY: () => number | null
   getCamera: () => THREE.Camera
   getState: () => PlacementState
   getLoadedRoom: () => LoadedRoom | null
@@ -72,7 +84,7 @@ export interface PlacementControllerInput {
 const LOAD_WAIT_MS = 5000
 
 export const createPlacementController = ({
-  scene, objectsGroup, canvas, floorPlane, getFloorLayout, getFloorY, getCamera, getState, getLoadedRoom, isDragging, showNotice, requestRender, resync,
+  scene, objectsGroup, environmentGroup, canvas, floorPlane, getFloorLayout, getFloorY, getCeilingY, getCamera, getState, getLoadedRoom, isDragging, showNotice, requestRender, resync,
 }: PlacementControllerInput) => {
   const guide = createPlacementGuide(scene)
   // the doors, once the door controller exists (useDoors)
@@ -84,16 +96,83 @@ export const createPlacementController = ({
   }
   // the floor a thing takes up (its outline seen from above), and how high it reaches above the
   // floor, so a thing hung high or lying flat can be over a door's red (placementRules inWalkingBand)
-  const footprintOf = (node: THREE.Object3D): FloorArea | null => {
+  // `assetId`: what the thing is, when it isn't one of the room's things yet (the one being placed)
+  const footprintOf = (node: THREE.Object3D, assetId?: string): FloorArea | null => {
     node.updateWorldMatrix(true, true)
     const box = new THREE.Box3().setFromObject(node)
     if (box.isEmpty()) return null
     const floorY = getFloorY()
-    return { minX: box.min.x, maxX: box.max.x, minZ: box.min.z, maxZ: box.max.z, bottom: box.min.y - floorY, top: box.max.y - floorY }
+    const asset = assetId ?? getState().objects.find((object) => object.id === node.name)?.assetId
+    const exhibit = !!asset && isExhibitAsset(asset) // never "flat enough to step over" (placementRules)
+    return { minX: box.min.x, maxX: box.max.x, minZ: box.min.z, maxZ: box.max.z, bottom: box.min.y - floorY, top: box.max.y - floorY, exhibit }
   }
 
-  /** Whether a thing taking up this area may stand there: null if so, else why not. */
+  /** Whether a thing taking up this area may stand there (doors and the floor's edge only): null if so, else why not. */
   const checkPlacement = (area: FloorArea): PlacementProblem | null => placementProblem(area, floorArea(), doors.keepClearAreas())
+
+  // how high the ceiling is above the floor; a room under this tall has no ceiling to speak of (the
+  // empty floor), so nothing is limited
+  const MIN_CEILING = 1.5
+  const ceilingHeight = (): number | null => {
+    const top = getCeilingY()
+    const height = top === null ? null : top - getFloorY()
+    return height !== null && height >= MIN_CEILING ? height : null
+  }
+  // the room's thing (a child of objectsGroup) that `node` is, or is part of
+  const thingOf = (node: THREE.Object3D): THREE.Object3D => {
+    let thing = node
+    while (thing.parent && thing.parent !== objectsGroup) thing = thing.parent
+    return thing
+  }
+  // the spaces the room's other things take up (not `self`, nor the thing it is part of); hidden
+  // things and ones still loading don't count
+  const othersThan = (self: THREE.Object3D | null): FloorArea[] => {
+    const mine = self ? thingOf(self) : null
+    return objectsGroup.children
+      .filter((child) => child !== mine && child.visible)
+      .map((child) => footprintOf(child))
+      .filter((area): area is FloorArea => area !== null)
+  }
+  // While a thing is dragged or placed, the other things stand still, so measuring them all again
+  // every frame gives the same answer: remember the list for a moment (REMEMBER_MS). A model that
+  // finishes loading mid-drag is picked up within that time. The final checks (a click to place,
+  // a drag let go) still measure afresh with othersThan.
+  const REMEMBER_MS = 250
+  let othersMemo: { self: THREE.Object3D | null; at: number; areas: FloorArea[] } | null = null
+  const othersThanRecent = (self: THREE.Object3D | null): FloorArea[] => {
+    const now = performance.now()
+    if (othersMemo && othersMemo.self === self && now - othersMemo.at < REMEMBER_MS) return othersMemo.areas
+    othersMemo = { self, at: now, areas: othersThan(self) }
+    return othersMemo.areas
+  }
+  // whether a thing's space cuts into the room's walls. Its box starts a little above the floor (or
+  // its own bottom, if higher), so the floor it stands on doesn't count, and is a touch smaller all
+  // round, so a thing standing flush against a wall is fine
+  const wallContact = createWallContact(environmentGroup)
+  const WALL_FLOOR_GAP = 0.05
+  let wallMemo: { key: string; at: number; hit: boolean } | null = null
+  const hitsWall = (area: FloorArea): boolean => {
+    const floorY = getFloorY()
+    const box = new THREE.Box3(
+      new THREE.Vector3(area.minX + TOUCH_SLACK, floorY + Math.max(area.bottom ?? 0, 0) + WALL_FLOOR_GAP, area.minZ + TOUCH_SLACK),
+      new THREE.Vector3(area.maxX - TOUCH_SLACK, floorY + (area.top ?? 1.7) - TOUCH_SLACK, area.maxZ - TOUCH_SLACK),
+    )
+    if (!(box.min.x < box.max.x && box.min.y < box.max.y && box.min.z < box.max.z)) return false
+    // the same box as just now (the pointer is still): the same answer, without testing the walls again
+    const key = `${box.min.toArray()}|${box.max.toArray()}`
+    const now = performance.now()
+    if (wallMemo && wallMemo.key === key && now - wallMemo.at < REMEMBER_MS) return wallMemo.hit
+    wallMemo = { key, at: now, hit: wallContact(box) }
+    return wallMemo.hit
+  }
+
+  /**
+   * A thing's own check: the doors and the floor's edge, and also the other things, the walls and the ceiling.
+   * `limits` (while it is moved) can stretch the ceiling for a thing already through it, and add the
+   * floor, so it can't be pushed any further out than it already is.
+   */
+  const checkThing = (area: FloorArea, others: readonly FloorArea[], limits: { ceiling?: number | null; lowest?: number | null } = {}): PlacementProblem | null =>
+    placementProblem(area, floorArea(), doors.keepClearAreas(), { others, ceiling: ceilingHeight(), hitsWall, ...limits })
 
   /** The smallest move out of every door's way, staying on the floor: [0, 0] if not in the way, null if it can't be. */
   const wayOutOfDoorways = (area: FloorArea): [number, number] | null => clearOfDoorways(area, floorArea(), doors.keepClearAreas())
@@ -122,16 +201,29 @@ export const createPlacementController = ({
   const constrainMove = (id: string, from: THREE.Vector3, to: THREE.Vector3): THREE.Vector3 => {
     const node = objectsGroup.getObjectByName(id)
     const here = node ? footprintOf(node) : null
-    if (!here) return to
+    if (!node || !here) return to
+    const others = othersThanRecent(node) // worked out once per move, not for every point tried
+    // not into the floor, nor through the ceiling. A thing already clearly past one (a model that
+    // dips below its base as it was made, or something placed before these rules) may stay where it
+    // is but go no further out. Only "clearly" past: one just within the touching slack counts as
+    // at the limit, or each step could add another slack's worth and it would creep through.
+    const ceiling = ceilingHeight()
+    const bottom = here.bottom ?? 0
+    const top = here.top ?? 0
+    const limits = {
+      lowest: bottom < -TOUCH_SLACK ? bottom + TOUCH_SLACK - 1e-6 : 0,
+      ceiling: ceiling === null ? null : top > ceiling + TOUCH_SLACK ? top - TOUCH_SLACK + 1e-6 : ceiling,
+    }
     const fits = (point: THREE.Vector3) => {
       const dx = point.x - from.x
       const dy = point.y - from.y
       const dz = point.z - from.z
-      return checkPlacement({
+      return checkThing({
+        ...here, // keeps what it is (an exhibit can't lie on the red)
         minX: here.minX + dx, maxX: here.maxX + dx, minZ: here.minZ + dz, maxZ: here.maxZ + dz,
         bottom: here.bottom === undefined ? undefined : here.bottom + dy,
         top: here.top === undefined ? undefined : here.top + dy,
-      }) === null
+      }, others, limits) === null
     }
     if (fits(to) || !fits(from)) return to.clone()
     // the furthest point from `start` toward `end` that still fits (found by halving the gap)
@@ -159,7 +251,7 @@ export const createPlacementController = ({
   const refuse = (id: string): boolean => {
     const node = objectsGroup.getObjectByName(id)
     const area = node ? footprintOf(node) : null
-    const problem = area ? checkPlacement(area) : null
+    const problem = node && area ? checkThing(area, othersThan(node)) : null
     if (!problem) return false
     showNotice(placementMessage(problem))
     resync()
@@ -206,11 +298,13 @@ export const createPlacementController = ({
     disposeGhost()
     ghost = placing ? { item: placing, node: buildGhost(placing) } : null
   }
-  // where the thing would take up the floor with its middle at `point` (a 1 m square while its model loads)
+  // where the thing would take up the floor with its middle at `point`, turned as picked (a 1 m square
+  // while its model loads)
   const ghostFootprint = (point: THREE.Vector3): FloorArea => {
     if (ghost?.node) {
       ghost.node.position.set(point.x, ghost.item.transform.position[1], point.z)
-      const area = footprintOf(ghost.node)
+      ghost.node.rotation.y = ghost.item.transform.rotation[1] + (getState().placingTurn?.current ?? 0)
+      const area = footprintOf(ghost.node, ghost.item.assetId)
       if (area) return area
     }
     return { minX: point.x - 0.5, maxX: point.x + 0.5, minZ: point.z - 0.5, maxZ: point.z + 0.5 }
@@ -238,7 +332,7 @@ export const createPlacementController = ({
     pointerMoved(event)
     const { onPlace } = getState()
     if (!pointerOnFloor || !onPlace) return true
-    const problem = checkPlacement(ghostFootprint(pointerOnFloor))
+    const problem = checkThing(ghostFootprint(pointerOnFloor), othersThan(null))
     if (problem) showNotice(placementMessage(problem))
     else onPlace([pointerOnFloor.x, ghost.item.transform.position[1], pointerOnFloor.z])
     return true
@@ -251,17 +345,23 @@ export const createPlacementController = ({
     const state = getState()
     const editing = state.runtimeMode !== 'play'
     let footprint: FloorArea | null = null
+    // a thing (the one being placed, or dragged) is also checked against the others and the
+    // ceiling; a suggested spot's outline (pointerReach) only against the doors and the floor
+    let others: FloorArea[] | null = null
     const reach = state.pointerReach
-    if (ghost && pointerOnFloor) footprint = ghostFootprint(pointerOnFloor)
-    else if (editing && reach && pointerOnFloor) {
+    if (ghost && pointerOnFloor) {
+      footprint = ghostFootprint(pointerOnFloor)
+      others = othersThanRecent(null)
+    } else if (editing && reach && pointerOnFloor) {
       footprint = { minX: pointerOnFloor.x - reach, maxX: pointerOnFloor.x + reach, minZ: pointerOnFloor.z - reach, maxZ: pointerOnFloor.z + reach }
     } else if (editing && isDragging() && state.selectedId) {
       const node = objectsGroup.getObjectByName(state.selectedId)
       footprint = node ? footprintOf(node) : null
+      others = node ? othersThanRecent(node) : null
     }
     if (ghost?.node) ghost.node.visible = !!pointerOnFloor
     const show = editing && (!!state.placeGuide || !!ghost || footprint !== null)
-    const problem = footprint ? checkPlacement(footprint) : null
+    const problem = !footprint ? null : others ? checkThing(footprint, others) : checkPlacement(footprint)
     const fits = problem === null
     // HEIGHT: a thing lifted off the floor shows how high it is, and over a door's red, how high it must hang
     const lifted = footprint?.bottom ?? 0
@@ -270,7 +370,8 @@ export const createPlacementController = ({
       : undefined
     const y = getFloorY()
     const keepClear = show ? doors.keepClearAreas() : []
-    const key = JSON.stringify([show, footprint, fits, heightText, keepClear, y, !!ghost?.node?.visible])
+    // the ghost's angle too, so turning a round thing (whose footprint barely changes) still redraws
+    const key = JSON.stringify([show, footprint, fits, heightText, keepClear, y, !!ghost?.node?.visible, ghost?.node?.rotation.y.toFixed(3)])
     if (key === guideKey) return
     guideKey = key
     guide.showZones(show ? floorArea() : null, keepClear, y)

@@ -13,7 +13,7 @@
 
 import * as THREE from 'three'
 import type { CameraPose } from '../project/model'
-import { doorKeepClear, type FloorArea } from '../editor/placementRules'
+import { doorKeepClear, type FloorArea, type FloorGridLines } from '../editor/placementRules'
 import { centrePose, createRoomDoors, entrancePose, findDoorway, type DoorSide, type Doorway, type RoomDoor } from './roomDoors'
 import type { PlayMove } from './Viewport'
 
@@ -51,6 +51,8 @@ export interface DoorControllerInput {
   getCamera: () => THREE.Camera
   /** The room's outline when no environment is loaded (the floor grid's). */
   getEmptyRoomBox: () => THREE.Box3
+  /** Where the floor grid's lines are, so each door's red space covers whole squares. */
+  getGridLines: () => FloorGridLines
   getLoadedRoom: () => LoadedRoom | null
   getState: () => DoorState
   playMovement: { walkTo: (stand: THREE.Vector3) => void; cancel: () => void }
@@ -65,6 +67,7 @@ export const createDoorController = ({
   canvas,
   getCamera,
   getEmptyRoomBox,
+  getGridLines,
   getLoadedRoom,
   getState,
   playMovement,
@@ -100,7 +103,7 @@ export const createDoorController = ({
     if (room === null || room.sceneId !== state.sceneId) return []
     return (state.doors ?? []).map((door) => {
       const { point, inward } = doorwayOn(door.side)
-      return { area: doorKeepClear(point, inward), inward, label: door.label }
+      return { area: doorKeepClear(point, inward, getGridLines()), inward, label: door.label }
     })
   }
   const keepClearAreas = (): FloorArea[] => keepClearDoors().map((door) => door.area)
@@ -109,7 +112,7 @@ export const createDoorController = ({
     const room = getLoadedRoom()
     if (room === null || room.sceneId !== getState().sceneId) return null
     const { point, inward } = doorwayOn(side)
-    return doorKeepClear(point, inward)
+    return doorKeepClear(point, inward, getGridLines())
   }
 
   /** Redraws the doors; none until this room has loaded, as the old room's walls are no guide. */

@@ -79,6 +79,8 @@ export type {
   MediaViewState,
   ProjectData,
   RoomCell,
+  LightMood,
+  RoomSky,
   RoomMusic,
   RoomSurfaces,
   SceneData,
