@@ -42,7 +42,7 @@
 }
 
 .landing-top-bar-home:hover .landing-top-bar-logo {
-  background: var(--purple-600, var(--purple-500));
+  background: var(--purple-100);
 }
 
 .landing-top-bar-logo {
@@ -50,9 +50,7 @@
   place-items: center;
   width: 40px;
   height: 40px;
-  border-radius: var(--radius-btn);
-  background: var(--purple-500);
-  color: var(--surface);
+  border-radius: var(--radius-btn);   /* the full-colour logo sits on the white bar; no tile */
 }
 
 .landing-top-bar-name {

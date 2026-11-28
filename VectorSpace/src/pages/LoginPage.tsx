@@ -13,7 +13,8 @@
 
 import { useEffect, useState } from "react";
 import { getShowcaseMuseums, type ShowcaseMuseum } from "../api/showcase";
-import { Box, ChevronLeft, ChevronRight } from "lucide-react";
+import { ChevronLeft, ChevronRight } from "lucide-react";
+import { VectorSpaceMark } from "../ui/vectorSpaceMark";
 import { MuseumPreview } from "../ui/museumPreview";
 
 import "./LoginPage.css";
@@ -63,7 +64,7 @@ export default function LoginPage({
       <section className="login-showcase">
         <div className="login-brand">
           <div className="login-logo">
-            <Box size={24} />
+            <VectorSpaceMark size={32} />
           </div>
           <span className="login-brand-name">VectorSpace</span>
         </div>
