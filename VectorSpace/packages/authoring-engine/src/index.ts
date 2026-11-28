@@ -384,7 +384,7 @@ export const setObjectEnabled = (project: ProjectData, input: ObjectFlagInput): 
 export const updateScene = (
   project: ProjectData,
   input: SceneUpdateInput,
-  changes: Partial<Pick<ProjectData['scenes'][number], 'name' | 'environmentId' | 'startCamera' | 'layout' | 'surfaces' | 'music' | 'tour'>>,
+  changes: Partial<Pick<ProjectData['scenes'][number], 'name' | 'environmentId' | 'layout' | 'surfaces' | 'light' | 'sky' | 'music' | 'tour'>>,
 ): ObjectOperationResult => {
   const next = cloneProject(project)
   const scene = requireScene(next, input.sceneId)

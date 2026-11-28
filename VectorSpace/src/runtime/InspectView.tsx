@@ -119,9 +119,10 @@ export default function InspectView({ thing, name, info, nav, backLabel = 'Back'
     model.position.set(0, 0, 0)
     model.rotation.set(0, 0, 0)
     // every part shown and on the normal layer: Tour spots hides the exhibits it isn't at by moving
-    // them to another layer (exhibitSpotlight.ts), and the copy can be taken before it brings one back
+    // them to another layer (exhibitSpotlight.ts), and the copy can be taken before it brings one back.
+    // A Dramatic room's spotlight on the exhibit (roomLighting.ts) stays behind: this view has its own lights
     model.traverse((part) => {
-      part.visible = true
+      part.visible = !(part as THREE.Light).isLight
       part.layers.set(0)
     })
     model.updateMatrixWorld(true)

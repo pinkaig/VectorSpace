@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { areaAround, clearOfDoorways, doorKeepClear, HANG_CLEARANCE, KEEP_CLEAR_DEPTH, KEEP_CLEAR_WIDTH, overlaps, placementProblem, STEP_OVER } from './placementRules'
+import { areaAround, clearOfDoorways, doorKeepClear, HANG_CLEARANCE, KEEP_CLEAR_DEPTH, KEEP_CLEAR_WIDTH, overlaps, overlapsInSpace, placementProblem, STEP_OVER, TOUCH_SLACK } from './placementRules'
 
 const floor = { minX: -8, maxX: 8, minZ: -6, maxZ: 6 }
 
@@ -70,7 +70,71 @@ describe('placement rules', () => {
     // flat enough to step over: fine; a bench is not
     expect(placementProblem({ ...spot, bottom: 0, top: STEP_OVER }, floor, [door])).toBeNull()
     expect(placementProblem({ ...spot, bottom: 0, top: 0.5 }, floor, [door])).toBe('door')
+    // a small exhibit on the floor (a fossil 30 cm tall) is in the doorway too
+    expect(placementProblem({ ...spot, bottom: 0, top: 0.3 }, floor, [door])).toBe('door')
+    // and an exhibit is never stepped over, however flat (a trilobite a few cm tall)
+    expect(placementProblem({ ...spot, bottom: 0, top: 0.04, exhibit: true }, floor, [door])).toBe('door')
+    // but hung high enough, even an exhibit can be over the red
+    expect(placementProblem({ ...spot, bottom: HANG_CLEARANCE, top: HANG_CLEARANCE + 0.5, exhibit: true }, floor, [door])).toBeNull()
     // and nothing to move out of the way when a door is added
     expect(clearOfDoorways({ ...spot, bottom: 2.5, top: 4 }, floor, [door])).toEqual([0, 0])
+  })
+})
+
+describe('things, the floor and the ceiling', () => {
+  const room = { minX: -6, maxX: 6, minZ: -6, maxZ: 6 }
+  const pedestal = { ...areaAround(0, 0, 0.5), bottom: 0, top: 1 }
+
+  it('refuses a thing that would go into another thing', () => {
+    const skull = { ...areaAround(0.3, 0, 0.4), bottom: 0, top: 0.6 }
+    expect(placementProblem(skull, room, [], { others: [pedestal] })).toBe('overlap')
+    // somewhere free: fine
+    expect(placementProblem({ ...skull, minX: 2, maxX: 2.8 }, room, [], { others: [pedestal] })).toBeNull()
+  })
+
+  it('lets things touch: side by side, or standing on top of another', () => {
+    const beside = { minX: 0.5, maxX: 1.5, minZ: -0.5, maxZ: 0.5, bottom: 0, top: 1 }
+    const onTop = { ...areaAround(0, 0, 0.3), bottom: 1, top: 1.4 }
+    expect(overlapsInSpace(beside, pedestal)).toBe(false)
+    expect(placementProblem(onTop, room, [], { others: [pedestal] })).toBeNull()
+    // pressed in by a hair (an untrimmed model) still counts as touching
+    expect(placementProblem({ ...onTop, bottom: 1 - TOUCH_SLACK / 2 }, room, [], { others: [pedestal] })).toBeNull()
+  })
+
+  it('refuses a thing moved into the floor or poking through the ceiling', () => {
+    expect(placementProblem({ ...areaAround(0, 0, 0.3), bottom: -0.2, top: 0.5 }, room, [], { lowest: 0 })).toBe('floor')
+    // without a lowest (not being moved), a model dipping below its own base is fine
+    expect(placementProblem({ ...areaAround(0, 0, 0.3), bottom: -0.2, top: 0.5 }, room, [])).toBeNull()
+    expect(placementProblem({ ...areaAround(0, 0, 0.3), bottom: 2, top: 3.5 }, room, [], { ceiling: 3 })).toBe('ceiling')
+    expect(placementProblem({ ...areaAround(0, 0, 0.3), bottom: 2, top: 2.9 }, room, [], { ceiling: 3 })).toBeNull()
+    // no ceiling given (an open floor): no limit
+    expect(placementProblem({ ...areaAround(0, 0, 0.3), bottom: 2, top: 9 }, room, [])).toBeNull()
+  })
+
+  it('refuses a thing that would cut into a wall', () => {
+    const skull = { ...areaAround(0, 0, 0.4), bottom: 0, top: 0.6 }
+    expect(placementProblem(skull, room, [], { hitsWall: () => true })).toBe('wall')
+    expect(placementProblem(skull, room, [], { hitsWall: () => false })).toBeNull()
+  })
+
+})
+
+describe('door red zone on the floor grid', () => {
+  // grid lines every 1 m from (0.4, 0.4); a north wall at z = -5.7 with its door at x = 2.3
+  const grid = { x: 0.4, z: 0.4, cell: 1 }
+  const zone = doorKeepClear({ x: 2.3, z: -5.7 }, { x: 0, z: 1 }, grid)
+  const onLine = (value: number, origin: number) => Math.abs((value - origin) - Math.round(value - origin)) < 1e-9
+
+  it('covers whole squares: 4 across, its sides and far edge on grid lines', () => {
+    expect(zone.maxX - zone.minX).toBeCloseTo(KEEP_CLEAR_WIDTH)
+    expect(onLine(zone.minX, grid.x) && onLine(zone.maxX, grid.x)).toBe(true)
+    expect(onLine(zone.maxZ, grid.z)).toBe(true) // the far edge, into the room
+    // about KEEP_CLEAR_DEPTH deep from the wall, to the nearest line
+    expect(Math.abs(zone.maxZ - (-5.7 + KEEP_CLEAR_DEPTH))).toBeLessThanOrEqual(0.5)
+  })
+
+  it('still covers the whole door (2.5 m wide)', () => {
+    expect(zone.minX).toBeLessThanOrEqual(2.3 - 1.25)
+    expect(zone.maxX).toBeGreaterThanOrEqual(2.3 + 1.25)
   })
 })

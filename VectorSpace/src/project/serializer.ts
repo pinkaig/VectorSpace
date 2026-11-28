@@ -278,6 +278,18 @@ const validateSceneMusic = (scene: ProjectData['scenes'][number]): void => {
   }
 }
 
+/** A room's lighting mood: absent, or one of the three moods. */
+const validateSceneLight = (scene: ProjectData['scenes'][number]): void => {
+  if (scene.light === undefined) return
+  if (!['bright', 'warm', 'dramatic'].includes(scene.light)) throw new Error('Project contains an invalid room lighting')
+}
+
+/** What is above a room: absent, or a ceiling or one of the painted skies. */
+const validateSceneSky = (scene: ProjectData['scenes'][number]): void => {
+  if (scene.sky === undefined) return
+  if (!['ceiling', 'day', 'sunset', 'night'].includes(scene.sky)) throw new Error('Project contains an invalid room sky')
+}
+
 /** A room's tour order, unique object ids, each on or off. Ids of things since deleted are fine (they are skipped). */
 const validateSceneTour = (scene: ProjectData['scenes'][number]): void => {
   if (scene.tour === undefined) return
@@ -541,6 +553,8 @@ const validateProject = (parsed: unknown): ProjectData => {
     validateSceneSpots(scene)
     validateSceneSurfaces(scene)
     validateSceneMusic(scene)
+    validateSceneLight(scene)
+    validateSceneSky(scene)
     validateSceneTour(scene)
   }
   if (!sceneIds.has(candidate.activeSceneId)) throw new Error('Project active scene does not exist')

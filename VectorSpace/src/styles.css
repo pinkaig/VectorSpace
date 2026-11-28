@@ -807,7 +807,8 @@ button:disabled {
 
 /* Style: a swatch button per wall / floor look */
 .rooms-style-row { display: flex; align-items: center; gap: 10px; }
-.rooms-style-options { display: grid; flex: 1; grid-template-columns: repeat(4, 1fr); gap: 8px; }
+/* 5 columns: the most buttons a row has (Original + 4 styles); shorter rows leave the end empty */
+.rooms-style-options { display: grid; flex: 1; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 6px; }
 .rooms-style {
   display: flex; flex-direction: column; align-items: center; gap: 4px;
   padding: 8px 4px 6px; border: 1px solid var(--border); border-radius: var(--radius-btn); background: var(--surface);
@@ -816,14 +817,22 @@ button:disabled {
 .rooms-style:hover { border-color: var(--purple-300); }
 .rooms-style.is-on { border: 2px solid var(--purple-500); padding: 7px 3px 5px; background: var(--purple-50); color: var(--ink); }
 .rooms-swatch { width: 26px; height: 26px; border: 1px solid rgba(31, 27, 58, 0.15); border-radius: 6px; box-sizing: border-box; }
+.rooms-swatch-original { background: linear-gradient(135deg, #e9e7e2 0 50%, #cfccc5 50%); }
 .rooms-swatch-lilac { background: repeating-linear-gradient(90deg, #d9cff5 0 4px, #ece6fb 4px 8px); }
 .rooms-swatch-stone { background: linear-gradient(#a9a196 0 0) 0 50% / 100% 1px no-repeat, linear-gradient(90deg, transparent 49%, #a9a196 49% 53%, transparent 53%), #e4ded3; }
 .rooms-swatch-wood { background: repeating-linear-gradient(90deg, #e9c48f 0 5px, #d7ab73 5px 6px); }
-.rooms-swatch-mint { background: radial-gradient(#9fd6ba 1.5px, transparent 1.6px) 0 0 / 7px 7px, #d8f1e5; }
+.rooms-swatch-mint { background: linear-gradient(#8fcfb0 1px, transparent 1px) 0 0 / 100% 6px, linear-gradient(90deg, #8fcfb0 1px, transparent 1px) 0 0 / 12px 100%, #c9f0dd; } /* mint subway tiles */
 .rooms-swatch-grass { background: radial-gradient(#6cb34f 1.5px, transparent 1.6px) 0 0 / 7px 7px, #b9e09a; }
 .rooms-swatch-tiles { background: linear-gradient(#b8c4d4 1px, transparent 1px) 0 0 / 12px 12px, linear-gradient(90deg, #b8c4d4 1px, transparent 1px) 0 0 / 12px 12px, #eef2f7; }
 .rooms-swatch-planks { background: repeating-linear-gradient(0deg, #e2b884 0 7px, #c99a60 7px 8px); }
-.rooms-swatch-sand { background: radial-gradient(#d9b56a 1.2px, transparent 1.3px) 0 0 / 6px 6px, #f6e2ae; }
+.rooms-swatch-sand { background: repeating-linear-gradient(170deg, #d9a96a 0 2px, #e8c48d 2px 6px); }
+.rooms-swatch-light-bright { background: radial-gradient(circle at 50% 50%, #fffbe8 0 30%, #e6f0ff 70%); }
+.rooms-swatch-light-warm { background: radial-gradient(circle at 70% 25%, #ffc94d 0 18%, #ffb866 40%, #ffe3bf 80%); }
+.rooms-swatch-sky-ceiling { background: linear-gradient(#cfcac0 0 30%, #f4f1ea 30%); }
+.rooms-swatch-sky-day { background: linear-gradient(#4a90d9, #cfe6f7); }
+.rooms-swatch-sky-sunset { background: linear-gradient(#34407a, #c8607a 55%, #ffa463); }
+.rooms-swatch-sky-night { background: radial-gradient(#fff 0.8px, transparent 1.2px) 2px 3px / 7px 6px, linear-gradient(#050814, #1b2340); }
+.rooms-swatch-light-dramatic { background: radial-gradient(ellipse 45% 70% at 50% 15%, #fff1d0 0 35%, transparent 70%), #2b2640; }
 
 /* on/off switch (Music: same music everywhere; Tour: a stop on or off) */
 .rooms-switch-row {
