@@ -25,6 +25,7 @@
  * Larger system guide: https://github.com/gsherman01/Project5_Team17_DoReMi-yaki/wiki/Viewport
  * Links point at the project wiki; migration is still in progress.
  */
+import type { VisitTracker } from "../analytics/visitTracker";
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type PointerEvent as ReactPointerEvent } from "react";
 import { Check, ChevronLeft, ChevronRight, ZoomIn } from "lucide-react";
 import AudioControls from "./AudioControls";
@@ -72,6 +73,8 @@ interface RuntimeViewProps {
   // the editor's Play: a door was walked through, so the editor opens that room too (its
   // header and "Your rooms" follow the visitor); left out on the visitor's page
   onRoomChange?: (sceneId: string) => void;
+  // the visitor's page only: what to count for the teacher's Results (src/analytics/visitTracker.ts)
+  tracker?: Pick<VisitTracker, "roomReached" | "runtimeEvent">;
 }
 
 // Try it shows a reaction's result waiting for its WHEN, so it runs as if the room just started
@@ -165,12 +168,17 @@ function Joystick({ onChange }: { onChange: (x: number, z: number) => void }) {
   );
 }
 
-export default function RuntimeView({ project, onExit, title, exitLabel = "Back to building", escapeExits = true, onRoomChange, tryIt }: RuntimeViewProps) {
+export default function RuntimeView({ project, onExit, title, exitLabel = "Back to building", escapeExits = true, onRoomChange, tryIt, tracker }: RuntimeViewProps) {
   const viewportRef = useRef<ViewportHandle>(null);
   // which room the visitor is in, and the doors out of it (usePlayRoom.ts). onRoomChange lets the
   // editor follow the visitor into the room they walked into; that does not restart the room.
   const { scene, doors, arrivedFrom, startedRoom, goThrough, restart, onRoomReady, onRoomFailed } = usePlayRoom(project, viewportRef, onRoomChange);
   const roomNumber = project.scenes.indexOf(scene) + 1;
+  // reached = the play session says this room has started (loaded, and the visitor is in it)
+  const startedRoomId = startedRoom?.sceneId;
+  useEffect(() => {
+    if (startedRoomId) tracker?.roomReached(startedRoomId);
+  }, [startedRoomId, tracker]);
   const [volume, setVolume] = useState(() => {
     const stored = Number(readStored(VOLUME_KEY));
     return readStored(VOLUME_KEY) !== null && Number.isFinite(stored) ? Math.min(1, Math.max(0, stored)) : 1;
@@ -480,6 +488,7 @@ export default function RuntimeView({ project, onExit, title, exitLabel = "Back 
         startPose={tryIt?.pose} // and opens on the editor's view of them
         tourFocusId={moveBy === "tour" && atSpot ? spots[spotIndex].objectId : null}
         onLookCloser={lookCloser} // a card's Look closer: the exhibit close up, in every way of moving
+        onPlayEvent={tracker?.runtimeEvent}
       />
       </AssetGate>
       {covered && tryIt?.cover && <img className="try-it-cover" src={tryIt.cover} alt="" />}

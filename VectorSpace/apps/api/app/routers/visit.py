@@ -20,11 +20,12 @@ first name, the class and the school. Uploaded media still needs a sign-in to lo
 
 from __future__ import annotations
 
+import re
 import uuid
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -57,6 +58,9 @@ class VisitResponse(BaseModel):
     # the project's id, only to its owner: their page shows "Edit my project" and "Back to my
     # projects"; anyone else gets None, so the link reveals nothing more
     own_project_id: uuid.UUID | None = None
+    # the id this page sends with its analytics events (routers/analytics.py); the server finds the
+    # museum from it, so the page never needs the project's id. Empty for the owner: not counted.
+    session_id: str = ""
 
 
 def _newest_hand_in(db: Session, project: Project, status: str | None = None) -> Submission | None:
@@ -82,25 +86,48 @@ def _let_in(db: Session, visitor: Actor | None, project: Project, share_with: st
         raise missing
 
 
-# the same signed-in visitor counts once per half hour; a signed-out one can't be told apart, so only
-# an immediate reload (the page asking twice) is left out
-SAME_VISIT_SIGNED_IN = timedelta(minutes=30)
-SAME_VISIT_SIGNED_OUT = timedelta(seconds=10)
+# A visit, as web analytics counts one: it ends after 30 minutes with nothing from that visitor
+# (no event at all, so a visitor still walking around, or whose page sends its time every minute,
+# is still on the same visit). Coming back after that is a new visit.
+#
+# Who "that visitor" is: their account when signed in; otherwise the random id their browser keeps
+# (?visitor=, src/analytics/visitorId.ts), so 30 devices on one school network are 30 visitors.
+# A browser that cannot keep the id (storage blocked) sends none: signed-out visitors without one
+# can't be told apart, so only an immediate reload (the page asking twice) is left out for them.
+SAME_VISIT = timedelta(minutes=30)
+SAME_VISIT_UNKNOWN = timedelta(seconds=10)
+VISITOR_KEY = re.compile(r"^[A-Za-z0-9-]{16,64}$")
 
 
-def _just_counted(db: Session, project: Project, visitor: Actor | None) -> bool:
-    window = SAME_VISIT_SIGNED_OUT if visitor is None else SAME_VISIT_SIGNED_IN
-    query = select(AnalyticsEvent.id).where(
-        AnalyticsEvent.project_id == project.id,
-        AnalyticsEvent.event_type == "visit",
-        AnalyticsEvent.occurred_at >= datetime.now(UTC) - window,
-        AnalyticsEvent.actor_id.is_(None) if visitor is None else AnalyticsEvent.actor_id == visitor.id,
-    )
+def visitor_key_from(raw: str | None) -> str | None:
+    """The browser's id if it looks like one; anything else is ignored, never refused: a visit must open."""
+    return raw if raw and VISITOR_KEY.match(raw) else None
+
+
+def _just_counted(db: Session, project: Project, visitor: Actor | None, key: str | None) -> bool:
+    now = datetime.now(UTC)
+    query = select(AnalyticsEvent.id).where(AnalyticsEvent.project_id == project.id)
+    if visitor is not None:
+        query = query.where(AnalyticsEvent.actor_id == visitor.id, AnalyticsEvent.occurred_at >= now - SAME_VISIT)
+    elif key is not None:
+        query = query.where(AnalyticsEvent.visitor_key == key, AnalyticsEvent.occurred_at >= now - SAME_VISIT)
+    else:
+        query = query.where(
+            AnalyticsEvent.actor_id.is_(None),
+            AnalyticsEvent.visitor_key.is_(None),
+            AnalyticsEvent.event_type == "visit",
+            AnalyticsEvent.occurred_at >= now - SAME_VISIT_UNKNOWN,
+        )
     return db.scalar(query.limit(1)) is not None
 
 
 @router.get("/{slug}", response_model=VisitResponse)
-def visit(slug: str, visitor: Actor | None = Depends(get_optional_actor), db: Session = Depends(get_db)) -> VisitResponse:
+def visit(
+    slug: str,
+    visitor_id: str | None = Query(None, alias="visitor", description="The random id this browser keeps for analytics; ignored unless 16-64 letters, digits or dashes"),
+    visitor: Actor | None = Depends(get_optional_actor),
+    db: Session = Depends(get_db),
+) -> VisitResponse:
     missing = HTTPException(status_code=404, detail="This project isn't open to visitors")
     project = db.scalar(select(Project).where(Project.slug == slug, Project.kind == "project").limit(1))
     if project is None or project.current_version_id is None:
@@ -121,13 +148,19 @@ def visit(slug: str, visitor: Actor | None = Depends(get_optional_actor), db: Se
     version = db.get(ProjectVersion, version_id)
     if version is None or version.content_snapshot is None:
         raise missing
-    # one visit for the teacher's Results, unless it is the student looking at their own museum
-    if (visitor is None or visitor.id != project.created_by_id) and not _just_counted(db, project, visitor):
+    # one visit for the teacher's Results, unless it is the student looking at their own museum.
+    # A reload inside the same-visit window still gets its own session ("session_start", not a visit),
+    # so its clicks and time count without counting the visit twice.
+    session_id = ""
+    if visitor is None or visitor.id != project.created_by_id:
+        session_id = str(uuid.uuid4())
+        key = visitor_key_from(visitor_id)
         db.add(AnalyticsEvent(
             project_id=project.id,
             actor_id=visitor.id if visitor else None,
-            session_id=str(uuid.uuid4()),
-            event_type="visit",
+            session_id=session_id,
+            visitor_key=key,
+            event_type="session_start" if _just_counted(db, project, visitor, key) else "visit",
             occurred_at=datetime.now(UTC),
         ))
         db.commit()
@@ -142,4 +175,5 @@ def visit(slug: str, visitor: Actor | None = Depends(get_optional_actor), db: Se
         share_with=share_with,
         data=version.content_snapshot.data,
         own_project_id=project.id if visitor is not None and visitor.id == project.created_by_id else None,
+        session_id=session_id,
     )
