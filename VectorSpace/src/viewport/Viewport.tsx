@@ -20,6 +20,8 @@ import {
   AudioSettings,
   CameraPose,
   InteractionRule,
+  LightMood,
+  RoomSky,
   RoomSurfaces,
   SceneObject,
   TextAssetMeta,
@@ -57,7 +59,7 @@ import { ViewportCrosshair, ViewportHint, ViewportOverlay } from '../viewport/Vi
 import { syncGizmo } from '../viewport/editing/syncGizmo'
 import { loadEnvironmentIntoGroup } from '../viewport/environmentController'
 import { styleRoomSurfaces } from '../content/roomSurfaces'
-import { createFloorGrid, findFloorHeight, floorLayoutBox, floorLayoutFor } from './floorGrid'
+import { createFloorGrid, findFloorHeight, FLOOR_CELL, floorLayoutBox, floorLayoutFor } from './floorGrid'
 import type { DoorSide, RoomDoor } from './roomDoors'
 import { createDoorController, type LoadedRoom } from './doorController'
 import { createCollision } from './collision'
@@ -68,6 +70,12 @@ import { EYE_HEIGHT, getWalkDirection } from '../viewport/viewportTypes'
 import { createPlayMovement } from './playMovement'
 import { cutAwayInFront, frontViewOf } from './tryItView'
 import { createExhibitSpotlight } from './exhibitSpotlight'
+import { createRoomLighting } from './roomLighting'
+import { createRoomEnclosure } from './roomEnclosure'
+import { DEFAULT_SKY } from '../content/roomLighting'
+
+// The editor's light blue sky (floorGrid.ts matches it)
+const EDITOR_SKY = 0xdcebfa
 import { isExhibitAsset } from '../content/assets'
 import { EDGE_VIEWS, FACE_VIEWS, matchEdgeView, matchFaceView } from '../viewport/editing/viewSnap'
 import { createGizmoSet } from '../viewport/editing/createGizmoSet'
@@ -169,8 +177,12 @@ interface ViewportProps {
   showStats?: boolean
   /** How much of the environment's walls to show; lower settings clip it horizontally. */
   walls?: WallCut
-  /** The room's picked wall and floor style (SceneData.surfaces); absent = Style 1 everywhere. */
+  /** The room's picked wall and floor style (SceneData.surfaces); absent = Style 1 (Original, the model's own look) everywhere. */
   surfaces?: RoomSurfaces
+  /** The room's lighting mood (SceneData.light); absent = Bright. */
+  light?: LightMood
+  /** What is above the room: a ceiling or a painted sky (SceneData.sky); absent = a ceiling. */
+  sky?: RoomSky
   /** Reports the current snapped view (e.g., 'TOP', 'FRONT'), or null when the camera is freely rotated. */
   onViewLabelChange?: (label: string | null) => void
   /** Draws the hint text in the viewport corner; the editor shows it in its footer instead. */
@@ -191,6 +203,8 @@ interface ViewportProps {
    * where it fits calls onPlace with where; elsewhere it says why not. Null or absent: not placing.
    */
   placing?: SceneObject | null
+  /** How far the thing being placed is turned (radians, about the vertical), by R: a live value, read every frame. */
+  placingTurn?: { readonly current: number }
   onPlace?: (position: [number, number, number]) => void
   /** Shows the floor's green (things can go) and red (kept clear for doors) parts, e.g. while a teacher places spots. */
   placeGuide?: boolean
@@ -450,12 +464,15 @@ const Viewport = forwardRef<ViewportHandle, ViewportProps>(function Viewport(
     showStats = false,
     walls = 'full',
     surfaces,
+    light,
+    sky,
     onViewLabelChange,
     showHint = true,
     playMove,
     markers,
     onPick,
     placing = null,
+    placingTurn,
     onPlace,
     placeGuide = false,
     pointerReach = null,
@@ -480,8 +497,8 @@ const Viewport = forwardRef<ViewportHandle, ViewportProps>(function Viewport(
   // runtimeMode/rules/zones travel through this same ref rather than a second
   // mechanism, so flipping into play mode never re-runs the setup effect and
   // never tears down the WebGL context.
-  const dataRef = useRef({ objects, selectedId, onSelect, onMove, onScale, onRotate, gizmoMode, scaleSpace, rotateSpace, snap, startCamera, cameraMode, orthographic, onOrthographicChange, showOctaOrb, showAxisIndicator, compactOverlays, overlayInsetTop, showStats, syncToken, runtimeMode, rules, zones, selectedZoneId, focusZoneIds, audioAssets, audioSettings, sceneId, playMove, onPick, doors, onDoor, arriveFrom, tourFocusId, startAt, startPose, placing, onPlace, placeGuide, pointerReach, clearDoorways, onClearDoorways, onLookCloser, startedRoom, onRoomReady, onRoomFailed, onPlayEvent })
-  dataRef.current = { objects, selectedId, onSelect, onMove, onScale, onRotate, gizmoMode, scaleSpace, rotateSpace, snap, startCamera, cameraMode, orthographic, onOrthographicChange, showOctaOrb, showAxisIndicator, compactOverlays, overlayInsetTop, showStats, syncToken, runtimeMode, rules, zones, selectedZoneId, focusZoneIds, audioAssets, audioSettings, sceneId, playMove, onPick, doors, onDoor, arriveFrom, tourFocusId, startAt, startPose, placing, onPlace, placeGuide, pointerReach, clearDoorways, onClearDoorways, onLookCloser, startedRoom, onRoomReady, onRoomFailed, onPlayEvent }
+  const dataRef = useRef({ objects, selectedId, onSelect, onMove, onScale, onRotate, gizmoMode, scaleSpace, rotateSpace, snap, startCamera, cameraMode, orthographic, onOrthographicChange, showOctaOrb, showAxisIndicator, compactOverlays, overlayInsetTop, showStats, syncToken, runtimeMode, rules, zones, selectedZoneId, focusZoneIds, audioAssets, audioSettings, sceneId, playMove, onPick, doors, onDoor, arriveFrom, tourFocusId, startAt, startPose, placing, placingTurn, onPlace, placeGuide, pointerReach, clearDoorways, onClearDoorways, onLookCloser, startedRoom, onRoomReady, onRoomFailed, onPlayEvent })
+  dataRef.current = { objects, selectedId, onSelect, onMove, onScale, onRotate, gizmoMode, scaleSpace, rotateSpace, snap, startCamera, cameraMode, orthographic, onOrthographicChange, showOctaOrb, showAxisIndicator, compactOverlays, overlayInsetTop, showStats, syncToken, runtimeMode, rules, zones, selectedZoneId, focusZoneIds, audioAssets, audioSettings, sceneId, playMove, onPick, doors, onDoor, arriveFrom, tourFocusId, startAt, startPose, placing, placingTurn, onPlace, placeGuide, pointerReach, clearDoorways, onClearDoorways, onLookCloser, startedRoom, onRoomReady, onRoomFailed, onPlayEvent }
 
   // One TextSystem for the mounted viewport lifetime, created lazily so React
   // strict/dev re-renders don't build spare instances. TextPanelHost renders
@@ -574,6 +591,10 @@ const Viewport = forwardRef<ViewportHandle, ViewportProps>(function Viewport(
   wallsRef.current = walls
   const surfacesRef = useRef(surfaces)
   surfacesRef.current = surfaces
+  const lightRef = useRef(light)
+  lightRef.current = light
+  const skyRef = useRef(sky)
+  skyRef.current = sky
   const [envStatus, setEnvStatus] = useState<EnvStatus>({ state: 'loading', progress: 0 })
   const [reloadToken, setReloadToken] = useState(0)
   // Name of the OctaOrb face the camera is snapped to ('TOP', 'FRONT', …), shown as a
@@ -659,7 +680,7 @@ const Viewport = forwardRef<ViewportHandle, ViewportProps>(function Viewport(
     const mount = mountRef.current
     if (!mount) return
     const scene = new THREE.Scene()
-    scene.background = new THREE.Color(0xdcebfa)
+    scene.background = new THREE.Color(EDITOR_SKY)
     const camera = new THREE.PerspectiveCamera(42, 1, 0.1, 200)
     cameraRef.current = camera
     const renderer = new THREE.WebGLRenderer({ antialias: true })
@@ -715,11 +736,9 @@ const Viewport = forwardRef<ViewportHandle, ViewportProps>(function Viewport(
     const { group: gizmoGroup, axisArrows, scaleHandles, rotateHandles, originHandle, uniformScaleHandle } = gizmoSet
     scene.add(gizmoGroup)
 
-    const skyLight = new THREE.HemisphereLight(0xdbe9e7, 0x17222d, 2.2)
-    scene.add(skyLight)
-    const keyLight = new THREE.DirectionalLight(0xffffff, 2.2)
-    keyLight.position.set(4, 8, 5)
-    scene.add(keyLight)
+    // The room's lights, set to its mood (roomLighting.ts). isExhibitThing is defined further down.
+    const roomLighting = createRoomLighting({ scene, objectsGroup, isExhibit: (node) => isExhibitThing(node) })
+    const roomEnclosure = createRoomEnclosure({ scene, editorSky: EDITOR_SKY })
     // Editor floor (see floorGrid.ts).
     const floor = createFloorGrid()
     const grid = floor.group
@@ -728,11 +747,16 @@ const Viewport = forwardRef<ViewportHandle, ViewportProps>(function Viewport(
     scene.add(grid)
     // The grid covers the loaded room's floor and counts its cells from the room's centre.
     // It also sits on top of the room's floor, which in a slab-built room is above y = 0.
+    // the top of the room's walls (world y), which things may not go above; null before a room loads
+    let roomTop: number | null = null
     fitFloorRef.current = () => {
       const bounds = new THREE.Box3().setFromObject(environmentGroup)
+      roomTop = bounds.isEmpty() ? null : bounds.max.y
       floor.fit(floorLayoutFor(bounds))
       grid.position.y = findFloorHeight(environmentGroup, bounds)
       floorPlane.constant = -grid.position.y
+      roomLighting.fit(bounds, grid.position.y)
+      roomEnclosure.fit(bounds)
     }
     fitFloorRef.current()
     floorHeightRef.current = () => grid.position.y // the room's floor, which the domes stand on
@@ -1072,10 +1096,12 @@ const Viewport = forwardRef<ViewportHandle, ViewportProps>(function Viewport(
     const placement = createPlacementController({
       scene,
       objectsGroup,
+      environmentGroup,
       canvas: renderer.domElement,
       floorPlane,
       getFloorLayout: () => floor.layout,
       getFloorY: () => grid.position.y,
+      getCeilingY: () => roomTop,
       getCamera: () => activeCameraRef.current,
       getState: () => dataRef.current,
       getLoadedRoom: () => loadedRoomRef.current,
@@ -1105,7 +1131,7 @@ const Viewport = forwardRef<ViewportHandle, ViewportProps>(function Viewport(
     // Tour spots: the exhibit being visited is spotlit, and the other exhibits and anything in
     // its way hide (exhibitSpotlight.ts)
     const spotlight = createExhibitSpotlight({
-      scene, objectsGroup, roomLights: [skyLight, keyLight], isExhibit: isExhibitThing,
+      scene, objectsGroup, dimRoom: roomLighting.setLevel, isExhibit: isExhibitThing,
       inTheWayOf: playMovement.inTheWayOf,
     })
     playActionsRef.current = {
@@ -1345,6 +1371,7 @@ const Viewport = forwardRef<ViewportHandle, ViewportProps>(function Viewport(
       canvas: renderer.domElement,
       getCamera: () => activeCameraRef.current,
       getEmptyRoomBox: () => floorLayoutBox(floor.layout),
+      getGridLines: () => ({ x: floor.layout.centerX, z: floor.layout.centerZ, cell: FLOOR_CELL }),
       getLoadedRoom: () => loadedRoomRef.current,
       getState: () => dataRef.current,
       playMovement,
@@ -1599,6 +1626,8 @@ const Viewport = forwardRef<ViewportHandle, ViewportProps>(function Viewport(
       // walls never fade in Play, so there fadeAt is 0)
       if (doorController.fadeDoors((point) => wallFade.fadeAt(point, camera.position))) requestRender()
       const tourFocus = playing && dataRef.current.playMove === 'tour' ? dataRef.current.tourFocusId ?? null : null
+      if (roomLighting.update(lightRef.current)) requestRender()
+      if (roomEnclosure.update(lightRef.current, skyRef.current ?? DEFAULT_SKY, activeCameraRef.current.position, wallsRef.current === 'full')) requestRender()
       if (spotlight.update(delta, tourFocus, camera.position)) requestRender()
       // a door may have slid under (or out from under) a still mouse
       doorController.cameraMoved()
@@ -1699,6 +1728,8 @@ const Viewport = forwardRef<ViewportHandle, ViewportProps>(function Viewport(
       floorAcrossRef.current = () => Infinity
       playMovement.dispose()
       spotlight.dispose()
+      roomLighting.dispose()
+      roomEnclosure.dispose()
       observer.disconnect()
       inputEvents.forEach((type) => renderer.domElement.removeEventListener(type, requestRender))
       window.removeEventListener('keydown', requestRender)

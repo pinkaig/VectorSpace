@@ -20,18 +20,23 @@
 /**
  * A rectangle on the floor, lined up with the room's walls. A thing's own area can also say how high
  * it reaches (metres above the floor: its lowest and highest point); without them it counts as
- * standing on the floor at a person's height.
+ * standing on the floor at a person's height. `exhibit`: the thing is an exhibit, which never counts
+ * as flat enough to step over, however low it is (a trilobite is a few cm tall, but still an exhibit
+ * in the doorway).
  */
-export type FloorArea = { minX: number; maxX: number; minZ: number; maxZ: number; bottom?: number; top?: number }
+export type FloorArea = { minX: number; maxX: number; minZ: number; maxZ: number; bottom?: number; top?: number; exhibit?: boolean }
 
-/** Why a thing can't go somewhere: in front of a door, or (partly) off the floor. */
-export type PlacementProblem = 'door' | 'outside'
+/**
+ * Why a thing can't go somewhere: in front of a door, (partly) off the floor, into another thing,
+ * into a wall, sunk into the floor, or up through the ceiling.
+ */
+export type PlacementProblem = 'door' | 'outside' | 'overlap' | 'wall' | 'floor' | 'ceiling'
 
 // ---- settings: change these to make the clear space in front of doors bigger or smaller ----
-/** How far into the room, from the door, the floor is kept clear (metres). */
-export const KEEP_CLEAR_DEPTH = 2.2
-/** How wide the clear space is, side to side (metres): the door (2.5 m) plus room either side. */
-export const KEEP_CLEAR_WIDTH = 3.5
+/** How far into the room, from the door, the floor is kept clear (metres): 2 floor-grid squares (floorGrid.ts FLOOR_CELL, 1 m). */
+export const KEEP_CLEAR_DEPTH = 2
+/** How wide the clear space is, side to side (metres): 4 floor-grid squares, the door (2.5 m) plus 0.75 m either side. */
+export const KEEP_CLEAR_WIDTH = 4
 /** How far back into the wall the clear space starts, so a thing can't squeeze in by the frame. */
 const KEEP_CLEAR_BEHIND = 0.3
 /**
@@ -40,25 +45,42 @@ const KEEP_CLEAR_BEHIND = 0.3
  * collision.ts); this leaves a little headroom. The door below it can still be clicked.
  */
 export const HANG_CLEARANCE = 2.1
-/** A thing no taller than this (a rug, a footprint) may lie on the red: visitors step over it (collision.ts STEP). */
-export const STEP_OVER = 0.35
+/**
+ * A thing no taller than this may lie on the red: truly flat things (a rug, a floor marking) that
+ * visitors step over (collision.ts STEP). Never an exhibit, however flat (FloorArea.exhibit): an
+ * exhibit is something to stop and look at, not to step over, so it has to go somewhere green.
+ */
+export const STEP_OVER = 0.1
 
 /** A thing reaches into the height visitors walk through: not hung above it, not lying flat below it. */
 export const inWalkingBand = (area: FloorArea): boolean =>
-  !((area.bottom !== undefined && area.bottom >= HANG_CLEARANCE) || (area.top !== undefined && area.top <= STEP_OVER))
+  !((area.bottom !== undefined && area.bottom >= HANG_CLEARANCE) || (!area.exhibit && area.top !== undefined && area.top <= STEP_OVER))
 
-/** The floor kept clear in front of a door. `point`: the doorway on the floor; `inward`: the step into the room. */
-export const doorKeepClear = (point: { x: number; z: number }, inward: { x: number; z: number }): FloorArea => {
+/** Where the floor grid's lines are: one every `cell` metres from `x`, `z` (floorGrid.ts: the room's centre, 1 m). */
+export interface FloorGridLines { x: number; z: number; cell: number }
+
+/**
+ * The floor kept clear in front of a door. `point`: the doorway on the floor; `inward`: the step into
+ * the room. With `grid`, it is lined up with the floor grid's squares: its middle on the grid line
+ * nearest the door, and its far edge on the grid line nearest KEEP_CLEAR_DEPTH into the room, so it
+ * covers whole squares (4 across, 2 deep) instead of cutting through them.
+ */
+export const doorKeepClear = (point: { x: number; z: number }, inward: { x: number; z: number }, grid?: FloorGridLines): FloorArea => {
   const half = KEEP_CLEAR_WIDTH / 2
+  // the nearest grid line to `value`, along x or z (unchanged without a grid)
+  const onGrid = (value: number, axis: 'x' | 'z') => (grid ? grid[axis] + Math.round((value - grid[axis]) / grid.cell) * grid.cell : value)
   // across the door runs along the wall: x for a north or south door, z for an east or west one
   const acrossX = Math.abs(inward.z) > Math.abs(inward.x)
   const nearX = point.x - inward.x * KEEP_CLEAR_BEHIND
   const nearZ = point.z - inward.z * KEEP_CLEAR_BEHIND
-  const farX = point.x + inward.x * KEEP_CLEAR_DEPTH
-  const farZ = point.z + inward.z * KEEP_CLEAR_DEPTH
-  return acrossX
-    ? { minX: point.x - half, maxX: point.x + half, minZ: Math.min(nearZ, farZ), maxZ: Math.max(nearZ, farZ) }
-    : { minX: Math.min(nearX, farX), maxX: Math.max(nearX, farX), minZ: point.z - half, maxZ: point.z + half }
+  const farX = onGrid(point.x + inward.x * KEEP_CLEAR_DEPTH, 'x')
+  const farZ = onGrid(point.z + inward.z * KEEP_CLEAR_DEPTH, 'z')
+  if (acrossX) {
+    const middle = onGrid(point.x, 'x')
+    return { minX: middle - half, maxX: middle + half, minZ: Math.min(nearZ, farZ), maxZ: Math.max(nearZ, farZ) }
+  }
+  const middle = onGrid(point.z, 'z')
+  return { minX: Math.min(nearX, farX), maxX: Math.max(nearX, farX), minZ: middle - half, maxZ: middle + half }
 }
 
 /** A square area of `radius` around a point, e.g. a suggested spot's ring. */
@@ -69,12 +91,50 @@ export const overlaps = (a: FloorArea, b: FloorArea): boolean => a.minX < b.maxX
 
 // a thing may hang over the floor's edge by this much (models are rarely trimmed tight, and walls are thin)
 const EDGE_SLACK = 0.05
+/**
+ * Things may touch, or press into each other or the floor/ceiling, by this much (metres) without it
+ * counting: models are rarely trimmed tight, and a thing standing on a pedestal touches it.
+ */
+export const TOUCH_SLACK = 0.04
+// how tall a thing counts as when its area doesn't say (a person's height, as for the red zones)
+const DEFAULT_TOP = 1.7
+
+/** Two things' spaces overlap: their outlines on the floor and their heights both overlap (touching doesn't count). */
+export const overlapsInSpace = (a: FloorArea, b: FloorArea): boolean =>
+  a.minX < b.maxX - TOUCH_SLACK && a.maxX > b.minX + TOUCH_SLACK
+  && a.minZ < b.maxZ - TOUCH_SLACK && a.maxZ > b.minZ + TOUCH_SLACK
+  && (a.bottom ?? 0) < (b.top ?? DEFAULT_TOP) - TOUCH_SLACK && (b.bottom ?? 0) < (a.top ?? DEFAULT_TOP) - TOUCH_SLACK
+
+/** What else a thing is checked against, besides the doors and the floor's edge. */
+export interface PlacementSurroundings {
+  /** The spaces the room's other things take up: a thing may not overlap any of them. */
+  others?: readonly FloorArea[]
+  /** How high the room's ceiling is above the floor (metres); null or absent: no ceiling. */
+  ceiling?: number | null
+  /**
+   * How low a thing's bottom may go (metres above the floor), when it is being moved: 0 = not into
+   * the floor. Absent: not checked, since many models dip a little below their own base as they are
+   * made, and that is no reason to refuse them.
+   */
+  lowest?: number | null
+  /** Whether the thing's space would cut into the room's walls (the room model); absent: not checked. */
+  hitsWall?: (footprint: FloorArea) => boolean
+}
 
 /** Whether a thing taking up `footprint` may stand there: null if it may, else why not. */
-export const placementProblem = (footprint: FloorArea, floor: FloorArea | null, keepClear: readonly FloorArea[]): PlacementProblem | null => {
+export const placementProblem = (
+  footprint: FloorArea,
+  floor: FloorArea | null,
+  keepClear: readonly FloorArea[],
+  { others = [], ceiling = null, lowest = null, hitsWall }: PlacementSurroundings = {},
+): PlacementProblem | null => {
+  if (lowest !== null && footprint.bottom !== undefined && footprint.bottom < lowest - TOUCH_SLACK) return 'floor'
+  if (ceiling !== null && footprint.top !== undefined && footprint.top > ceiling + TOUCH_SLACK) return 'ceiling'
   // a thing hung high enough to walk under, or flat enough to step over, never blocks a door
   if (inWalkingBand(footprint) && keepClear.some((area) => overlaps(footprint, area))) return 'door'
   if (floor && (footprint.minX < floor.minX - EDGE_SLACK || footprint.maxX > floor.maxX + EDGE_SLACK || footprint.minZ < floor.minZ - EDGE_SLACK || footprint.maxZ > floor.maxZ + EDGE_SLACK)) return 'outside'
+  if (others.some((other) => overlapsInSpace(footprint, other))) return 'overlap'
+  if (hitsWall?.(footprint)) return 'wall'
   return null
 }
 
@@ -132,7 +192,13 @@ export const blockedDoorwayMessage = (names: readonly string[]): string =>
   `Can't add a room there: ${listOf(names)} ${names.length === 1 ? 'is' : 'are'} too big to move out of the way of its door. Move or shrink ${names.length === 1 ? 'it' : 'them'} first.`
 
 /** What to tell the user when a place is refused. */
-export const placementMessage = (problem: PlacementProblem): string =>
-  problem === 'door'
-    ? `Too close to a door: visitors need that space to get through. Put it somewhere green, or hang it at least ${HANG_CLEARANCE} m up.`
-    : "That's off the floor. Put it somewhere green."
+export const placementMessage = (problem: PlacementProblem): string => {
+  switch (problem) {
+    case 'door': return `Too close to a door: visitors need that space to get through. Put it somewhere green, or hang it at least ${HANG_CLEARANCE} m up.`
+    case 'outside': return "That's off the floor. Put it somewhere green."
+    case 'overlap': return 'That would go into something else. Leave a little space between things.'
+    case 'wall': return 'That would go into a wall. Move it into the open.'
+    case 'floor': return "That would sink into the floor. Keep it on or above the floor."
+    case 'ceiling': return "That would go through the ceiling. Keep it lower, or make it smaller."
+  }
+}

@@ -3,7 +3,8 @@
  * @project    VectorSpace
  * @author     Goh Pin Kai
  * @brief      Tour spots showcase: a spotlight on the exhibit being visited, the room's own
- *             lights dimmed, and the room's other exhibits (and anything else blocking the
+ *             lights dimmed (whatever its mood: Warm's lamps and Dramatic's exhibit lights too;
+ *             roomLighting.ts keeps the room from going black), and the room's other exhibits (and anything else blocking the
  *             view, like a bench in front of it) hidden until the tour moves on.
  *
  * @copyright  Copyright (C) 2026 DigiPen Institute of Technology.
@@ -30,16 +31,15 @@ const RECHECK_MS = 1000
 export interface ExhibitSpotlightInput {
   scene: THREE.Scene
   objectsGroup: THREE.Group
-  /** The room's own lights, dimmed around the spotlight. */
-  roomLights: THREE.Light[]
+  /** Dims the room's own lights (its mood's, roomLighting.ts): 1 = full, lower = dimmer. */
+  dimRoom: (level: number) => void
   /** Whether a thing (a child of objectsGroup, named by its id) is an exhibit. */
   isExhibit: (object: THREE.Object3D) => boolean
   /** The other things (by id) that block the view of this exhibit from its tour spot. */
   inTheWayOf: (focusId: string) => string[]
 }
 
-export const createExhibitSpotlight = ({ scene, objectsGroup, roomLights, isExhibit, inTheWayOf }: ExhibitSpotlightInput) => {
-  const baseIntensity = roomLights.map((light) => light.intensity)
+export const createExhibitSpotlight = ({ scene, objectsGroup, dimRoom, isExhibit, inTheWayOf }: ExhibitSpotlightInput) => {
   const spot = new THREE.SpotLight(0xfff4e0, 0, 0, Math.PI / 8, 0.55, 0)
   spot.visible = false
   scene.add(spot, spot.target)
@@ -79,7 +79,7 @@ export const createExhibitSpotlight = ({ scene, objectsGroup, roomLights, isExhi
     const goal = showing ? 1 : 0
     const was = amount
     amount = goal > amount ? Math.min(goal, amount + delta * FADE_SPEED) : Math.max(goal, amount - delta * FADE_SPEED)
-    roomLights.forEach((light, index) => { light.intensity = baseIntensity[index] * (1 - ROOM_DIM * amount) })
+    if (amount !== was) dimRoom(1 - ROOM_DIM * amount)
 
     if (showing && box) {
       const centre = box.getCenter(new THREE.Vector3())
@@ -99,7 +99,7 @@ export const createExhibitSpotlight = ({ scene, objectsGroup, roomLights, isExhi
 
   const dispose = () => {
     for (const child of objectsGroup.children) setLayer(child, false)
-    roomLights.forEach((light, index) => { light.intensity = baseIntensity[index] })
+    dimRoom(1)
     scene.remove(spot, spot.target)
     spot.dispose()
   }

@@ -9,13 +9,12 @@
  *
  * @responsibility
  * Turns a UI gesture into an editorOperations/ruleEditorOperations call and sends the
- * result through commit (or runCommand for transforms): environment, start view, add,
+ * result through commit (or runCommand for transforms): environment, add,
  * transform, rename, asset id, delete, duplicate, reparent, indent/outdent, visible,
  * enabled, reactions (add, edit, remove) and new scene.
  *
  * @inputs
- * The project, active scene and selection, plus commit, runCommand, setSelectedId and
- * the viewport handle (only captureStartView reads it).
+ * The project, active scene and selection, plus commit, runCommand and setSelectedId.
  *
  * @outputs
  * One function per gesture; EditorPage hands them to the panels as props.
@@ -27,11 +26,10 @@
  * @documentation
  * https://github.com/gsherman01/Project5_Team17_DoReMi-yaki/wiki/Application-Shell-and-Routing
  */
-import type { RefObject } from 'react'
 import { DEFAULT_ROOM_SURFACES } from '../../content/roomSurfaces'
-import { ProjectData, type EnvironmentDefinition, type RoomSurfaces, type RoomMusic, type RoomCell, type TourStopSetting, SceneData, SceneObject, makeScene } from '../../project/model'
+import { DEFAULT_LIGHT_MOOD, DEFAULT_SKY } from '../../content/roomLighting'
+import { ProjectData, type EnvironmentDefinition, type RoomSurfaces, type LightMood, type RoomSky, type RoomMusic, type RoomCell, type TourStopSetting, SceneData, SceneObject, makeScene } from '../../project/model'
 import { AssetDefinition } from '../../content/assets'
-import type { ViewportHandle } from '../../viewport/Viewport'
 import {
   createEditorObject,
   createEditorScene,
@@ -65,7 +63,6 @@ type SceneEditingInputs = {
   setSelectedId: (id: string | null) => void
   commit: (label: string, next: ProjectData) => void
   runCommand: (build: EditorCommandBuilder) => unknown
-  viewportRef: RefObject<ViewportHandle | null>
   // true for an object may not move, turn, resize, delete or re-parent; absent = nothing is locked
   isLocked?: (objectId: string) => boolean
   // called instead of the edit when it hits a locked object
@@ -76,7 +73,7 @@ type SceneEditingInputs = {
   onPinned?: (object: SceneObject) => void
 }
 
-export function useSceneEditing({ project, scene, selected, setSelectedId, commit, runCommand, viewportRef, isLocked, onLocked, isPinned, onPinned }: SceneEditingInputs) {
+export function useSceneEditing({ project, scene, selected, setSelectedId, commit, runCommand, isLocked, onLocked, isPinned, onPinned }: SceneEditingInputs) {
   // refuses an edit to a locked object, and says so; true when the edit may go ahead
   const allowed = (objectId: string) => {
     if (!isLocked?.(objectId)) return true
@@ -94,18 +91,18 @@ export function useSceneEditing({ project, scene, selected, setSelectedId, commi
   const setEnvironment = (environmentId: string) => {
     commit('Changed the room', updateEditorScene(project, project.activeSceneId, { environmentId }).project)
   }
-  const captureStartView = () => {
-    const pose = viewportRef.current?.getCameraPose()
-    if (!pose) return
-    commit('Set the start view', updateEditorScene(project, project.activeSceneId, { startCamera: pose }).project)
-  }
-  const addObject = (asset: AssetDefinition, at?: [number, number, number], replaceId?: string) => {
+  const addObject = (asset: AssetDefinition, at?: [number, number, number], replaceId?: string, turn = 0) => {
     const start = replaceId && allowed(replaceId) ? removeEditorObject(project, scene.id, replaceId).project : project
     const result = createEditorObject(start, scene.id, asset.kind, asset.assetId)
     let next = result.project
     const made = result.objectId ? next.scenes.find((item) => item.id === scene.id)?.objects.find((item) => item.id === result.objectId) : undefined
     if (at && made) {
       next = updateEditorTransform(next, scene.id, made.id, { position: [at[0], made.transform.position[1], at[2]] }).project
+    }
+    // turned while it was being placed (R in the editor): it stands that way
+    if (turn && made) {
+      const [x, y, z] = made.transform.rotation
+      next = updateEditorTransform(next, scene.id, made.id, { rotation: [x, y + turn, z] }).project
     }
     commit(replaceId ? 'Swapped a thing' : 'Added a thing', next)
     setSelectedId(result.objectId ?? null)
@@ -228,6 +225,18 @@ export function useSceneEditing({ project, scene, selected, setSelectedId, commi
     const surfaces: RoomSurfaces = { ...DEFAULT_ROOM_SURFACES, ...current.surfaces, ...change }
     commit('Changed the walls and floor', updateEditorScene(project, sceneId, { surfaces }).project)
   }
+  // Changes a room's lighting mood (from "Your rooms" > Style).
+  const setSceneLight = (sceneId: string, light: LightMood) => {
+    const current = project.scenes.find((item) => item.id === sceneId)
+    if (!current || (current.light ?? DEFAULT_LIGHT_MOOD) === light) return
+    commit('Changed the lighting', updateEditorScene(project, sceneId, { light }).project)
+  }
+  // Puts a ceiling over a room, or opens it to a painted sky (from "Your rooms" > Style).
+  const setSceneSky = (sceneId: string, sky: RoomSky) => {
+    const current = project.scenes.find((item) => item.id === sceneId)
+    if (!current || (current.sky ?? DEFAULT_SKY) === sky) return
+    commit(sky === 'ceiling' ? 'Added the ceiling' : 'Changed the sky', updateEditorScene(project, sceneId, { sky }).project)
+  }
   // Saves the background music of these rooms (one room, or every room for "Same music in every room").
   const setRoomMusic = (sceneIds: string[], music: RoomMusic) => {
     let next = project
@@ -276,10 +285,10 @@ export function useSceneEditing({ project, scene, selected, setSelectedId, commi
   }
 
   return {
-    setEnvironment, captureStartView, addObject, updateSelected, moveObject, scaleObject, rotateObject,
+    setEnvironment, addObject, updateSelected, moveObject, scaleObject, rotateObject,
     renameSelected, setSelectedAssetId, deleteSelected, duplicateSelected, reparentObjectTo,
     indentObject, outdentObject, setSelectedVisible, addRule, updateRuleById, removeRuleById,
-    setSelectedEnabled, addScene, removeScene, renameScene, setSceneSurfaces, setRoomMusic,
+    setSelectedEnabled, addScene, removeScene, renameScene, setSceneSurfaces, setSceneLight, setSceneSky, setRoomMusic,
     moveRoomTo, setSceneTour,
   }
 }

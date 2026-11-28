@@ -17,7 +17,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type DragEvent as ReactDragEvent, type PointerEvent as ReactPointerEvent } from 'react'
 import { Link } from 'react-router'
 import { AlertTriangle, Box, Check, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, DoorOpen, GripHorizontal, House, User, Circle, Clock, Cylinder, LocateFixed, Lock, LockOpen, MoreHorizontal, Pencil, Music, Palette, Plus, Play, Redo2, RotateCwSquare, Search, Settings, SlidersHorizontal, Square, Undo2, X, type LucideIcon } from 'lucide-react'
-import { ProjectData, SceneObject, environmentLibrary, type AssetKind, type CameraPose, type EnvironmentDefinition, type RoomCell, type RoomMusic, type RoomSurfaces, type TourStopSetting, ZONE_SIZES, zoneSizeInfo, zoneSizeSteps, type ZoneDefinition, type ZoneSize } from '../project/model'
+import { ProjectData, SceneObject, environmentLibrary, type AssetKind, type CameraPose, type EnvironmentDefinition, type RoomCell, type RoomMusic, type RoomSurfaces, type LightMood, type RoomSky, type TourStopSetting, ZONE_SIZES, zoneSizeInfo, zoneSizeSteps, type ZoneDefinition, type ZoneSize } from '../project/model'
 import { MUSIC_LEVEL, MUSIC_MOODS, MUSIC_PACKS, MUSIC_TRACKS, MUSIC_VOLUMES, NO_MUSIC, musicUrl, sameMusic as isSameMusic, type MusicMood } from '../content/roomMusic'
 import { downloadProject, loadProjectWithSource, type ProjectLoadResult, type ProjectSharing } from '../project/serializer'
 import { isTypingTarget } from '../viewport/viewportTypes' // Esc in a text box should not drop the selection
@@ -25,6 +25,7 @@ import { addToZone, findZoneWrapping, removeZone, renameZone, resizeZone, takeOu
 import { footprintOf, keepZonesOverThings } from '../editor/zoneFootprint' // where a zone goes, and keeping it there
 import { nextStepThing } from '../editor/stepTargets'
 import { assetCatalog, assetsInCategory, catalogueCategories, countAssetUses, filterAssets, type CatalogueCategoryId } from '../content/assets'
+import { DEFAULT_LIGHT_MOOD, DEFAULT_SKY, LIGHT_MOODS, ROOM_SKIES } from '../content/roomLighting'
 import { DEFAULT_ROOM_SURFACES, ROOM_STYLE_CHOICES, ROOM_STYLE_OPTIONS, type RoomStyle } from '../content/roomSurfaces'
 import { isUserAsset } from '../content/userAssets'
 import { audioAssetCatalog, countAudioAssetUses, filterAudioAssets } from '../content/audioAssets'
@@ -133,6 +134,11 @@ const VIEW_BAR_CLEARANCE = 70
 
 // Try it swings the editor camera in to the thing (the view buttons' glide, 0.6 s) before Play opens on that same view
 const TRY_IT_GLIDE_MS = 650
+// How far one tap of R or E turns the thing being placed: 45°
+const PLACING_TURN_STEP = Math.PI / 4
+// Holding R or E longer than this (ms) turns it smoothly instead, at this speed (radians a second: 90°)
+const PLACING_HOLD_MS = 250
+const PLACING_TURN_SPEED = Math.PI / 2
 
 // start: the project to open, when the caller already has one (from the server); without it
 // the page opens the draft saved in this browser
@@ -397,9 +403,9 @@ export default function EditorPage({ start, preview = false }: { start?: Project
     addObject, updateSelected, moveObject, scaleObject, rotateObject,
     renameSelected, setSelectedAssetId, deleteSelected, duplicateSelected, reparentObjectTo,
     setSelectedVisible, setSelectedEnabled,
-    addRule, updateRuleById, removeRuleById, addScene, removeScene, renameScene, setSceneSurfaces, setRoomMusic, moveRoomTo, setSceneTour,
+    addRule, updateRuleById, removeRuleById, addScene, removeScene, renameScene, setSceneSurfaces, setSceneLight, setSceneSky, setRoomMusic, moveRoomTo, setSceneTour,
   } = useSceneEditing({
-    project, scene, selected, setSelectedId, commit, runCommand, viewportRef,
+    project, scene, selected, setSelectedId, commit, runCommand,
     // a student (or a teacher previewing as one) can't change what the teacher locked
     isLocked: (objectId) => {
       const object = scene.objects.find((item) => item.id === objectId)
@@ -890,6 +896,18 @@ export default function EditorPage({ start, preview = false }: { start?: Project
   // green where it fits, red in front of a door) until a click on the floor puts it down. Esc, ×
   // or a second click on the same card lets go. `ghost` is the thing as it would be made.
   const [placing, setPlacing] = useState<{ asset: Parameters<typeof addObject>[0]; ghost: SceneObject } | null>(null)
+  // how far the thing being placed is turned (radians), so it can be fitted against a wall before it
+  // is put down: R turns it clockwise, E anticlockwise (seen from above); a tap is a 45° step,
+  // holding the key turns it smoothly.
+  // A ref, not state: the Viewport reads it every frame, so a smooth turn doesn't re-render the
+  // page 60 times a second. Kept from one thing to the next, so a row of things along a wall all
+  // face the same way.
+  const placingTurnRef = useRef(0)
+  // stable (they only touch the ref), so the R handler below needn't be set up again on every render
+  const turnPlacingBy = useCallback((radians: number) => {
+    placingTurnRef.current = (((placingTurnRef.current + radians) % (Math.PI * 2)) + Math.PI * 2) % (Math.PI * 2)
+  }, [])
+  const turnPlacing = useCallback((direction: 1 | -1) => turnPlacingBy(direction * PLACING_TURN_STEP), [turnPlacingBy])
   // a catalogue click: onto the picked spot if there is one, swapping out what stands there (the
   // spot stays picked, so the student can try one thing after another until × or a click away);
   // otherwise it is picked up to be placed
@@ -942,16 +960,66 @@ export default function EditorPage({ start, preview = false }: { start?: Project
   }
   const placeAt = (position: [number, number, number]) => {
     if (!placing) return
-    addObject(placing.asset, position)
+    addObject(placing.asset, position, undefined, placingTurnRef.current)
     setPlacing(null)
   }
   // Escape lets go of the thing being placed; so does going to another room
   useEffect(() => {
     if (!placing) return
-    const onKey = (event: KeyboardEvent) => { if (event.key === 'Escape') setPlacing(null) }
-    window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
-  }, [placing])
+    // R (clockwise) / E (anticlockwise): a tap turns it a 45° step; held past PLACING_HOLD_MS, it
+    // turns smoothly until let go. The key's own repeats (sent while it is held) are ignored, or
+    // holding it would jump in steps. One key at a time: the other is ignored while one is held.
+    let held: { key: string; direction: 1 | -1; since: number; last: number; spinning: boolean; frame: number } | null = null
+    const spin = (now: number) => {
+      if (!held) return
+      if (!held.spinning && now - held.since >= PLACING_HOLD_MS) {
+        held.spinning = true
+        held.last = now
+      }
+      if (held.spinning) {
+        turnPlacingBy(held.direction * PLACING_TURN_SPEED * ((now - held.last) / 1000))
+        held.last = now
+      }
+      held.frame = requestAnimationFrame(spin)
+    }
+    const letGo = (step: boolean) => {
+      if (!held) return
+      cancelAnimationFrame(held.frame)
+      if (step && !held.spinning) turnPlacing(held.direction) // a tap, not a hold
+      held = null
+    }
+    // which way each key turns it: three.js turns a positive angle anticlockwise, seen from above
+    const TURN_KEYS: Record<string, 1 | -1> = { r: -1, e: 1 }
+    const turnKeyOf = (event: KeyboardEvent): string | null => {
+      // not while typing in a box, and not Ctrl+R (the browser's reload)
+      const target = event.target as HTMLElement | null
+      const typing = !!target && (target.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName))
+      const key = event.key.toLowerCase()
+      return key in TURN_KEYS && !typing && !event.ctrlKey && !event.metaKey && !event.altKey ? key : null
+    }
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setPlacing(null)
+      const key = turnKeyOf(event)
+      if (!key) return
+      event.preventDefault()
+      if (event.repeat || held) return
+      const now = performance.now()
+      held = { key, direction: TURN_KEYS[key], since: now, last: now, spinning: false, frame: requestAnimationFrame(spin) }
+    }
+    const onKeyUp = (event: KeyboardEvent) => {
+      if (held && event.key.toLowerCase() === held.key) letGo(true)
+    }
+    const onBlur = () => letGo(false) // the window lost focus mid-hold: stop, no extra step
+    window.addEventListener('keydown', onKeyDown)
+    window.addEventListener('keyup', onKeyUp)
+    window.addEventListener('blur', onBlur)
+    return () => {
+      letGo(false)
+      window.removeEventListener('keydown', onKeyDown)
+      window.removeEventListener('keyup', onKeyUp)
+      window.removeEventListener('blur', onBlur)
+    }
+  }, [placing, turnPlacing, turnPlacingBy])
   const [placingSceneId, setPlacingSceneId] = useState(scene.id)
   if (placingSceneId !== scene.id) {
     setPlacingSceneId(scene.id)
@@ -1072,6 +1140,8 @@ export default function EditorPage({ start, preview = false }: { start?: Project
           onDeleteRoom={removeScene}
           onRenameRoom={renameScene}
           onSetSurfaces={setSceneSurfaces}
+          onSetLight={setSceneLight}
+          onSetSky={setSceneSky}
           onSetMusic={setRoomMusic}
           showNew={roomsNewOpen}
           onNewSeen={pressRoomsNew}
@@ -1200,6 +1270,8 @@ export default function EditorPage({ start, preview = false }: { start?: Project
               sceneId={scene.id}
               environmentId={scene.environmentId}
               surfaces={scene.surfaces}
+              light={scene.light}
+              sky={scene.sky}
               startCamera={scene.startCamera}
               cameraMode={cameraMode}
               resetToken={resetToken}
@@ -1207,6 +1279,7 @@ export default function EditorPage({ start, preview = false }: { start?: Project
               markers={sceneMarkers}
               onPick={spots.length > 0 ? pickSpot : undefined}
               placing={placing?.ghost ?? null} // the catalogue thing following the pointer
+              placingTurn={placingTurnRef}
               onPlace={placeAt}
               clearDoorways={doorwaysToClear.includes(scene.id)} // a room was just added beside this one
               onClearDoorways={clearDoorways}
@@ -1432,7 +1505,7 @@ export default function EditorPage({ start, preview = false }: { start?: Project
             {/* the dark step notice: just above the controls below */}
             {placing ? (
               <div className="step-notice" role="status">
-                Click the floor to place the {placing.asset.label}. Green fits; red is kept clear for a door. Esc to cancel.
+                Click the floor to place the {placing.asset.label}. Green fits; red is kept clear for a door. R / E to turn (hold to turn smoothly), Esc to cancel.
                 <button onClick={() => setPlacing(null)} aria-label="Stop placing">×</button>
               </div>
             ) : pickedSpot ? (
@@ -1782,6 +1855,10 @@ interface RoomPopupProps {
   onRenameRoom: (sceneId: string, name: string) => void
   // change a room's wall and/or floor style
   onSetSurfaces: (sceneId: string, change: Partial<RoomSurfaces>) => void
+  // change the lighting mood of this room (one undo step)
+  onSetLight: (sceneId: string, light: LightMood) => void
+  // put a ceiling over this room, or open it to a painted sky (one undo step)
+  onSetSky: (sceneId: string, sky: RoomSky) => void
   // save the background music of these rooms (one undo step)
   onSetMusic: (sceneIds: string[], music: RoomMusic) => void
   // the "New" badge, and the press that clears it
@@ -1832,7 +1909,7 @@ type RoomDrag = { sceneId: string; pointerId: number; startX: number; startY: nu
 // how far (px) a press must travel before it counts as a drag rather than a tap
 const DRAG_START = 6
 
-function SceneRoomPopUp({ project, roomKinds, fromTeacher, onSelectScene, onAddRoom, onDeleteRoom, onRenameRoom, onSetSurfaces, onSetMusic, showNew, onNewSeen, onMoveRoomTo, onSetTour }: RoomPopupProps) {
+function SceneRoomPopUp({ project, roomKinds, fromTeacher, onSelectScene, onAddRoom, onDeleteRoom, onRenameRoom, onSetSurfaces, onSetLight, onSetSky, onSetMusic, showNew, onNewSeen, onMoveRoomTo, onSetTour }: RoomPopupProps) {
   const [isOpen, setIsOpen] = useState(false)
   const [tab, setTab] = useState<RoomsTab>('rooms')
   // the empty cell whose "+" was tapped, waiting on "What kind of room?"; null when not adding
@@ -2203,6 +2280,20 @@ function SceneRoomPopUp({ project, roomKinds, fromTeacher, onSelectScene, onAddR
                 <House size={18} />
                 <h3>Room style · {current.name}</h3>
               </div>
+              <div className="rooms-style-row">
+                <span className="rooms-choice-label">Sky</span>
+                <div className="rooms-style-options">
+                  {ROOM_SKIES.map((choice) => {
+                    const on = (current.sky ?? DEFAULT_SKY) === choice.id
+                    return (
+                      <button key={choice.id} type="button" className={on ? 'rooms-style is-on' : 'rooms-style'} aria-pressed={on} title={choice.hint} onClick={() => onSetSky(current.id, choice.id)}>
+                        <span className={`rooms-swatch rooms-swatch-${choice.swatch}`} aria-hidden="true" />
+                        {choice.label}
+                      </button>
+                    )
+                  })}
+                </div>
+              </div>
               {(['walls', 'floor'] as const).map((part) => (
                 <div key={part} className="rooms-style-row">
                   <span className="rooms-choice-label">{part === 'walls' ? 'Walls' : 'Floor'}</span>
@@ -2219,6 +2310,20 @@ function SceneRoomPopUp({ project, roomKinds, fromTeacher, onSelectScene, onAddR
                   </div>
                 </div>
               ))}
+              <div className="rooms-style-row">
+                <span className="rooms-choice-label">Lighting</span>
+                <div className="rooms-style-options">
+                  {LIGHT_MOODS.map((mood) => {
+                    const on = (current.light ?? DEFAULT_LIGHT_MOOD) === mood.id
+                    return (
+                      <button key={mood.id} type="button" className={on ? 'rooms-style is-on' : 'rooms-style'} aria-pressed={on} title={mood.hint} onClick={() => onSetLight(current.id, mood.id)}>
+                        <span className={`rooms-swatch rooms-swatch-${mood.swatch}`} aria-hidden="true" />
+                        {mood.label}
+                      </button>
+                    )
+                  })}
+                </div>
+              </div>
             </div>
           )}
 
