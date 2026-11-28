@@ -154,14 +154,16 @@ const entries: AttachmentCapabilities[] = [
           { name: 'loop', type: 'boolean', description: 'Repeat until stopped' },
           { name: 'rate', type: 'number', description: 'Playback speed' },
           { name: 'startAt', type: 'number', description: 'Start this many seconds in' },
+          { name: 'tag', type: 'string', description: 'A label so a later stop can name just this play' },
         ],
       },
       {
-        kind: 'stopAudio', status: 'available', description: 'Stop sounds by voice, asset or channel (at least one)',
+        kind: 'stopAudio', status: 'available', description: 'Stop sounds by voice, asset, tag or channel (at least one)',
         params: [
           { name: 'voiceId', type: 'string', description: 'One playing voice' },
           { name: 'assetId', type: 'string', description: 'Every voice of this sound' },
           { name: 'channel', type: 'string', description: 'Every voice on this channel' },
+          { name: 'tag', type: 'string', description: 'Every voice played with this tag' },
         ],
       },
     ],

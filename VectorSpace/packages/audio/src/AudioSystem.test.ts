@@ -180,6 +180,33 @@ describe('AudioSystem', () => {
     expect(v2.status).toBe('stopped')
   })
 
+  it('selecting by tag stops only the voices played with that tag, even of the same sound', async () => {
+    const backend = new FakeAudioBackend()
+    const audio = new AudioSystem({ backend, resolver: resolverFor({ roar: 'roar.mp3' }) })
+    await audio.unlock()
+    const tagged = audio.play({ assetId: 'roar', tag: 'rule:r1' })
+    const other = audio.play({ assetId: 'roar', tag: 'rule:r2' })
+    const untagged = audio.play({ assetId: 'roar' })
+    await flush()
+    expect(tagged.toState().tag).toBe('rule:r1')
+    expect('tag' in untagged.toState()).toBe(false) // untagged snapshots keep their old shape
+
+    audio.stop({ tag: 'rule:r1' })
+    expect(tagged.status).toBe('stopped')
+    expect(other.status).toBe('playing')
+    expect(untagged.status).toBe('playing')
+  })
+
+  it('an empty selector matches nothing', async () => {
+    const backend = new FakeAudioBackend()
+    const audio = new AudioSystem({ backend, resolver: resolverFor({ a: 'a.mp3' }) })
+    await audio.unlock()
+    const voice = audio.play({ assetId: 'a', tag: 'rule:r1' })
+    await flush()
+    audio.stop({})
+    expect(voice.status).toBe('playing')
+  })
+
   it('reaps a voice that ends on its own from the store', async () => {
     const backend = new FakeAudioBackend({ defaultDurationSeconds: 2 })
     const audio = new AudioSystem({ backend, resolver: resolverFor({ a: 'a.mp3' }) })

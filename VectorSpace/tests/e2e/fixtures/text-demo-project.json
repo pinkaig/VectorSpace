@@ -39,7 +39,7 @@
           "id": "zone-spawn",
           "name": "Spawn Zone",
           "shape": { "kind": "box", "size": [8, 8, 8] },
-          "position": [7, 2, 8]
+          "position": [0, 2, 0]
         }
       ]
     }
