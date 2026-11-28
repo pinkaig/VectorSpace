@@ -6,10 +6,11 @@
  * @brief       Visitor-facing runtime presentation for the active scene.
  *
  * @responsibility
- * Selects the active scene and mounts a read-only Viewport in play mode, with the
+ * Mounts a read-only Viewport in play mode for the visitor's room, with the
  * visitor's controls over it: Back to building, the room name, and the three ways to
- * move (Tap to go, Walk with a joystick or WASD, Tour spots). A hotspot floats over every
- * thing that does something (a card, a video or a reaction); clicking it clicks the thing.
+ * move (Tap to go, Walk with a joystick or WASD, Tour spots). Which room that is comes from
+ * usePlayRoom.ts (Play's scene manager, never written to the project). A hotspot floats over
+ * every thing that does something (a card, a video or a reaction); clicking it clicks the thing.
  *
  * @inputs
  * RuntimeViewProps: ProjectData and an exit callback.
@@ -24,6 +25,7 @@
  * Larger system guide: https://github.com/gsherman01/Project5_Team17_DoReMi-yaki/wiki/Viewport
  * Links point at the project wiki; migration is still in progress.
  */
+import type { VisitTracker } from "../analytics/visitTracker";
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type PointerEvent as ReactPointerEvent } from "react";
 import { Check, ChevronLeft, ChevronRight, ZoomIn } from "lucide-react";
 import AudioControls from "./AudioControls";
@@ -36,7 +38,7 @@ import { ProjectData, type CameraPose, type InteractionRule, type SceneObject, t
 import { AssetGate } from "../content/AssetGate";
 // import { interactiveObjects } from "./builtInInteractions"; // for the switched-off hotspot keyboard buttons
 import { isTypingTarget } from "../viewport/viewportTypes";
-import { doorsFor, OPPOSITE_SIDE, type RoomSide } from "../editor/roomLayout";
+import { usePlayRoom } from "./usePlayRoom";
 import { tourStopsFor } from "../editor/tourStops";
 
 // how loud the room's music stays while Look closer is open (1 = as it was)
@@ -71,6 +73,8 @@ interface RuntimeViewProps {
   // the editor's Play: a door was walked through, so the editor opens that room too (its
   // header and "Your rooms" follow the visitor); left out on the visitor's page
   onRoomChange?: (sceneId: string) => void;
+  // the visitor's page only: what to count for the teacher's Results (src/analytics/visitTracker.ts)
+  tracker?: Pick<VisitTracker, "roomReached" | "runtimeEvent">;
 }
 
 // Try it shows a reaction's result waiting for its WHEN, so it runs as if the room just started
@@ -164,28 +168,17 @@ function Joystick({ onChange }: { onChange: (x: number, z: number) => void }) {
   );
 }
 
-export default function RuntimeView({ project, onExit, title, exitLabel = "Back to building", escapeExits = true, onRoomChange, tryIt }: RuntimeViewProps) {
-  // the room the visitor is in: it starts as the project's open room, and a door leads to the
-  // next. arrivedFrom is the side of this room they came in through (null: they started here).
-  const [room, setRoom] = useState<{ id: string; arrivedFrom: RoomSide | null }>({ id: project.activeSceneId, arrivedFrom: null });
-  // the editor opened another room (from "Your rooms"): go there. When it is the room just
-  // walked into (onRoomChange), keep the door the visitor came in by.
-  useEffect(() => setRoom((current) => (current.id === project.activeSceneId ? current : { id: project.activeSceneId, arrivedFrom: null })), [project.activeSceneId]);
-  const scene =
-    project.scenes.find((item) => item.id === room.id) ??
-    project.scenes[0];
-  const doors = useMemo(() => doorsFor(project, scene), [project, scene]);
-  // through a door: into the room beside, arriving at its door back to this one
-  const goThrough = (sceneId: string) => {
-    const door = doors.find((item) => item.sceneId === sceneId);
-    if (door) {
-      viewportRef.current?.exitRoom(); // end this room's run while its objects are still loaded (PROJ5-218)
-      setRoom({ id: sceneId, arrivedFrom: OPPOSITE_SIDE[door.side] });
-      onRoomChange?.(sceneId);
-    }
-  };
-  const roomNumber = project.scenes.indexOf(scene) + 1;
+export default function RuntimeView({ project, onExit, title, exitLabel = "Back to building", escapeExits = true, onRoomChange, tryIt, tracker }: RuntimeViewProps) {
   const viewportRef = useRef<ViewportHandle>(null);
+  // which room the visitor is in, and the doors out of it (usePlayRoom.ts). onRoomChange lets the
+  // editor follow the visitor into the room they walked into; that does not restart the room.
+  const { scene, doors, arrivedFrom, startedRoom, goThrough, restart, onRoomReady, onRoomFailed } = usePlayRoom(project, viewportRef, onRoomChange);
+  const roomNumber = project.scenes.indexOf(scene) + 1;
+  // reached = the play session says this room has started (loaded, and the visitor is in it)
+  const startedRoomId = startedRoom?.sceneId;
+  useEffect(() => {
+    if (startedRoomId) tracker?.roomReached(startedRoomId);
+  }, [startedRoomId, tracker]);
   const [volume, setVolume] = useState(() => {
     const stored = Number(readStored(VOLUME_KEY));
     return readStored(VOLUME_KEY) !== null && Number.isFinite(stored) ? Math.min(1, Math.max(0, stored)) : 1;
@@ -341,7 +334,7 @@ export default function RuntimeView({ project, onExit, title, exitLabel = "Back 
       }
       else if (event.code === "KeyM") setMuted((current) => !current);
       else if (event.code === "KeyR") {
-        viewportRef.current?.restartRuntime();
+        restart(); // through the play session, which restarts the run once the room is ready
         leaveSpot();
       }
     };
@@ -351,7 +344,7 @@ export default function RuntimeView({ project, onExit, title, exitLabel = "Back 
       window.removeEventListener("keydown", onKeyDown);
       document.removeEventListener("pointerlockchange", onLockChange);
     };
-  }, [onExit, escapeExits]);
+  }, [onExit, escapeExits, restart]);
 
   // Tour spot numbers float above their exhibits (in place of the hotspot dots), so they are re-placed every frame as the visitor moves
   // and looks; hidden while behind the visitor.
@@ -487,11 +480,15 @@ export default function RuntimeView({ project, onExit, title, exitLabel = "Back 
         textAssets={project.textAssets ?? []}
         doors={doors}
         onDoor={tryIt ? undefined : goThrough} // Try it stays in this room
-        arriveFrom={room.arrivedFrom}
+        arriveFrom={arrivedFrom}
+        startedRoom={startedRoom}
+        onRoomReady={onRoomReady}
+        onRoomFailed={onRoomFailed}
         startAt={tryIt?.shows} // Try it shows only these things
         startPose={tryIt?.pose} // and opens on the editor's view of them
         tourFocusId={moveBy === "tour" && atSpot ? spots[spotIndex].objectId : null}
         onLookCloser={lookCloser} // a card's Look closer: the exhibit close up, in every way of moving
+        onPlayEvent={tracker?.runtimeEvent}
       />
       </AssetGate>
       {covered && tryIt?.cover && <img className="try-it-cover" src={tryIt.cover} alt="" />}

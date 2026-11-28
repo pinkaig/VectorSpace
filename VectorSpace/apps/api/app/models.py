@@ -558,6 +558,8 @@ class AnalyticsEvent(Base):
         UUID(as_uuid=True), ForeignKey("actors.id", ondelete="SET NULL"), nullable=True
     )
     session_id: Mapped[str] = mapped_column(String(100), nullable=False)
+    # the random id the visitor's browser keeps (routers/visit.py), copied onto every event of the visit
+    visitor_key: Mapped[str | None] = mapped_column(String(64), nullable=True)
     event_type: Mapped[str] = mapped_column(String(100), nullable=False)
     payload: Mapped[dict | None] = mapped_column(JSON, nullable=True)
     occurred_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
@@ -568,6 +570,7 @@ class AnalyticsEvent(Base):
 
     __table_args__ = (
         Index("ix_analytics_events_project_occurred_at", "project_id", "occurred_at"),
+        Index("ix_analytics_events_project_visitor_occurred_at", "project_id", "visitor_key", "occurred_at"),
     )
 
 

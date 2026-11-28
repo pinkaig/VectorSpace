@@ -123,5 +123,7 @@ describe('audio action builders', () => {
     expect(playAudioAction('a').params).toEqual({ assetId: 'a' })
     expect(stopAudioAction({ assetId: 'a' }, { fadeOut: 2 }).params).toEqual({ assetId: 'a', fadeOut: 2 })
     expect(stopAudioAction({ assetId: 'a' }).params).toEqual({ assetId: 'a' })
+    expect(playAudioAction('a', { tag: 'rule:r1' }).params).toEqual({ assetId: 'a', tag: 'rule:r1' })
+    expect(stopAudioAction({ tag: 'rule:r1' }).params).toEqual({ tag: 'rule:r1' })
   })
 })

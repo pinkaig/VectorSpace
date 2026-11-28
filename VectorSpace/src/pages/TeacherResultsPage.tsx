@@ -8,9 +8,11 @@
  *              then any published museum from the list or the Visits by student bars.
  *              Shown inside TeacherLayout.
  *
- *              Visits come from GET /analytics/visits: the visitor's page records one each time a
- *              published museum is opened by anyone but its owner. Clicks, time inside and rooms
- *              reached are not recorded yet, so they are not shown.
+ *              Laid out like the designer's prototype (V3.06 Results). Visits come from
+ *              GET /analytics/visits; average visit, reached room 2, cards opened and most clicked
+ *              come from assignment analytics (GET /analytics/overview for the class,
+ *              GET /projects/{id}/analytics/summary for one museum), which the visitor's page
+ *              records (src/analytics/visitTracker.ts). Nothing counts the owner's own views.
  *
  * @copyright   Copyright (C) 2026 DigiPen Institute of Technology.
  *              Reproduction or disclosure of this file or its contents without the
@@ -19,13 +21,17 @@
 /******************************************************************************/
 
 import { useMemo, useState } from "react";
-import { useLocation, useNavigate } from "react-router";
-import { ChevronLeft, ExternalLink, Users } from "lucide-react";
+import { useLocation } from "react-router";
+import { ChevronLeft, Users } from "lucide-react";
 import { apiUrl } from "../api/client";
 import {
+  getAnalyticsSummary,
+  getClassOverview,
   listMuseumVisits,
   listMyProjects,
   listStudentMuseums,
+  type AnalyticsSummary,
+  type ClassUsage,
   type MuseumVisits,
   type Project,
 } from "../api/projects";
@@ -83,6 +89,15 @@ const lastSevenDays = (): string[] =>
     return index === 6 ? "Today" : day.toLocaleDateString("en-GB", { weekday: "short" });
   });
 
+// "3m 41s"; a visit with no time reported yet shows a dash
+const duration = (seconds: number) => {
+  if (!seconds) return "-";
+  const whole = Math.round(seconds);
+  return whole < 60 ? `${whole}s` : `${Math.floor(whole / 60)}m ${whole % 60}s`;
+};
+
+const percent = (value: number) => `${Math.round(value)}%`;
+
 // ── Small pieces ─────────────────────────────────────────────────────────
 
 function StatTile({ label, value, sub }: { label: string; value: string; sub: string }) {
@@ -97,19 +112,17 @@ function StatTile({ label, value, sub }: { label: string; value: string; sub: st
 
 type Museum = { copy: Project; visits: number; days: number[] };
 
-// the whole class: tiles, visits by student, where the class is at, who is waiting
+// the whole class: tiles, visits by student, where the class is at, most clicked across the class
 function ClassResults({
   copies,
   museums,
-  dueAt,
+  usage,
   onPickStudent,
-  onReview,
 }: {
   copies: Project[];
   museums: Museum[];
-  dueAt: string | null | undefined;
+  usage: ClassUsage | undefined;
   onPickStudent: (id: string) => void;
-  onReview: () => void;
 }) {
   const counts = stages.map((item) => ({
     ...item,
@@ -118,27 +131,18 @@ function ClassResults({
   const waiting = copies.filter((copy) => stageOf(copy) === "waiting");
   const totalVisits = museums.reduce((sum, museum) => sum + museum.visits, 0);
   const mostVisits = Math.max(1, ...museums.map((museum) => museum.visits));
-  const notStarted = counts.find((item) => item.stage === "not-started")?.count ?? 0;
 
   return (
     <>
       <div className="results-tiles">
         <StatTile
-          label="Projects published"
+          label="Museums published"
           value={`${museums.length} of ${copies.length}`}
           sub={waiting.length ? `${waiting.length} waiting for you to approve` : "none waiting for you"}
         />
-        <StatTile label="Visits" value={String(totalVisits)} sub="across all published projects" />
-        <StatTile
-          label="Not started"
-          value={String(notStarted)}
-          sub={notStarted === 1 ? "student hasn't saved yet" : "students haven't saved yet"}
-        />
-        <StatTile
-          label="Due"
-          value={dueAt ? dateLabel(dueAt) : "No date"}
-          sub={dueAt ? dateLabel(dueAt, true) : "no due date was set"}
-        />
+        <StatTile label="Visits" value={String(totalVisits)} sub="across all published museums" />
+        <StatTile label="Average visit" value={duration(usage?.average_seconds ?? 0)} sub="time spent inside" />
+        <StatTile label="Reached room 2" value={percent(usage?.reached_second_room_pct ?? 0)} sub="walked through the door" />
       </div>
 
       <div className="results-class-grid">
@@ -146,12 +150,12 @@ function ClassResults({
           <div className="results-chart-head">
             <h3 className="results-chart-title">Visits by student</h3>
             {museums.length > 0 && (
-              <span className="results-chart-hint">Click a name to see their project</span>
+              <span className="results-chart-hint">Click a name to see their museum</span>
             )}
           </div>
           {museums.length === 0 ? (
             <p className="results-chart-note">
-              Nobody's project is published yet. Approve one from Review and it shows here.
+              Nobody's museum is published yet. Approve one from Review and it shows here.
             </p>
           ) : (
             <ul className="results-bars">
@@ -198,24 +202,16 @@ function ClassResults({
         </div>
 
         <div className="results-chart">
-          <div className="results-chart-head">
-            <h3 className="results-chart-title">Waiting for you</h3>
-            {waiting.length > 0 && (
-              <button type="button" className="results-chart-link" onClick={onReview}>
-                Open Review
-              </button>
-            )}
-          </div>
-          {waiting.length === 0 ? (
-            <p className="results-chart-note">Nothing to approve for this project.</p>
+          <h3 className="results-chart-title">Most clicked across the class</h3>
+          {!usage || usage.top_clicks.length === 0 ? (
+            <p className="results-chart-note">No exhibit has been clicked yet.</p>
           ) : (
             <ul className="results-top-list">
-              {waiting.map((copy) => (
-                <li key={copy.id}>
-                  <span className="results-top-name">{copy.created_by_name}</span>
-                  <span className="results-top-where">
-                    {copy.submitted_at ? `sent ${dateLabel(copy.submitted_at)}` : ""}
-                  </span>
+              {usage.top_clicks.slice(0, 4).map((item) => (
+                <li key={item.object_id}>
+                  <span className="results-top-name">{item.name}</span>
+                  <span className="results-top-where">in {plural(item.museums, "museum")}</span>
+                  <strong>{item.clicks}</strong>
                 </li>
               ))}
             </ul>
@@ -226,31 +222,46 @@ function ClassResults({
   );
 }
 
-// one student's museum: tiles, visits per day, the review it got
-function StudentResults({ museum, range }: { museum: Museum; range: Range }) {
-  const { copy } = museum;
+// one student's museum: tiles, most clicked exhibits, visits per day
+function StudentResults({ museum, usage }: { museum: Museum; usage: AnalyticsSummary | undefined }) {
   const dayNames = lastSevenDays();
   const mostInADay = Math.max(1, ...museum.days);
-  const weekTotal = museum.days.reduce((sum, count) => sum + count, 0);
+  const clicks = Object.entries(usage?.hotspot_clicks ?? {})
+    .map(([id, count]) => ({ id, name: usage?.names[id] ?? id, count }))
+    .sort((a, b) => b.count - a.count)
+    .slice(0, 5);
+  const mostClicks = Math.max(1, ...clicks.map((item) => item.count));
 
   return (
     <>
       <div className="results-tiles">
-        <StatTile
-          label="Visits"
-          value={String(museum.visits)}
-          sub={range === "All time" ? "since it was published" : range.toLowerCase()}
-        />
-        <StatTile label="This week" value={String(weekTotal)} sub="visits in the last 7 days" />
-        <StatTile label="Grade" value={copy.review_grade || "None"} sub="from your approval" />
-        <StatTile
-          label="Last changed"
-          value={copy.saved_at ? dateLabel(copy.saved_at) : "-"}
-          sub={copy.saved_by_name ? `by ${copy.saved_by_name}` : "never saved"}
-        />
+        <StatTile label="Visits" value={String(museum.visits)} sub="people who opened the link" />
+        <StatTile label="Average visit" value={duration(usage?.average_seconds ?? 0)} sub="time spent inside" />
+        <StatTile label="Reached room 2" value={percent(usage?.reached_second_room_pct ?? 0)} sub="walked through the door" />
+        <StatTile label="Cards opened" value={String(usage?.cards_opened ?? 0)} sub="fact cards read" />
       </div>
 
       <div className="results-charts">
+        <div className="results-chart">
+          <h3 className="results-chart-title">Most clicked exhibits</h3>
+          {clicks.length === 0 ? (
+            <p className="results-chart-note">No exhibit has been clicked yet.</p>
+          ) : (
+            <ul className="results-bars">
+              {clicks.map((item) => (
+                <li key={item.id} className="results-bar-row">
+                  <span>{item.name}</span>
+                  <span className="results-bar-track">
+                    <span className="results-bar-fill" style={{ width: `${(item.count / mostClicks) * 100}%` }} />
+                  </span>
+                  <span className="results-bar-value">{item.count}</span>
+                </li>
+              ))}
+            </ul>
+          )}
+          <p className="results-chart-note">Clicks on each exhibit's fact card or reaction.</p>
+        </div>
+
         <div className="results-chart">
           <h3 className="results-chart-title">Visits per day</h3>
           <div className="results-days">
@@ -265,24 +276,6 @@ function StudentResults({ museum, range }: { museum: Museum; range: Range }) {
               </div>
             ))}
           </div>
-          <p className="results-chart-note">A visit is anyone but {copy.created_by_name.split(" ")[0]} opening the project's link.</p>
-        </div>
-
-        <div className="results-chart">
-          <h3 className="results-chart-title">Your feedback</h3>
-          <p className="results-chart-note">
-            {copy.review_comment || "You approved it without a comment."}
-          </p>
-          {copy.slug && (
-            <a
-              className="results-chart-link"
-              href={`#/visit/${copy.slug}`}
-              target="_blank"
-              rel="noreferrer"
-            >
-              Visit the project <ExternalLink size={14} />
-            </a>
-          )}
         </div>
       </div>
     </>
@@ -293,7 +286,6 @@ function StudentResults({ museum, range }: { museum: Museum; range: Range }) {
 
 export default function TeacherResultsPage() {
   const { getToken } = useSession();
-  const navigate = useNavigate();
   const location = useLocation();
   // See results on the teacher home names the project to open on
   const askedFor = (location.state as { projectId?: string } | null)?.projectId;
@@ -343,6 +335,20 @@ export default function TeacherResultsPage() {
   }, [copies, visits.data]);
 
   const selected = museums.find((museum) => museum.copy.id === selectedId);
+
+  // assignment analytics: the class across this project's published museums, or the one picked
+  const museumIds = museums.map((museum) => museum.copy.id).join(",");
+  const classUsage = useLoad(
+    () =>
+      apiUrl && museumIds
+        ? getClassOverview(getToken, { projectIds: museumIds.split(","), days: rangeDays[range] })
+        : Promise.resolve(undefined),
+    `results-overview-${range}-${museumIds}`,
+  );
+  const museumUsage = useLoad(
+    () => (apiUrl && selectedId ? getAnalyticsSummary(getToken, selectedId, rangeDays[range]) : Promise.resolve(undefined)),
+    `results-summary-${range}-${selectedId ?? ""}`,
+  );
   const problem = own.error ?? students.error ?? visits.error;
   const loading = own.loading || students.loading;
 
@@ -461,7 +467,9 @@ export default function TeacherResultsPage() {
               <p className="results-detail-sub">
                 {selected
                   ? `Published · ${shareLabel[selected.copy.share_with ?? ""] ?? "Signed-in classmates only"}`
-                  : `Whole class · ${plural(copies.length, "student")}`}
+                  : [`Whole class · ${plural(copies.length, "student")}`, project?.due_at && `due ${dateLabel(project.due_at, true)}`]
+                      .filter(Boolean)
+                      .join(" · ")}
               </p>
             </div>
           </div>
@@ -483,14 +491,13 @@ export default function TeacherResultsPage() {
         {problem ? (
           <p className="results-chart-note">Couldn't load the results: {problem}</p>
         ) : selected ? (
-          <StudentResults museum={selected} range={range} />
+          <StudentResults museum={selected} usage={museumUsage.data ?? undefined} />
         ) : (
           <ClassResults
             copies={copies}
             museums={museums}
-            dueAt={project?.due_at}
+            usage={classUsage.data ?? undefined}
             onPickStudent={setSelectedId}
-            onReview={() => navigate("/teacher/review")}
           />
         )}
       </section>

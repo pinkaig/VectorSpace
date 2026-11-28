@@ -222,6 +222,33 @@
       }
     ]
   },
+  "GET /api/v1/analytics/overview": {
+    "path_params": {},
+    "query": {},
+    "request": null,
+    "status": 200,
+    "response": {
+      "visits": 2,
+      "sessions": 3,
+      "total_seconds": 120.0,
+      "average_seconds": 60.0,
+      "reached_second_room_pct": 0.0,
+      "cards_opened": 0,
+      "rooms_reached": {},
+      "hotspot_clicks": {
+        "o1": 3
+      },
+      "museums": 2,
+      "top_clicks": [
+        {
+          "object_id": "o1",
+          "name": "o1",
+          "clicks": 3,
+          "museums": 2
+        }
+      ]
+    }
+  },
   "GET /api/v1/analytics/visits": {
     "path_params": {},
     "query": {
@@ -231,7 +258,7 @@
     "status": 200,
     "response": [
       {
-        "project_id": "656c61f3-14bf-45cb-bbb3-4ba52a27145f",
+        "project_id": "c70fa548-ca10-41d3-a276-8d2cc9a38dc7",
         "visits": 2,
         "last_7_days": [
           0,
@@ -557,24 +584,61 @@
   },
   "GET /api/v1/projects/{project_id}/analytics/events": {
     "path_params": {
-      "project_id": "83f23ed7-089f-4eb6-9049-b98568dd2f0a"
+      "project_id": "d3d94cc7-a61c-41d1-9e1a-739abf831327"
     },
     "query": {},
     "request": null,
-    "status": 501,
-    "response": {
-      "detail": "list_events is not implemented"
-    }
+    "status": 200,
+    "response": [
+      {
+        "id": "769702d1-4f2e-477f-8b88-8df21cfee024",
+        "project_id": "d3d94cc7-a61c-41d1-9e1a-739abf831327",
+        "actor_id": null,
+        "session_id": "24fed420-da4c-4c20-a405-73235af0a551",
+        "event_type": "time_spent",
+        "payload": {
+          "seconds": 90.0
+        },
+        "occurred_at": "2026-11-28T04:54:53.793273Z",
+        "created_at": "2026-11-28T04:54:53Z"
+      },
+      {
+        "id": "e23a6c4d-c866-4d19-8ed0-2a0880ea4f28",
+        "project_id": "d3d94cc7-a61c-41d1-9e1a-739abf831327",
+        "actor_id": null,
+        "session_id": "98a5e0ea-3106-407a-a9ee-8dd40f6bd56a",
+        "event_type": "time_spent",
+        "payload": {
+          "seconds": 30.0
+        },
+        "occurred_at": "2026-11-28T04:54:53.785138Z",
+        "created_at": "2026-11-28T04:54:53Z"
+      }
+    ]
   },
   "GET /api/v1/projects/{project_id}/analytics/summary": {
     "path_params": {
-      "project_id": "83f23ed7-089f-4eb6-9049-b98568dd2f0a"
+      "project_id": "d3d94cc7-a61c-41d1-9e1a-739abf831327"
     },
     "query": {},
     "request": null,
-    "status": 501,
+    "status": 200,
     "response": {
-      "detail": "get_summary is not implemented"
+      "visits": 1,
+      "sessions": 2,
+      "total_seconds": 120.0,
+      "average_seconds": 60.0,
+      "reached_second_room_pct": 50.0,
+      "cards_opened": 1,
+      "rooms_reached": {
+        "a": 2,
+        "b": 1
+      },
+      "hotspot_clicks": {
+        "o1": 1
+      },
+      "project_id": "d3d94cc7-a61c-41d1-9e1a-739abf831327",
+      "names": {}
     }
   },
   "GET /api/v1/projects/{project_id}/media": {
@@ -749,7 +813,7 @@
   },
   "GET /api/v1/visit/{slug}": {
     "path_params": {
-      "slug": "lesson-d8c3e2fb"
+      "slug": "lesson-d3dc4e77"
     },
     "query": {},
     "request": null,
@@ -773,7 +837,8 @@
           }
         ]
       },
-      "own_project_id": null
+      "own_project_id": null,
+      "session_id": "98a5e0ea-3106-407a-a9ee-8dd40f6bd56a"
     }
   },
   "GET /health": {
@@ -1081,6 +1146,21 @@
       "status": "setting_up"
     }
   },
+  "POST /api/v1/analytics/events": {
+    "path_params": {},
+    "query": {},
+    "request": {
+      "session_id": "98a5e0ea-3106-407a-a9ee-8dd40f6bd56a",
+      "event_type": "room_reached",
+      "payload": {
+        "room_id": "a"
+      }
+    },
+    "status": 202,
+    "response": {
+      "recorded": true
+    }
+  },
   "POST /api/v1/classes": {
     "path_params": {},
     "query": {},
@@ -1354,24 +1434,6 @@
       "review_comment": null,
       "share_with": null,
       "submitted_at": null
-    }
-  },
-  "POST /api/v1/projects/{project_id}/analytics/events": {
-    "path_params": {
-      "project_id": "83f23ed7-089f-4eb6-9049-b98568dd2f0a"
-    },
-    "query": {},
-    "request": {
-      "session_id": "visit-7f3a",
-      "event_type": "room-entered",
-      "payload": {
-        "roomId": "room-2"
-      },
-      "occurred_at": "2026-11-04T09:30:00Z"
-    },
-    "status": 501,
-    "response": {
-      "detail": "record_event is not implemented"
     }
   },
   "POST /api/v1/projects/{project_id}/approve": {
