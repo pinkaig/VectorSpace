@@ -7,7 +7,9 @@
  *              few actions: go through a door, restart, and the viewport's "room loaded / failed".
  *
  *              The room is kept apart from the project, so playing never writes activeSceneId.
- *              Play starts in the project's open room; doors lead to the next.
+ *              Play starts in the project's open room; doors lead to the next. onRoomChange tells
+ *              the caller about a door (the editor then opens that room); the open room changing
+ *              to the room just walked into is that echo, so it does not restart the room.
  *
  *              How a room change flows:
  *                goThrough / restart -> play-session returns { session, commands }
@@ -31,7 +33,11 @@ import { doorsFor, OPPOSITE_SIDE, type RoomSide } from "../editor/roomLayout";
 // audio still load in after; a rule that moves or hides a late model is a known limit.
 const ROOM_PARTS = ["environment"] as const;
 
-export function usePlayRoom(project: ProjectData, viewportRef: RefObject<ViewportHandle | null>) {
+export function usePlayRoom(
+  project: ProjectData,
+  viewportRef: RefObject<ViewportHandle | null>,
+  onRoomChange?: (sceneId: string) => void,
+) {
   // The session lives twice on purpose: the state re-renders, the ref is the up-to-date value
   // for handlers that run between renders. Only apply() writes either, so they never drift.
   const [session, setSession] = useState<PlaySession>(IDLE_SESSION);
@@ -41,6 +47,9 @@ export function usePlayRoom(project: ProjectData, viewportRef: RefObject<Viewpor
   // The room whose environment is already on screen. Needed for Restart in the starting room:
   // the viewport won't load it again, so it must count as ready at once.
   const loadedSceneRef = useRef<string | null>(null);
+  // the room the visitor last walked into: when the editor's open room follows it there, that is
+  // not "open another room" and must not send the visitor back to the start view
+  const walkedIntoRef = useRef<string | null>(null);
 
   // ---- the one place the session changes -------------------------------------------------
 
@@ -87,11 +96,13 @@ export function usePlayRoom(project: ProjectData, viewportRef: RefObject<Viewpor
   const [openRoom, setOpenRoom] = useState(project.activeSceneId);
   if (openRoom !== project.activeSceneId) {
     setOpenRoom(project.activeSceneId);
-    setArrivedFrom(null);
+    if (project.activeSceneId !== walkedIntoRef.current) setArrivedFrom(null);
   }
 
   // Play, or a new open room in the editor: start from the top
   useEffect(() => {
+    if (project.activeSceneId === walkedIntoRef.current) return; // the editor following a door
+    walkedIntoRef.current = null;
     startFromTop();
     // eslint-disable-next-line react-hooks/exhaustive-deps -- only when the open room changes
   }, [project.activeSceneId]);
@@ -101,6 +112,7 @@ export function usePlayRoom(project: ProjectData, viewportRef: RefObject<Viewpor
   // can start the old room in between.
   const [restarts, setRestarts] = useState(0);
   const restart = useCallback(() => {
+    walkedIntoRef.current = null;
     setArrivedFrom(null);
     setRestarts((count) => count + 1);
   }, []);
@@ -121,7 +133,9 @@ export function usePlayRoom(project: ProjectData, viewportRef: RefObject<Viewpor
     const door = doors.find((item) => item.sceneId === sceneId);
     if (!door) return;
     setArrivedFrom(OPPOSITE_SIDE[door.side]);
+    walkedIntoRef.current = sceneId;
     apply(goTo(sessionRef.current, project, sceneId, ROOM_PARTS));
+    onRoomChange?.(sceneId);
   };
 
   // set once the room has loaded and may run its rules; null while loading
