@@ -1,0 +1,2123 @@
+/**
+ * @file        responsive.css
+ * @project     VectorSpace
+ * @author      Chloe Lau
+ * @brief       Tablet, phone and touch layout. Every rule sits inside a media query
+ *              (max-width: 1024px tablet, max-width: 640px phone portrait,
+ *              max-height: 500px phone landscape, pointer: coarse touch), so a desktop
+ *              or laptop window wider than 1024px with a mouse looks exactly as before.
+ *              Imported last in main.tsx so these win over the base styles they adjust.
+ *
+ * @copyright   Copyright (C) 2026 DigiPen Institute of Technology.
+ *              Reproduction or disclosure of this file or its contents without the
+ *              prior written consent of DigiPen Institute of Technology is prohibited.
+ */
+
+/* Touch: every button, link-button, select and text box is at least 44px to tap.
+   Checkboxes, radios and sliders keep their size; their labels carry the tap area. */
+@media (pointer: coarse) {
+  button,
+  [role="button"],
+  [role="tab"],
+  [role="switch"],
+  [role="menuitem"],
+  select,
+  input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="hidden"]),
+  a.button,
+  a[class*="btn"] {
+    min-height: 44px;
+  }
+
+  /* icon-only buttons need the width too */
+  .ui-icon-btn,
+  .float-button,
+  button:has(> svg:only-child) {
+    min-width: 44px;
+  }
+
+  /* Keyboard hints mean nothing without a keyboard: the editor's Click / Drag / Esc row,
+     and the key chips on the floating buttons */
+  .stage-footer,
+  .float-button kbd {
+    display: none;
+  }
+
+  /* a tap leaves the "hover" on, which washed out an open menu's purple button */
+  .floating-controls.bottom-right .float-button.active:hover:not(:disabled) {
+    background: var(--purple-500);
+  }
+}
+
+/* Below desktop: nothing scrolls sideways by accident. The editor and runtime shells drop
+   their 980px desktop floor and media never pokes out.
+   overflow-x: clip (not hidden) keeps position: sticky working. */
+@media (max-width: 1024px) {
+  html,
+  body {
+    overflow-x: clip;
+  }
+
+  .app-shell,
+  .runtime-shell {
+    min-width: 0;
+  }
+
+  img,
+  video,
+  iframe {
+    max-width: 100%;
+  }
+
+  .brand {
+    min-width: 0;
+  }
+}
+
+@media (max-width: 640px) {
+  .setup-spot-text {
+    min-width: 0;
+  }
+}
+
+/* ── 2. Tablet (up to 1024px wide) ─────────────────────────────────── */
+
+/* The editor and Play mode are an app: locked to the visible screen height (100dvh follows the
+   browser's own bars), never scrolling up/down or sideways. Anything too big scrolls inside its
+   own panel. Other pages (homes, teacher lists) keep scrolling up/down as documents. */
+@media (max-width: 1024px) {
+  html:has(.app-shell),
+  html:has(.app-shell) body {
+    height: 100dvh;
+    overflow: hidden;
+    overscroll-behavior: none;
+  }
+
+  .app-shell {
+    height: 100dvh;
+    gap: 8px;
+    padding: 8px;
+  }
+
+  .preview-frame {
+    height: 100dvh;
+  }
+
+  /* the catalogue slot takes back the smaller shell gap while closed */
+  .catalogue-slot.closed {
+    margin-top: -8px;
+  }
+
+  /* Top bar: always one row. Everything shrinks to fit instead of wrapping: the project name
+     goes first (cut with "…"), then the current step's label. */
+  .topbar {
+    flex-wrap: nowrap;
+    flex-shrink: 0;
+    min-height: 0;
+    gap: 6px;
+    padding: 6px;
+    border-radius: var(--radius-box);
+  }
+
+  .topbar > .topbar-divider,
+  .top-actions > .topbar-divider {
+    display: none;
+  }
+
+  /* the "…" menu (Load draft, Load audio demo) is a leftover from early builds: desktop only */
+  .top-more {
+    display: none;
+  }
+
+  /* project name and room: one line each, cut with "…"; this is what shrinks first */
+  .rooms-anchor {
+    flex: 0 1000 auto;
+    min-width: 40px;
+    gap: 4px;
+  }
+
+  .rooms-trigger {
+    min-width: 0;
+    gap: 6px;
+    padding: 4px;
+  }
+
+  .rooms-trigger-text {
+    min-width: 0;
+    max-width: 140px;
+  }
+
+  .rooms-trigger-text strong {
+    font-size: 15px;
+  }
+
+  .rooms-trigger-text strong,
+  .rooms-trigger-room {
+    display: block;
+    max-width: 100%;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+  }
+
+  /* steps: the current one keeps its whole label; only on a really narrow tablet (below) is it
+     cut with "…" */
+  .Tutorial-steps {
+    flex: 0 0 auto;
+    min-width: 0;
+    gap: 4px;
+  }
+
+  .Tutorial-steps .button {
+    flex-shrink: 0;
+  }
+
+  .Tutorial-steps .button--viewing {
+    flex-shrink: 1;
+    min-width: 0;
+    gap: 6px;
+    padding: 0 12px 0 8px;
+    font-size: 14px;
+  }
+
+  .Tutorial-steps .button--viewing .button-label {
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+  }
+
+  .top-actions {
+    flex: 0 0 auto;
+    margin-left: auto;
+    flex-wrap: nowrap;
+    gap: 4px;
+  }
+
+  .top-icon-button {
+    width: 44px;
+    height: 44px;
+  }
+
+  /* "Saved": only the tick (or the warning sign); the words stay in its tooltip. 32px wide (still
+     44px tall): it is a status first, and the bar needs the room */
+  .top-actions .top-saved {
+    justify-content: center;
+    width: 32px;
+    min-width: 32px;
+    padding: 0;
+    gap: 0;
+    font-size: 0;
+  }
+
+  .top-play,
+  .top-publish {
+    height: 44px;
+    gap: 5px;
+    padding: 0 10px;
+    font-size: 14px;
+    white-space: nowrap;
+  }
+
+  @media (max-width: 720px) {
+    .Tutorial-steps {
+      flex-shrink: 1;
+    }
+  }
+
+  /* Object panel: still a column beside the room, but narrower, and the room may shrink as
+     far as it needs to (no 450px floor), so the panel never pushes past the screen edge */
+  .workspace {
+    grid-template-columns: minmax(0, 1fr) 0px;
+    gap: 0;
+  }
+
+  .workspace:has(> .inspector-popup.open) {
+    grid-template-columns: minmax(0, 1fr) min(320px, 45%);
+    column-gap: 8px;
+  }
+
+  .inspector-popup > * {
+    width: min(320px, 45vw);
+    min-width: 0;
+  }
+
+  /* Floating controls. Bottom-left: "Things in this room", a little narrower. Bottom-right: the
+     camera buttons wrap into rows in the space to its right, so the two never meet. */
+  .float-group.things-in-room {
+    width: 240px;
+    max-width: 100%;
+  }
+
+  .floating-controls.bottom-left {
+    max-width: calc(100% - 2 * var(--float-gap));
+  }
+
+  .things-in-room .things-toggle {
+    height: auto;
+    min-height: 34px;
+    white-space: normal;
+    text-align: left;
+  }
+
+  .things-in-room .tree-list {
+    max-height: min(320px, 35dvh);
+  }
+
+  /* the room measures itself (width and height), so the camera buttons can fold when IT is
+     narrow or short, whatever the screen size */
+  .stage-canvas {
+    container: stage / size;
+  }
+
+  /* View buttons: the word "View" goes (the buttons say what they are) to leave room for the
+     Mission brief tab on the left */
+  .floating-controls.top-right .float-label {
+    display: none;
+  }
+
+  .floating-controls.top-right .float-button {
+    padding: 0 10px;
+  }
+
+  /* Mission brief: the folded tab only takes the space the View buttons leave; the open card
+     covers them while it is open (it is closed again with "Got it") */
+  .mb-tab {
+    width: auto;
+    max-width: calc(100% - 48px - 260px);
+  }
+
+  .mb-tab-title {
+    white-space: nowrap;
+  }
+
+  .mb-bars {
+    min-width: 24px;
+  }
+
+  .mb-card {
+    max-height: calc(100% - 16px);
+  }
+}
+
+/* The fold-away camera button exists only on tablet and phone */
+@media (width > 1024px) {
+  .floating-controls .camera-menu-toggle {
+    display: none;
+  }
+}
+
+@media (max-width: 1024px) {
+  .floating-controls .camera-menu-toggle {
+    display: none;
+  }
+
+  /* Room narrower than the camera row plus "Things in this room": the row folds behind one
+     button. Opened, the buttons stack in a column above it (and the settings menu above them). */
+  @container stage (max-width: 880px) {
+    .floating-controls .camera-menu-toggle {
+      display: flex;
+    }
+
+    .floating-controls.bottom-right > .float-group:not(.float-menu):not(.camera-menu-toggle) {
+      display: none;
+      flex-direction: column;
+      align-items: stretch;
+    }
+
+    .floating-controls.bottom-right.camera-menu-open > .float-group:not(.float-menu):not(.camera-menu-toggle) {
+      display: flex;
+    }
+
+    .floating-controls.bottom-right > .float-group .float-button {
+      justify-content: flex-start;
+    }
+
+    .floating-controls.bottom-right > .float-group .float-button.icon {
+      justify-content: center;
+    }
+
+    /* the step notice and edit messages get the width beside "Things in this room" */
+    .floating-controls.bottom-right {
+      max-width: calc(100% - 240px - 3 * var(--float-gap));
+    }
+  }
+}
+
+/* ── 3. Catalogue (tablet and phone) ───────────────────────────────── */
+
+/* Filters stay on one row beside the title; the search box takes what is left (and shrinks);
+   the items scroll sideways in one row, snapping to each card. */
+@media (max-width: 1024px) {
+  .catalogue {
+    gap: 8px;
+    padding: 8px 12px;
+    border-radius: var(--radius-box);
+  }
+
+  .catalogue-head {
+    grid-template-columns: auto auto minmax(0, 1fr);
+    gap: 8px 10px;
+  }
+
+  .catalogue-head > h2 {
+    font-size: 18px;
+  }
+
+  .catalogue-types {
+    flex-wrap: nowrap;
+    gap: 6px;
+    min-width: 0;
+  }
+
+  .catalogue-types .chip {
+    flex-shrink: 0;
+    padding: 0 14px;
+    font-size: 14px;
+    white-space: nowrap;
+  }
+
+  .catalogue-search {
+    justify-self: end;
+    width: 100%;
+    max-width: 360px;
+    min-width: 0;
+    height: 44px;
+    gap: 8px;
+    padding: 0 12px;
+  }
+
+  .catalogue-head > [role="tabpanel"] > .catalogue-list {
+    scroll-snap-type: x proximity;
+    scroll-padding-inline: 2px;
+  }
+
+  .catalogue-list .asset-card {
+    min-width: 180px;
+    scroll-snap-align: start;
+  }
+}
+
+/* The "Catalogue" title goes first, leaving the search box more room */
+@media (max-width: 720px) {
+  .catalogue-head {
+    grid-template-columns: auto minmax(0, 1fr);
+  }
+
+  .catalogue-head > h2 {
+    display: none;
+  }
+}
+
+/* Narrow: the filters keep their one row (scrolling sideways if they must)
+   and the search box moves below them, full width. */
+@media (max-width: 640px) {
+  .catalogue-head {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-areas:
+      "types"
+      "search"
+      "list";
+  }
+
+  .catalogue-types {
+    overflow-x: auto;
+    overscroll-behavior-x: contain;
+    scrollbar-width: none;
+    padding-left: 1px;
+  }
+
+  .catalogue-search {
+    justify-self: stretch;
+    max-width: none;
+  }
+}
+
+/* ── 4. Phones, and the object panel on tablet portrait ────────────── */
+
+/* Parts that exist only for one layout below stay hidden everywhere else */
+@media (min-width: 641px), (orientation: landscape) {
+  .rotate-notice {
+    display: none;
+  }
+}
+
+@media (width > 1024px), (min-height: 501px) {
+  .catalogue-sheet-toggle,
+  .catalogue-sheet-scrim,
+  .view-select {
+    display: none;
+  }
+}
+
+@media not ((min-width: 641px) and (max-width: 1024px) and (orientation: portrait)) {
+  .inspector-popup > .sheet-handle {
+    display: none;
+  }
+}
+
+/* Phone portrait: the editor and Play ask for the device to be turned sideways. No orientation
+   lock: the notice simply goes away once the screen is wider than tall. */
+@media (max-width: 640px) and (orientation: portrait) {
+  .rotate-notice {
+    position: fixed;
+    inset: 0;
+    z-index: 1000;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 12px;
+    padding: 24px;
+    background: var(--bg-app);
+    color: var(--ink);
+    text-align: center;
+  }
+
+  .rotate-notice svg {
+    color: var(--purple-500);
+  }
+
+  .rotate-notice strong {
+    font-family: var(--font-heading);
+    font-size: 22px;
+    font-weight: 600;
+  }
+
+  .rotate-notice span {
+    color: var(--text-muted);
+    font-size: 15px;
+  }
+}
+
+/* Tablet portrait: the object panel is a bottom sheet over the catalogue, so the room keeps the
+   full width. The handle folds it down to its title row and back up. */
+@media (min-width: 641px) and (max-width: 1024px) and (orientation: portrait) {
+  .workspace,
+  .workspace:has(> .inspector-popup.open) {
+    grid-template-columns: minmax(0, 1fr);
+    column-gap: 0;
+  }
+
+  .inspector-popup {
+    position: fixed;
+    left: 8px;
+    right: 8px;
+    bottom: 8px;
+    z-index: 30;
+    max-height: 55dvh;
+    border-radius: var(--radius-panel);
+    background: var(--surface);
+    box-shadow: var(--shadow-popup);
+    transform: translateY(calc(100% + 16px));
+    transition: transform 280ms ease-in-out, visibility 0s linear 280ms;
+  }
+
+  .inspector-popup.open {
+    transform: none;
+    transition: transform 280ms ease-in-out, visibility 0s;
+  }
+
+  .inspector-popup.open.folded {
+    overflow: hidden;
+    transform: translateY(calc(100% - 116px));
+  }
+
+  .inspector-popup > * {
+    width: 100%;
+    min-width: 0;
+  }
+
+  .inspector-popup > .sheet-handle {
+    position: sticky;
+    top: 0;
+    z-index: 1;
+    flex: 0 0 auto;
+    display: grid;
+    place-items: center;
+    height: 28px;
+    border: 0;
+    border-radius: var(--radius-panel) var(--radius-panel) 0 0;
+    background: var(--surface);
+    color: var(--text-muted);
+  }
+
+  .inspector-popup > .sheet-handle + * {
+    border-top: 0;
+    border-radius: 0 0 var(--radius-panel) var(--radius-panel);
+  }
+}
+
+/* Phone landscape (short screens up to tablet width): the room takes almost the whole screen.
+   The catalogue and the object panel open as sheets over it, one at a time. */
+@media (max-width: 1024px) and (max-height: 500px) {
+  .app-shell {
+    gap: 4px;
+    padding: 4px;
+  }
+
+  .catalogue-slot.closed {
+    margin-top: -4px;
+  }
+
+  .topbar {
+    padding: 3px 6px;
+    border-radius: var(--radius-btn-lg);
+  }
+
+  /* Catalogue: a bottom sheet from "Add things"; tapping a card (or outside) closes it */
+  .catalogue-slot {
+    position: fixed;
+    left: 4px;
+    right: 4px;
+    bottom: 4px;
+    z-index: 40;
+    margin: 0;
+    transform: translateY(calc(100% + 8px));
+    visibility: hidden;
+    transition: transform 250ms ease-in-out, visibility 0s linear 250ms;
+  }
+
+  .catalogue-slot.sheet-open:not(.closed) {
+    transform: none;
+    visibility: visible;
+    transition: transform 250ms ease-in-out, visibility 0s;
+  }
+
+  .catalogue {
+    box-shadow: var(--shadow-popup);
+  }
+
+  .catalogue-sheet-scrim {
+    position: fixed;
+    inset: 0;
+    z-index: 39;
+    border: 0;
+    background: var(--overlay);
+  }
+
+  /* "Add things" sits under the Mission brief tab, or in the corner when there is no brief */
+  .add-things {
+    top: 56px;
+    left: var(--float-gap);
+    height: 44px;
+    padding: 0 14px;
+  }
+
+  .stage-canvas:not(:has(.mb-tab, .mb-card)) .add-things {
+    top: var(--float-gap);
+  }
+
+  /* View buttons: one dropdown */
+  .floating-controls.top-right .float-group > .float-button {
+    display: none;
+  }
+
+  .floating-controls.top-right .float-group {
+    padding: 4px;
+  }
+
+  .view-select select {
+    height: 44px;
+    padding: 0 10px;
+    border-radius: var(--radius-btn-sm);
+    font-size: 14px;
+  }
+
+  /* Mission brief: the tab stays small; opened, it is a drawer down the left of the room */
+  .mb-tab {
+    left: var(--float-gap);
+    max-width: calc(100% - 2 * var(--float-gap) - 140px);
+    min-height: 44px;
+    padding: 4px 12px;
+  }
+
+  .mb-card {
+    left: 0;
+    bottom: 0;
+    width: min(380px, 70%);
+    max-width: none;
+    max-height: none;
+  }
+
+  /* its sections keep their height, so a long brief scrolls instead of squashing */
+  .mb-card > * {
+    flex-shrink: 0;
+  }
+
+  /* Things in this room: its list opens upward and scrolls inside itself */
+  .things-in-room .tree-list {
+    max-height: calc(100dvh - 180px);
+  }
+
+  /* Object panel: a drawer down the right, over the room and under the top bar; its X closes it */
+  .workspace,
+  .workspace:has(> .inspector-popup.open) {
+    grid-template-columns: minmax(0, 1fr);
+    column-gap: 0;
+  }
+
+  .inspector-popup {
+    position: fixed;
+    top: 61px;
+    right: 4px;
+    bottom: 4px;
+    z-index: 30;
+    width: min(340px, 55vw);
+    border-radius: var(--radius-panel);
+    box-shadow: var(--shadow-popup);
+    transform: translateX(calc(100% + 8px));
+    transition: transform 250ms ease-in-out, visibility 0s linear 250ms;
+  }
+
+  .inspector-popup.open {
+    transform: none;
+    transition: transform 250ms ease-in-out, visibility 0s;
+  }
+
+  .inspector-popup > * {
+    width: 100%;
+    min-width: 0;
+  }
+
+  /* one panel at a time: while the object panel is open the other panels step aside */
+  .app-shell:has(.inspector-popup.open) .mb-card,
+  .app-shell:has(.inspector-popup.open) .things-in-room .tree-list {
+    display: none;
+  }
+
+  /* Play mode: the banner and room panel stay on one row (the 760px rule stacks them) */
+  .play-top {
+    top: 8px;
+    left: 8px;
+    right: 8px;
+    flex-direction: row;
+    align-items: flex-start;
+  }
+
+  .play-panel {
+    flex-wrap: nowrap;
+  }
+
+  /* the banner's "Playing" title goes: step 4 and the Stop button already say it */
+  .play-banner-title {
+    display: none;
+  }
+
+  .play-panel-room {
+    flex: 0 1 auto;
+  }
+
+  .play-panel-modes {
+    flex: 0 0 auto;
+  }
+}
+
+/* Short rooms (phone landscape): an opened camera menu is a wrapping row, not a tall column */
+@media (max-width: 1024px) {
+  @container stage (max-height: 420px) {
+    .floating-controls .camera-menu-toggle {
+      display: flex;
+    }
+
+    .floating-controls.bottom-right {
+      max-width: calc(100% - 240px - 3 * var(--float-gap));
+    }
+
+    .floating-controls.bottom-right > .float-group:not(.float-menu):not(.camera-menu-toggle) {
+      display: none;
+      flex-direction: row;
+      flex-wrap: wrap;
+      justify-content: flex-end;
+    }
+
+    .floating-controls.bottom-right.camera-menu-open > .float-group:not(.float-menu):not(.camera-menu-toggle) {
+      display: flex;
+    }
+  }
+}
+
+/* Dialogs, pop-ups and pickers on phones: full width, and they scroll when taller than the screen */
+@media (max-width: 640px), (max-width: 1024px) and (max-height: 500px) {
+  .ui-popup,
+  .share-popup,
+  .kickoff-card,
+  .reactions-tip-card,
+  .spot-card,
+  .zones-tip-card,
+  .rooms-popup {
+    width: calc(100vw - 16px);
+    max-width: none;
+    max-height: calc(100dvh - 16px);
+    overflow-y: auto;
+  }
+
+  .ui-popup,
+  .share-popup {
+    padding: 16px;
+    border-radius: var(--radius-card);
+  }
+
+  .share-layer,
+  .ui-popup-backdrop {
+    padding: 8px;
+  }
+
+  .rooms-popup {
+    position: fixed;
+    top: 8px;
+    left: 8px;
+  }
+}
+
+/* The reaction picker sits beside the 360px object panel on desktop; on phones and tablet
+   portrait it is centred over everything instead (its top offset is set inline, so this wins) */
+@media (max-width: 640px), (max-width: 1024px) and (max-height: 500px), (min-width: 641px) and (max-width: 1024px) and (orientation: portrait) {
+  .reaction-picker-place {
+    align-items: center;
+    justify-content: center;
+    padding: 8px !important;
+  }
+
+  .reaction-picker {
+    width: min(480px, 100%);
+    max-height: calc(100dvh - 16px);
+  }
+
+  .followup-select-list {
+    max-width: calc(100vw - 16px);
+  }
+}
+
+/* ── 5. Every other page: homes, teacher and admin pages, sign-in, visit ── */
+
+/* As on desktop, no page scrolls, and neither does the area under its top bar: the page is
+   compacted until it fits the screen, and only the inner lists (All projects, the review and
+   results lists, admin tables, the notifications panel) scroll inside their own boxes. */
+@media (max-width: 1024px) {
+  html,
+  body {
+    height: 100dvh;
+    overflow: hidden;
+    overscroll-behavior: none;
+  }
+
+  #root {
+    height: 100%;
+  }
+
+  .student-home,
+  .teacher-layout,
+  .admin-shell,
+  .login-page,
+  .visit-page {
+    height: 100dvh;
+  }
+
+  .visit-message {
+    min-height: 100dvh;
+  }
+
+  /* the current teacher tab fills the space under the bar */
+  .teacher-layout > :not(.landing-top-bar) {
+    flex: 1 1 0;
+    min-height: 0;
+  }
+
+  /* Students: both panels fill the height and scroll their lists inside (on desktop this tab
+     grows the page with a long class) */
+  .teacher-layout > .roster {
+    align-items: stretch;
+  }
+
+  .roster > * {
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+    overflow: hidden;
+  }
+
+  .roster-class-list,
+  .roster-pick-list {
+    min-height: 0;
+    overflow-y: auto;
+  }
+
+  /* the review list: rows that do not fit the height scroll instead of being cut */
+  .review-list {
+    overflow-y: auto;
+  }
+
+  /* All projects: gives way first and scrolls its rows inside */
+  .student-home-all,
+  .teacher-home-all {
+    min-height: 120px;
+  }
+
+  /* admin tables scroll inside their panel, sideways too */
+  .admin-scroll {
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow: auto;
+  }
+
+  /* notifications: never taller than the screen below the bar; long feeds scroll inside */
+  .notification-bell-panel {
+    max-height: calc(100dvh - 80px);
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
+
+  /* Template setup: the header stays and the stacked panels scroll under it (the 1100px rule
+     let the whole page scroll; three panels and a 3D room cannot fit a tablet) */
+  .setup-shell {
+    height: 100dvh;
+    overflow: hidden;
+  }
+
+  .setup-header {
+    flex-shrink: 0;
+  }
+
+  .setup-body,
+  .setup-body.setup-body-expanded {
+    grid-template-columns: minmax(0, 1fr);
+    grid-auto-rows: auto;
+    align-content: start;
+    flex: 1 1 0;
+    min-height: 0;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
+
+  .setup-body > * {
+    min-width: 0;
+    overflow: visible;
+  }
+
+  .setup-viewport {
+    min-height: min(560px, 70dvh);
+  }
+
+  /* nothing cut off at the right edge */
+  .student-home-row-name,
+  .teacher-home-row-name {
+    flex: 0 1 auto;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .student-home-row-details,
+  .teacher-home-row-details {
+    flex: 0 1 auto;
+    min-width: 110px;
+  }
+
+  .teacher-home-chips,
+  .results-detail-header,
+  .results-range,
+  .admin-accounts-toolbar,
+  .admin-accounts-filters,
+  .admin-accounts-add {
+    flex-wrap: wrap;
+  }
+
+  .admin-accounts-search {
+    flex: 1 1 200px;
+    width: auto;
+  }
+
+  .ui-topbar-badge,
+  .landing-top-bar-badge {
+    white-space: nowrap;
+  }
+
+  /* admin top bar: the school picker shrinks, the brand and account keep their size */
+  .ui-topbar-brand,
+  .ui-topbar-account {
+    flex-shrink: 0;
+  }
+
+  .ui-topbar-centre,
+  .admin-school-picker {
+    min-width: 0;
+  }
+
+  .admin-school-picker {
+    flex: 1 1 auto;
+    max-width: 420px;
+  }
+
+  .admin-school-picker select {
+    flex: 1 1 auto;
+    min-width: 0;
+    width: 100%;
+  }
+}
+
+/* Desktop (asked for): the Students tab no longer grows the page with a long class. Each panel
+   keeps its desktop look and height, but stops at the bottom of the screen and scrolls its list */
+@media (width > 1024px) {
+  .teacher-layout > .roster {
+    flex: 1 1 0;
+    min-height: 0;
+  }
+
+  .roster > * {
+    max-height: 100%;
+    min-height: 0;
+  }
+
+  .roster .admin-scroll,
+  .roster-class-list,
+  .roster-pick-list {
+    min-height: 0;
+    overflow-y: auto;
+  }
+}
+
+/* ── Top bars ── */
+
+/* Portrait tablets and phones: the teacher tabs get their own row and swipe sideways */
+@media (max-width: 900px) {
+  .landing-top-bar {
+    flex-wrap: wrap;
+    gap: 8px 10px;
+    padding: 8px 10px;
+  }
+
+  .landing-top-bar-brand {
+    margin-right: auto;
+  }
+
+  .landing-top-bar-tabs {
+    order: 10;
+    flex: 1 0 100%;
+    justify-content: flex-start;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+
+  .landing-top-bar-tab {
+    flex-shrink: 0;
+  }
+
+  .ui-topbar {
+    flex-wrap: wrap;
+    gap: 8px 10px;
+    padding: 8px 10px;
+  }
+
+  .ui-topbar-brand {
+    margin-right: auto;
+  }
+
+  .ui-topbar-centre {
+    order: 10;
+    flex: 1 0 100%;
+    min-width: 0;
+  }
+
+  .ui-topbar-centre:empty {
+    display: none;
+  }
+
+  /* the admin's school picker gets the second row to itself */
+  .ui-topbar > .admin-school-picker {
+    order: 11;
+    flex: 1 0 100%;
+    max-width: none;
+  }
+}
+
+/* Phones (either way round): only the logo, icons, avatar and Sign out */
+@media (max-width: 640px), (max-width: 1024px) and (max-height: 500px) {
+  .landing-top-bar-name,
+  .landing-top-bar-user,
+  .landing-top-bar-divider,
+  .ui-topbar-name,
+  .ui-topbar-divider,
+  .ui-topbar-who {
+    display: none;
+  }
+
+  .landing-top-bar-account,
+  .ui-topbar-account {
+    padding: 3px;
+  }
+
+  .landing-top-bar-logo,
+  .ui-topbar-logo {
+    width: 36px;
+    height: 36px;
+  }
+}
+
+/* Phones held sideways: one slim row, the tabs (or school picker) swiping in the middle */
+@media (max-width: 1024px) and (max-height: 500px) {
+  .landing-top-bar,
+  .ui-topbar {
+    flex-wrap: nowrap;
+    gap: 8px;
+    padding: 4px 8px;
+  }
+
+  .landing-top-bar-brand,
+  .ui-topbar-brand {
+    margin-right: 0;
+  }
+
+  .landing-top-bar-tabs {
+    order: 0;
+    flex: 1 1 auto;
+    min-width: 0;
+    justify-content: flex-start;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+
+  .landing-top-bar-tab {
+    flex-shrink: 0;
+  }
+
+  .ui-topbar-centre {
+    order: 0;
+    flex: 1 1 auto;
+    min-width: 0;
+  }
+}
+
+/* ── Student and teacher homes: header, main card and All projects always fit ── */
+
+/* Shorter screens: a smaller picture and tighter spacing */
+@media (max-width: 1024px) and (max-height: 860px) {
+  .student-home-content,
+  .teacher-home-content {
+    padding-top: 6px;
+  }
+
+  .student-home-greeting,
+  .teacher-home-greeting {
+    font-size: 26px;
+  }
+
+  .teacher-home-header {
+    margin-bottom: 12px;
+  }
+
+  .student-home-assigned,
+  .teacher-home-class {
+    padding: 14px;
+    gap: 16px;
+  }
+
+  .student-home-assigned-image {
+    height: clamp(120px, 22dvh, 220px);
+  }
+
+  .teacher-home-class-image {
+    height: clamp(120px, 20dvh, 196px);
+  }
+
+  .student-home-all,
+  .teacher-home-all {
+    margin-top: 10px;
+    padding: 14px;
+  }
+}
+
+/* Phones held sideways: no picture, one-line texts, the card's words beside its button */
+@media (max-width: 1024px) and (max-height: 500px) {
+  .student-home,
+  .teacher-layout,
+  .admin-shell {
+    gap: 6px;
+    padding: 6px;
+  }
+
+  .student-home-content,
+  .teacher-home-content {
+    padding: 0;
+  }
+
+  .student-home-greeting,
+  .teacher-home-greeting {
+    margin: 0;
+    font-size: 20px;
+  }
+
+  .student-home-lead,
+  .teacher-home-lead,
+  .student-home-label,
+  .teacher-home-label,
+  .student-home-template {
+    display: none;
+  }
+
+  .teacher-home-header {
+    align-items: center;
+    margin-bottom: 6px;
+  }
+
+  .teacher-home-new-button {
+    height: 36px;
+  }
+
+  .student-home-banner {
+    margin-top: 6px;
+    padding: 6px 10px;
+  }
+
+  .student-home-banner-icon {
+    display: none;
+  }
+
+  .student-home-banner-text,
+  .student-home-task,
+  .teacher-home-class-task,
+  .student-home-assigned-title,
+  .teacher-home-class-title {
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+  }
+
+  .student-home-banner-button {
+    height: 34px;
+  }
+
+  .student-home-assigned,
+  .teacher-home-class {
+    grid-template-columns: minmax(0, 1fr);
+    margin-top: 6px;
+    padding: 10px 14px;
+  }
+
+  /* clear of the ⋯ in the corner */
+  .teacher-home-class {
+    padding-right: 64px;
+  }
+
+  .student-home-assigned-image,
+  .teacher-home-class-image {
+    display: none;
+  }
+
+  /* the words on the left, the main button on the right */
+  .student-home-assigned-info,
+  .teacher-home-class > div:not(.teacher-home-class-image):not(.teacher-home-menu-anchor) {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    column-gap: 16px;
+    align-items: center;
+  }
+
+  .student-home-assigned-info > *,
+  .teacher-home-class > div:not(.teacher-home-class-image):not(.teacher-home-menu-anchor) > * {
+    grid-column: 1;
+  }
+
+  .student-home-assigned-info > .student-home-start,
+  .student-home-assigned-info > .student-home-start-actions,
+  .teacher-home-class > div:not(.teacher-home-class-image):not(.teacher-home-menu-anchor) > .teacher-home-class-actions {
+    grid-column: 2;
+    grid-row: 1 / span 4;
+  }
+
+  .student-home-chips,
+  .teacher-home-chips {
+    margin-bottom: 4px;
+  }
+
+  .student-home-assigned-title,
+  .teacher-home-class-title {
+    margin: 0 0 2px;
+    font-size: 20px;
+  }
+
+  .student-home-task,
+  .teacher-home-class-task {
+    display: block;
+    margin: 0;
+    font-size: 14px;
+  }
+
+  .student-home-all,
+  .teacher-home-all {
+    min-height: 96px;
+    margin-top: 6px;
+    padding: 10px 12px;
+  }
+
+  .student-home-all-title,
+  .teacher-home-all-title {
+    margin-bottom: 6px;
+    font-size: 18px;
+  }
+
+  .teacher-home-all-head {
+    margin-bottom: 6px;
+  }
+
+  .student-home-row,
+  .teacher-home-row {
+    padding: 6px 10px;
+  }
+}
+
+/* Phone portrait: the picture is a small thumbnail beside the words, texts are cut with "…",
+   the main buttons take the full width */
+@media (max-width: 640px) {
+  .student-home,
+  .teacher-layout,
+  .admin-shell {
+    gap: 8px;
+    padding: 8px;
+  }
+
+  .student-home-content,
+  .teacher-home-content {
+    padding: 0;
+  }
+
+  .student-home-greeting,
+  .teacher-home-greeting {
+    font-size: 24px;
+  }
+
+  .student-home-lead,
+  .teacher-home-lead {
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+    font-size: 15px;
+  }
+
+  /* New project stays beside the greeting, so it costs no row of its own */
+  .teacher-home-header {
+    align-items: center;
+    gap: 8px;
+    margin-bottom: 10px;
+  }
+
+  .teacher-home-header > :first-child {
+    min-width: 0;
+  }
+
+  .teacher-home-new-button {
+    flex-shrink: 0;
+    height: 40px;
+    padding: 0 14px;
+  }
+
+  .student-home-banner {
+    padding: 8px 10px;
+    gap: 10px;
+  }
+
+  .student-home-banner-icon {
+    display: none;
+  }
+
+  .student-home-banner-text {
+    display: -webkit-box;
+    overflow: hidden;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    line-clamp: 2;
+    font-size: 14px;
+  }
+
+  .student-home-banner-button {
+    height: 36px;
+    padding: 0 12px;
+  }
+
+  .student-home-assigned,
+  .teacher-home-class {
+    grid-template-columns: 96px minmax(0, 1fr);
+    gap: 12px;
+    align-items: start;
+    padding: 12px;
+  }
+
+  .student-home-assigned-image,
+  .teacher-home-class-image {
+    height: 96px;
+  }
+
+  .student-home-template {
+    display: none;
+  }
+
+  .student-home-assigned-title,
+  .teacher-home-class-title {
+    margin-bottom: 4px;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+    font-size: 19px;
+  }
+
+  .student-home-task,
+  .teacher-home-class-task {
+    margin-bottom: 8px;
+    font-size: 14px;
+  }
+
+  .student-home-task {
+    display: -webkit-box;
+    overflow: hidden;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    line-clamp: 2;
+  }
+
+  .student-home-chips,
+  .teacher-home-chips {
+    flex-wrap: wrap;
+    margin-bottom: 6px;
+  }
+
+  /* the thumbnail on the left, the words beside it, the main buttons across the whole card */
+  .student-home-assigned-info,
+  .teacher-home-class > div:not(.teacher-home-class-image):not(.teacher-home-menu-anchor) {
+    display: contents;
+  }
+
+  .student-home-assigned-image,
+  .teacher-home-class-image {
+    grid-column: 1;
+    grid-row: 1 / span 3;
+  }
+
+  .student-home-assigned-info > *,
+  .teacher-home-class > div:not(.teacher-home-class-image):not(.teacher-home-menu-anchor) > * {
+    grid-column: 2;
+  }
+
+  .student-home-assigned-info > .student-home-start,
+  .student-home-assigned-info > .student-home-start-actions,
+  .teacher-home-class > div:not(.teacher-home-class-image):not(.teacher-home-menu-anchor) > .teacher-home-class-actions {
+    grid-column: 1 / -1;
+  }
+
+  /* clear of the ⋯ in the corner */
+  .teacher-home-chips {
+    padding-right: 44px;
+  }
+
+  .student-home-start,
+  .teacher-home-class-actions > *,
+  .student-home-start-actions > * {
+    flex: 1;
+    width: 100%;
+    justify-content: center;
+  }
+
+  .student-home-start-actions,
+  .teacher-home-class-actions {
+    display: flex;
+    gap: 8px;
+  }
+
+  .student-home-all,
+  .teacher-home-all {
+    min-height: 140px;
+    margin-top: 8px;
+    padding: 12px;
+  }
+
+  .student-home-all-title,
+  .teacher-home-all-title {
+    font-size: 19px;
+  }
+
+  /* a project row: chip and name on the first line, status and buttons on the second */
+  .student-home-row,
+  .teacher-home-row {
+    flex-wrap: wrap;
+    gap: 6px 10px;
+    padding: 8px 10px;
+  }
+
+  .student-home-row-name,
+  .teacher-home-row-name {
+    flex: 1 1 50%;
+  }
+
+  .student-home-row-details,
+  .teacher-home-row-details {
+    flex: 1 1 auto;
+    margin-left: 0;
+    text-align: left;
+  }
+
+  /* notifications: across the screen under the top bar */
+  .notification-bell-panel {
+    position: fixed;
+    top: 68px;
+    left: 8px;
+    right: 8px;
+    width: auto;
+    max-width: none;
+  }
+}
+
+/* ── Teacher tabs: Review, Results, Students ── */
+
+/* Portrait tablets and phones: the list over the details, each with its share of the height;
+   the list scrolls its rows and the details panel scrolls inside itself */
+@media (max-width: 900px) and (orientation: portrait) {
+  .review,
+  .results {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: minmax(0, 60fr) minmax(0, 40fr);
+    height: 100%;
+  }
+
+  .results {
+    grid-template-rows: minmax(0, 35fr) minmax(0, 65fr);
+  }
+
+  .roster {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: minmax(0, auto) minmax(0, 1fr);
+  }
+
+  /* the Classes box above the people stops at a third of the screen */
+  .roster > :first-child {
+    max-height: 34dvh;
+  }
+}
+
+/* Phones held sideways keep the two columns side by side, with a narrower list */
+@media (max-width: 1024px) and (max-height: 500px) {
+  .review {
+    grid-template-columns: minmax(280px, 42%) minmax(0, 1fr);
+  }
+
+  .results {
+    grid-template-columns: minmax(200px, 30%) minmax(0, 1fr);
+  }
+
+  .roster {
+    grid-template-columns: minmax(200px, 32%) minmax(0, 1fr);
+  }
+}
+
+@media (max-width: 900px) and (orientation: portrait), (max-width: 1024px) and (max-height: 500px) {
+  .review-list-panel,
+  .review-detail-panel,
+  .results-list-panel,
+  .results-detail-panel {
+    padding: 12px;
+  }
+
+  /* review list: its tabs swipe in one row and its rows scroll (the pager still pages) */
+  .review-list-title,
+  .review-list-sub {
+    display: none;
+  }
+
+  /* a row: the name and its note cut with "…", the status chip kept whole */
+  .review-item-text {
+    flex: 1 1 auto;
+  }
+
+  .review-item-text > * {
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+  }
+
+  .review-item > :last-child {
+    flex-shrink: 0;
+  }
+
+  .review-pager {
+    margin-top: 8px;
+  }
+
+  .review-detail-title {
+    font-size: 20px;
+  }
+
+  .review-tabs {
+    display: flex;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+
+  .review-tabs > * {
+    flex: 0 0 auto;
+  }
+
+  .review-list {
+    overflow-y: auto;
+  }
+
+  .review-item {
+    flex: 0 0 auto;
+  }
+
+  /* the details: one column inside a panel that scrolls itself */
+  .review-detail-panel,
+  .results-detail-panel {
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
+
+  .review-detail-body,
+  .review-feedback,
+  .results-charts,
+  .results-class-grid {
+    grid-template-columns: minmax(0, 1fr);
+    flex: none;
+  }
+
+  .review-preview {
+    height: 220px;
+  }
+
+  .review-side {
+    overflow: visible;
+  }
+
+  .results-chart {
+    min-height: 220px;
+  }
+
+  .results-tiles {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+/* ── Admin ── */
+
+/* Portrait tablets, phones: the sidebar becomes a row of tabs that swipes sideways */
+@media (max-width: 900px), (max-width: 1024px) and (max-height: 500px) {
+  .admin-body {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto minmax(0, 1fr);
+  }
+
+  .admin-sidebar {
+    flex-direction: row;
+    overflow-x: auto;
+    padding: 4px;
+    border-radius: var(--radius-card);
+    scrollbar-width: none;
+  }
+
+  .admin-nav-link {
+    flex-shrink: 0;
+    height: 40px;
+    white-space: nowrap;
+  }
+
+  .admin-main {
+    gap: 8px;
+  }
+
+  .admin-page-title h1 {
+    font-size: 22px;
+    line-height: 28px;
+  }
+
+  .admin-page-title p {
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+  }
+
+  .admin-panel {
+    padding: 12px;
+  }
+
+  /* Overview: four small tiles in a row, then the three lists, each scrolling inside */
+  .admin-overview-tiles {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 8px;
+  }
+
+  .admin-overview-tiles > * {
+    padding: 8px 10px;
+  }
+}
+
+@media (max-width: 640px) {
+  .admin-overview {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto repeat(3, minmax(0, 1fr));
+    grid-template-areas: "tiles" "schools" "attention" "recent";
+    gap: 8px;
+  }
+
+  .admin-overview-tiles {
+    gap: 6px;
+  }
+
+  .ui-topbar {
+    gap: 8px 6px;
+  }
+
+  /* Accounts toolbar: the four filters two by two, the search under them, then the two
+     buttons sharing one row */
+  .admin-accounts-toolbar {
+    gap: 8px;
+  }
+
+  .admin-accounts-filters {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    flex: 1 0 100%;
+    gap: 6px;
+  }
+
+  .admin-accounts-tab {
+    height: 36px;
+    padding: 0 8px;
+    font-size: 13px;
+  }
+
+  .admin-accounts-search {
+    grid-column: 1 / -1;
+    justify-self: stretch;
+    width: 100%;
+    max-width: none;
+    margin-left: 0;
+  }
+
+  .admin-accounts-search input {
+    width: 100%;
+  }
+
+  .admin-accounts-add {
+    flex: 1 0 100%;
+    flex-wrap: nowrap;
+  }
+
+  .admin-accounts-add > * {
+    flex: 1 1 0;
+    min-width: 0;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+    font-size: 13px;
+  }
+
+  .admin-panel-head .ui-btn {
+    height: 36px;
+  }
+
+  .ui-topbar-badge {
+    padding: 3px 8px;
+    font-size: 12px;
+  }
+
+  .admin-school-picker {
+    max-width: none;
+  }
+}
+
+/* Phones (either way round): the page title goes (its tab says it) and the four tiles shrink
+   to a row of small numbers, so the lists get the height */
+@media (max-width: 640px), (max-width: 1024px) and (max-height: 500px) {
+  .admin-page-title {
+    display: none;
+  }
+
+  .admin-overview-tiles {
+    padding: 8px;
+  }
+
+  .admin-overview-tiles > * {
+    padding: 6px 8px;
+  }
+
+  .ui-stat-label {
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+    font-size: 12px;
+  }
+
+  .ui-stat-value {
+    font-size: 20px;
+    line-height: 24px;
+  }
+
+  .ui-stat-sub {
+    display: none;
+  }
+
+  .admin-panel-head {
+    margin-bottom: 6px;
+  }
+
+  .admin-panel-head h2 {
+    font-size: 17px;
+  }
+}
+
+/* Phones held sideways: Overview drops its four tiles so its three lists get the height */
+@media (max-width: 1024px) and (max-height: 500px) {
+  .admin-overview {
+    grid-template-rows: minmax(0, 1fr) minmax(0, 1fr);
+    grid-template-areas:
+      "schools attention"
+      "schools recent";
+    gap: 6px;
+  }
+
+  .admin-overview-tiles {
+    display: none;
+  }
+}
+
+/* ── Sign-in ── */
+
+/* Portrait tablets: the form over the museum showcase */
+@media (max-width: 900px) and (orientation: portrait) {
+  .login-page {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto minmax(0, 1fr);
+  }
+
+  .login-panel {
+    order: -1;
+    padding: 24px;
+  }
+
+  .login-showcase {
+    padding: 24px;
+  }
+}
+
+/* Phones: just the form, compacted to fit with no scrolling */
+@media (max-width: 640px), (max-width: 1024px) and (max-height: 500px) {
+  .login-page {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: minmax(0, 1fr);
+    padding: 8px;
+  }
+
+  .login-showcase {
+    display: none;
+  }
+
+  .login-panel {
+    order: -1;
+    padding: 20px;
+  }
+}
+
+/* Phone portrait: the showcase shrinks to a slim purple strip with the logo and name on top,
+   and the form starts right under it */
+@media (max-width: 640px) {
+  .login-page {
+    grid-template-rows: auto minmax(0, 1fr);
+    gap: 8px;
+  }
+
+  .login-showcase {
+    display: flex;
+    order: -2;
+    padding: 12px 16px;
+  }
+
+  .login-showcase > :not(.login-brand) {
+    display: none;
+  }
+
+  .login-panel {
+    justify-content: flex-start;
+  }
+}
+
+/* Phones held sideways: the form on the left, the note and the jump-in buttons on the right */
+@media (max-width: 1024px) and (max-height: 500px) {
+  .login-panel {
+    display: grid;
+    grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr);
+    grid-template-rows: auto minmax(0, 1fr) auto auto;
+    align-content: center;
+    gap: 8px 24px;
+    padding: 12px 20px;
+  }
+
+  .login-title {
+    grid-column: 1;
+    grid-row: 1;
+  }
+
+  .login-form {
+    grid-column: 1;
+    grid-row: 2 / span 3;
+  }
+
+  .login-note {
+    grid-column: 2;
+    grid-row: 1 / span 2;
+    align-self: end;
+    margin: 0;
+  }
+
+  .login-divider {
+    grid-column: 2;
+    grid-row: 3;
+    margin: 0;
+  }
+
+  .login-jump {
+    grid-column: 2;
+    grid-row: 4;
+  }
+
+  .login-form input {
+    height: 40px;
+  }
+
+  .login-title {
+    margin: 0;
+    font-size: 24px;
+  }
+
+  .login-subtitle {
+    display: none;
+  }
+
+  .login-form {
+    gap: 8px;
+  }
+}
+
+/* ── Visit mode on phones: a slimmer title strip so the museum gets the height ── */
+@media (max-width: 640px), (max-width: 1024px) and (max-height: 500px) {
+  .visit-page {
+    gap: 6px;
+    padding: 6px 8px 8px;
+  }
+
+  .visit-title {
+    font-size: 18px;
+  }
+
+  .visit-byline {
+    font-size: 13px;
+  }
+}
+
+@media (max-width: 640px) {
+  .setup-header-actions {
+    flex-wrap: wrap;
+    width: 100%;
+  }
+
+  .setup-header-actions > * {
+    flex: 1 1 auto;
+  }
+}
+
+/* ── Visit mode and Play on phone portrait ── */
+@media (max-width: 640px) {
+  /* the banner's title goes (the page title above says it), leaving room for its buttons */
+  .play-banner-title {
+    display: none;
+  }
+
+  /* tour bar: "Spot 1 of 2" and the exhibit's name across the full width, the buttons below */
+  .play-tour-nav {
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 6px 8px;
+    width: calc(100% - 16px);
+    min-width: 0;
+    max-width: none;
+    bottom: 8px;
+  }
+
+  .play-tour-spot {
+    order: -1;
+    flex: 1 0 100%;
+    padding: 2px 6px 0;
+  }
+
+  .play-tour-spot span {
+    white-space: nowrap;
+  }
+
+  .play-tour-nav button {
+    width: 48px;
+    height: 44px;
+  }
+
+  .play-tour-nav button.play-tour-closer {
+    height: 44px;
+  }
+
+  /* the tour's spot markers stay between the top cards and the tour bar, never peeking out
+     from under them (the cards end 167px down, the bar takes the bottom 117px) */
+  .play-spot-layer {
+    clip-path: inset(172px 0 122px 0);
+  }
+}
+
+/* very narrow phones: "Look closer" keeps only its magnifier */
+@media (max-width: 400px) {
+  .play-tour-nav button.play-tour-closer {
+    width: 48px;
+    padding: 0;
+    justify-content: center;
+    font-size: 0;
+  }
+}
+
+/* ── Admin: Rooms & assets, and Overview's Recently published ── */
+@media (max-width: 1024px) {
+  /* Rooms & assets: the room/pack panels and the links panel share the height, each scrolling
+     its own list, instead of the squeezed panels spilling over each other */
+  .admin-main:has(> .admin-rooms) > .admin-notstored {
+    flex: none;
+    margin: 0;
+  }
+
+  .admin-rooms {
+    flex: 1 1 0;
+    min-height: 0;
+  }
+
+  .admin-rooms > .admin-panel,
+  .admin-main > .admin-media {
+    min-height: 0;
+    overflow: hidden;
+  }
+
+  .admin-main > .admin-media {
+    flex: 1 1 0;
+    margin-top: 0;
+  }
+
+  /* Recently published: the name across the row (cut with "…"), the date and buttons under it */
+  .admin-overview-recent .admin-table,
+  .admin-overview-recent .admin-table tbody {
+    display: block;
+  }
+
+  .admin-overview-recent .admin-table tr {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px 8px;
+    padding: 8px 0;
+    border-bottom: 1px solid var(--purple-50);
+  }
+
+  .admin-overview-recent .admin-table td {
+    padding: 0;
+    border: 0;
+  }
+
+  .admin-overview-recent .admin-table td:first-child {
+    flex: 1 0 100%;
+    min-width: 0;
+  }
+
+  .admin-overview-recent .admin-table td:first-child > * {
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+  }
+
+  .admin-overview-recent .admin-table td:nth-child(2) {
+    flex: 1 1 auto;
+    color: var(--text-muted);
+    font-size: 13px;
+  }
+
+  .admin-overview-recent .admin-table td.admin-actions {
+    margin-left: auto;
+  }
+}
+
+/* Rooms & assets on phones held sideways: rooms, packs and links in three columns, each the
+   full height */
+@media (max-width: 1024px) and (max-height: 500px) {
+  .admin-main:has(> .admin-rooms) {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    grid-template-rows: auto minmax(0, 1fr);
+    gap: 6px;
+  }
+
+  .admin-main:has(> .admin-rooms) > .admin-notstored {
+    grid-column: 1 / -1;
+    padding: 4px 10px;
+    font-size: 12px;
+  }
+
+  .admin-main > .admin-rooms {
+    display: contents;
+  }
+}
+
+/* Rooms & assets on phone portrait: the rooms and packs panels one above the other */
+@media (max-width: 640px) {
+  .admin-rooms {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+  }
+
+  .admin-main:has(> .admin-rooms) > .admin-notstored {
+    padding: 6px 10px;
+    font-size: 12px;
+  }
+}
+
+/* Library (tablet and phone): the Files and Packs panels share the height and each scrolls
+   inside itself, instead of the page growing with the file list */
+@media (max-width: 1024px) {
+  .admin-main > .admin-library {
+    flex: 1 1 0;
+    min-height: 0;
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: repeat(2, minmax(0, 1fr));
+    align-items: stretch;
+  }
+
+  .admin-library > * {
+    min-height: 0;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
+}
+
+/* phones held sideways: Files and Packs side by side, each the full height */
+@media (max-width: 1024px) and (max-height: 500px) {
+  .admin-main > .admin-library {
+    grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr);
+    grid-template-rows: minmax(0, 1fr);
+  }
+}
+
+/* Rooms & assets on phones: the panels' explanations go so their lists get the height */
+@media (max-width: 640px), (max-width: 1024px) and (max-height: 500px) {
+  .admin-rooms-note,
+  .admin-media > p.admin-rooms-note {
+    display: none;
+  }
+
+  .admin-main > .admin-media {
+    flex-grow: 1.4;
+  }
+
+  /* the add-a-link form: the address across, the name and Add button sharing a row */
+  .admin-media-add > :first-child {
+    flex: 1 0 100%;
+  }
+
+  .admin-media-name {
+    flex: 1 1 0;
+  }
+}

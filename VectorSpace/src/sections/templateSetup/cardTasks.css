@@ -52,6 +52,24 @@
   font-size: 13px;
 }
 
+/* the panel is a scrolling flex column: these keep their full height instead of being squeezed */
+.tasks-heading,
+.tasks-list,
+.tasks-add,
+.brief-help.tasks-help {
+  flex-shrink: 0;
+}
+
+/* its own gap: with three tasks the + buttons above it are gone (.brief-help would pull it up) */
+.brief-help.tasks-help {
+  margin: 12px 0 0;
+}
+
+/* two even lines rather than one word left on its own */
+.tasks-heading {
+  text-wrap: balance;
+}
+
 .tasks-list {
   display: flex;
   flex-direction: column;
@@ -64,8 +82,8 @@
 .task-card {
   display: flex;
   flex-direction: column;
-  gap: 10px;
-  padding: 14px;
+  gap: 8px;
+  padding: 12px;
   border: 1px solid var(--border);
   border-radius: 16px;
   background: #FFFFFF;
@@ -78,9 +96,9 @@
 }
 
 .task-chip {
-  padding: 5px 14px;
+  padding: 4px 12px;
   border-radius: 999px;
-  font-size: 14px;
+  font-size: 13px;
   font-weight: 800;
 }
 
@@ -96,8 +114,11 @@
 
 .task-text {
   width: 100%;
+  min-width: 0;
   box-sizing: border-box;
+  font-size: 15px;
   font-weight: 800;
+  text-overflow: ellipsis;
 }
 
 .task-card .brief-help,
@@ -115,5 +136,5 @@
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
-  margin: 12px 0;
+  margin-top: 12px;
 }

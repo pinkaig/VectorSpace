@@ -3,7 +3,8 @@
  * @project    VectorSpace
  * @author     Goh Pin Kai
  * @brief      Fades walls obstructing the camera's view using transparent
- *             ghost meshes while keeping floors and other walls opaque.
+ *             ghost meshes while keeping floors and other walls opaque. The fade's maths is
+ *             in wallFade.glsl; the values to tune are below (FADED_OPACITY .. FADE_SPEED).
  *
  * @copyright  Copyright (C) 2026 DigiPen Institute of Technology.
  *             Reproduction or disclosure of this file or its contents without the
@@ -12,47 +13,50 @@
 /****************************************************************************************************/
 
 import * as THREE from 'three'
+// the fade's maths, in GLSL: added into the room's shaders below (patch)
+import FADE_GLSL from './wallFade.glsl?raw'
 
-// How much of a blocking wall stays visible.
-const FADED_OPACITY = 0.15
-// How far (in metres) past a wall the camera goes before the wall is fully faded.
+// ===================
+// WALL FADE SETTINGS
+// ===================
+
+// How much of a faded wall still shows. Doors in the wall use this too (in roomDoors.ts).
+//   0 = invisible, 1 = solid.
+export const FADED_OPACITY = 0.15
+
+// How quickly a wall fades as the camera moves past it, in metres.
+// The wall starts fading when the camera reaches it, and is fully faded this far past it.
+//   Smaller = snaps faded straight away (try 0.2). Bigger = fades in gradually (try 1.5).
 const FADE_RAMP = 0.6
-// How quickly the fade follows the camera mode switching on and off (per second).
+
+// How far into the room things fade together with the wall, in metres.
+// Pillars or ledges this close to a faded wall fade with it, so they never look half faded.
+// The museum's pillars stand 1.6 to 2.1 m in from its walls, so 2.5 fades them too.
+//   Try 0.3 to fade only the wall itself (pillars stay solid).
+const CUT_DEPTH = 2.5
+
+// A limit on CUT_DEPTH for small rooms, as a share of the room's size (0.3 = 30%).
+// Stops a small room from being half cut away. Lower it if small rooms lose too much.
+const CUT_SHARE = 0.3
+
+// How quickly the fade turns on and off when switching between the editor camera and
+// Walk or Play (per second).   Try 2 for slower, 10 for almost instant.
 const FADE_SPEED = 5
 
-type Mode = 'solid' | 'ghost'
+// The floor never fades. That line is set in wallFade.glsl (wallFadeAmount).
+//===============================
 
-const FADE_GLSL = /* glsl */ `
-uniform vec3 uWallFadeCenter;
-uniform vec3 uWallFadeHalf;
-uniform float uWallFadeOn;
-uniform float uWallFadeOpacity;
-varying vec3 vWallFadePos;
-varying vec3 vWallFadeNormal;
-// 0 = the wall is not in the way, 1 = the camera is fully past it.
-float wallFadeAmount() {
-  vec3 n = normalize(vWallFadeNormal);
-  vec2 axis;
-  if (abs(n.y) > 0.5) {
-    // Flat surfaces: the floor (low down) never fades. A flat surface high up is a wall's top
-    // edge, which belongs to the room side it is nearest to.
-    float floorTop = uWallFadeCenter.y - uWallFadeHalf.y * 0.5;
-    if (vWallFadePos.y < floorTop) return 0.0;
-    vec2 edge = abs(vWallFadePos.xz - uWallFadeCenter.xz) / max(uWallFadeHalf.xz, vec2(0.001));
-    axis = edge.x > edge.y ? vec2(1.0, 0.0) : vec2(0.0, 1.0);
-  } else {
-    axis = abs(n.x) > abs(n.z) ? vec2(1.0, 0.0) : vec2(0.0, 1.0);
-  }
-  float wall = dot(vWallFadePos.xz, axis);
-  float outward = sign(wall - dot(uWallFadeCenter.xz, axis));
-  float past = outward * (dot(cameraPosition.xz, axis) - wall);
-  return smoothstep(0.0, ${FADE_RAMP.toFixed(2)}, past) * uWallFadeOn;
-}
-`
+type Mode = 'solid' | 'ghost'
 
 export interface WallFade {
   /** Call once per frame before drawing; `enabled` is false while walking or in play. */
   update: (delta: number, enabled: boolean) => void
+  /**
+   * How faded (0 solid .. 1 faded) the room is at `point`, for something standing in a wall
+   * that isn't part of the room model (a door); `eye` is the camera. The same sum as the
+   * walls' shader (wallFadeAmount), so a door fades with its wall.
+   */
+  fadeAt: (point: THREE.Vector3, eye: THREE.Vector3) => number
   dispose: () => void
 }
 
@@ -62,6 +66,9 @@ export const createWallFade = (scene: THREE.Scene, environmentGroup: THREE.Group
     uWallFadeHalf: { value: new THREE.Vector3(1, 1, 1) },
     uWallFadeOn: { value: 0 },
     uWallFadeOpacity: { value: FADED_OPACITY },
+    uWallFadeRamp: { value: FADE_RAMP },
+    uWallFadeCutDepth: { value: CUT_DEPTH },
+    uWallFadeCutShare: { value: CUT_SHARE },
   }
   const patched = new WeakSet<THREE.Material>()
   const ghostGroup = new THREE.Group()
@@ -165,6 +172,21 @@ export const createWallFade = (scene: THREE.Scene, environmentGroup: THREE.Group
         uniforms.uWallFadeOn.value = Math.abs(target - current) <= step ? target : current + Math.sign(target - current) * step
         requestRender()
       }
+    },
+    fadeAt: (point, eye) => {
+      const on = uniforms.uWallFadeOn.value
+      if (on <= 0) return 0
+      const centre = uniforms.uWallFadeCenter.value
+      const half = uniforms.uWallFadeHalf.value
+      // as wallFadeAlong in wallFade.glsl: change one, change the other
+      const along = (at: number, middle: number, reach: number, from: number) => {
+        const side = Math.sign(from - middle)
+        const edge = middle + side * reach
+        const past = side * (from - edge)
+        const inside = side * (edge - at)
+        return inside <= Math.min(CUT_DEPTH, reach * CUT_SHARE * 2) ? THREE.MathUtils.smoothstep(past, 0, FADE_RAMP) : 0
+      }
+      return Math.max(along(point.x, centre.x, half.x, eye.x), along(point.z, centre.z, half.z, eye.z)) * on
     },
     dispose: () => {
       ghosts.forEach((entry) => disposeGhost(entry.ghost))

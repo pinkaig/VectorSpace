@@ -1,7 +1,8 @@
 /**
  * @file        zoneVisuals.ts
- * @project     Spatial Experience Builder
+ * @project     VectorSpace
  * @author      Chloe Lau Rey En
+ * @author      Goh Pin Kai
  * @brief       Draws each zone in the editor as a see-through dome on the floor, with a dashed
  *              ring and its name on a label chip, as in the approved prototype.
  * @responsibility
@@ -17,6 +18,7 @@
 import * as THREE from 'three'
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
 import type { ZoneDefinition } from '../../packages/project/src/index'
+import { shrinkWhenFar } from './shrinkWhenFar'
 
 const DOME_COLOR = 0xf2a93b // --amber-500
 const LINE_COLOR = 0xc98414 // the Zones tip's amber outline
@@ -101,6 +103,7 @@ const createLabel = (name: string): THREE.Sprite => {
   texture.colorSpace = THREE.SRGBColorSpace
   const label = new THREE.Sprite(new THREE.SpriteMaterial({ map: texture, transparent: true, depthTest: false, sizeAttenuation: false }))
   label.scale.set(LABEL_HEIGHT * (width / height), LABEL_HEIGHT, 1)
+  shrinkWhenFar(label) // zoomed far out, smaller, so it doesn't cover the room
   label.center.set(0.5, 0) // sits on top of the dome, not through it
   label.renderOrder = 10 // drawn over the room
   label.raycast = () => {} // never steals a click from the things under it

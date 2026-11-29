@@ -6,7 +6,8 @@
  *             label and a dotted ring on the floor for a suggested spot, and a lock badge over
  *             a locked object. Drawn as screen-sized sprites, so they read the same at any zoom,
  *             and on top of everything, so a wall never hides one. A spot's pin and label can be
- *             clicked (pickSpot); the picked one is drawn in amber, solid ring.
+ *             clicked (pickSpot); the picked one is drawn in amber, solid ring. A selected one (the
+ *             teacher's Remove) gets a thick solid ring over a shaded disc.
  *
  * @copyright  Copyright (C) 2026 DigiPen Institute of Technology.
  *             Reproduction or disclosure of this file or its contents without the
@@ -14,9 +15,10 @@
  */
 /****************************************************************************************************/
 import * as THREE from 'three'
+import { shrinkWhenFar } from '../shrinkWhenFar'
 
 export type SceneMarker =
-  | { kind: 'spot'; id: string; number: number; text: string; position: [number, number, number]; picked?: boolean }
+  | { kind: 'spot'; id: string; number: number; text: string; position: [number, number, number]; picked?: boolean; selected?: boolean }
   | { kind: 'lock'; id: string; position: [number, number, number] }
 
 const PURPLE = '#5b4bdb'
@@ -28,6 +30,9 @@ const PIN_HEIGHT = 0.05
 const LABEL_HEIGHT = 0.04
 const RING_RADIUS = 0.6
 const PIN_RISE = 1.1
+// a click this close to a spot's number (in screen pixels, from its centre) picks that spot,
+// so the small badge is easy to hit
+const PIN_HIT_PX = 26
 
 // a canvas drawn at 2x for a sharp sprite; returns the texture and its width / height
 const drawTexture = (width: number, height: number, draw: (ctx: CanvasRenderingContext2D) => void) => {
@@ -46,6 +51,7 @@ const sprite = (texture: THREE.Texture, aspect: number, height: number, center: 
   const material = new THREE.SpriteMaterial({ map: texture, depthTest: false, depthWrite: false, sizeAttenuation: false })
   const result = new THREE.Sprite(material)
   result.scale.set(height * aspect, height, 1)
+  shrinkWhenFar(result) // zoomed far out, smaller, so the markers don't cover the room
   result.center.set(...center)
   result.renderOrder = 1000
   return result
@@ -123,6 +129,24 @@ const ring = (colour = PURPLE, dashed = true) => {
   return line
 }
 
+// a selected spot: a thick solid ring over a shaded disc, flat on the floor (a line can't be drawn thick)
+const selectedRing = () => {
+  const disc = new THREE.Mesh(
+    new THREE.CircleGeometry(RING_RADIUS, 64),
+    new THREE.MeshBasicMaterial({ color: '#6b7a99', transparent: true, opacity: 0.35, depthTest: false, side: THREE.DoubleSide }),
+  )
+  const edge = new THREE.Mesh(
+    new THREE.RingGeometry(RING_RADIUS - 0.035, RING_RADIUS + 0.035, 64),
+    new THREE.MeshBasicMaterial({ color: PURPLE, depthTest: false, side: THREE.DoubleSide }),
+  )
+  disc.renderOrder = 998
+  edge.renderOrder = 999
+  const flat = new THREE.Group()
+  flat.add(disc, edge)
+  flat.rotation.x = -Math.PI / 2
+  return flat
+}
+
 // the pin's stem, from the floor up to the number
 const stem = (colour = PURPLE) => {
   const line = new THREE.Line(
@@ -160,11 +184,12 @@ export const createSceneMarkers = (scene: THREE.Scene) => {
       holder.position.set(x, y, z)
       if (marker.kind === 'spot') {
         const colour = marker.picked ? AMBER : PURPLE
-        holder.add(ring(colour, !marker.picked), stem(colour))
+        holder.add(marker.selected ? selectedRing() : ring(colour, !marker.picked), stem(colour))
         const badge = numberBadge(marker.number, colour)
         const pin = sprite(badge.texture, badge.aspect, PIN_HEIGHT)
         pin.position.y = PIN_RISE
         pin.userData.spotId = marker.id
+        pin.userData.spotPin = true
         holder.add(pin)
         if (marker.text) {
           const pill = labelPill(marker.text, marker.picked ? AMBER : undefined)
@@ -182,11 +207,32 @@ export const createSceneMarkers = (scene: THREE.Scene) => {
     }
   }
 
-  const pickSpot = (raycaster: THREE.Raycaster): string | null => {
+  /**
+   * The spot a click picks: its number or note label under the pointer, else the number nearest
+   * the click within PIN_HIT_PX on screen. `at` is the click in viewport pixels and the viewport's size.
+   */
+  const pickSpot = (raycaster: THREE.Raycaster, at?: { x: number; y: number; width: number; height: number }): string | null => {
     const sprites: THREE.Object3D[] = []
     group.traverse((child) => { if (child.userData.spotId) sprites.push(child) })
     const hit = raycaster.intersectObjects(sprites, false)[0]
-    return (hit?.object.userData.spotId as string | undefined) ?? null
+    if (hit) return hit.object.userData.spotId as string
+    if (!at || !raycaster.camera) return null
+    const camera = raycaster.camera
+    let best: string | null = null
+    let bestDistance = PIN_HIT_PX
+    const centre = new THREE.Vector3()
+    for (const pin of sprites) {
+      if (!pin.userData.spotPin) continue
+      pin.getWorldPosition(centre)
+      if (centre.clone().applyMatrix4(camera.matrixWorldInverse).z > 0) continue // behind the camera
+      centre.project(camera)
+      const distance = Math.hypot(((centre.x + 1) / 2) * at.width - at.x, ((1 - centre.y) / 2) * at.height - at.y)
+      if (distance <= bestDistance) {
+        best = pin.userData.spotId as string
+        bestDistance = distance
+      }
+    }
+    return best
   }
 
   const dispose = () => {

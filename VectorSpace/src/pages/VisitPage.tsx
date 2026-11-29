@@ -24,6 +24,7 @@ import { Link, useNavigate, useParams } from "react-router";
 import { ApiError, apiUrl } from "../api/client";
 import { getVisitProject, type VisitProject } from "../api/visit";
 import RuntimeView from "../../apps/runtime/src/RuntimeApplication";
+import { useVisitTracker } from "../analytics/useVisitTracker";
 import { auth0Enabled } from "../session/auth0";
 import { useSession } from "../session/session";
 import "./VisitPage.css";
@@ -69,6 +70,10 @@ export default function VisitPage() {
     return () => { current = false; };
   }, [slug, role, getToken]);
 
+  // what visitors do inside, for the teacher's Results; the owner gets no session id, so no tracker
+  const ready = state.kind === "ready" ? state.shared : null;
+  const tracker = useVisitTracker(getToken, ready?.sessionId ?? null, ready?.project ?? null);
+
   if (!apiUrl) return <VisitMessage heading="Visiting needs the server" text="Set VITE_API_URL to open shared projects." />;
   if (state.kind === "loading") return <VisitMessage heading="Opening the project…" />;
   if (state.kind === "problem") return <VisitMessage heading={state.heading} text={state.text} />;
@@ -112,7 +117,7 @@ export default function VisitPage() {
             exitLabel="Back to my projects"
             escapeExits={false}
           />
-        : <RuntimeView project={shared.project} title={shared.title} />}
+        : <RuntimeView project={shared.project} title={shared.title} tracker={tracker} />}
     </div>
   );
 }

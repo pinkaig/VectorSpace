@@ -52,14 +52,17 @@ export interface AudioAssetDefinition {
 // label (from filename words) isn't descriptive enough. Everything else
 // (channel, cacheStrategy, searchableText, url) is still derived automatically.
 const assetMetaOverrides: Record<string, Partial<Pick<AudioAssetDefinition, 'label' | 'detail'>>> = {
-  'main-bgm-crowd-galley': { label: 'Crowd Galley (Main BGM)', detail: 'Main background theme, loops for the whole visit' },
-  'sec-bgm-ambience-museum': { label: 'Ambience Museum (Sec BGM)', detail: 'Museum ambience bed for the gallery zone' },
-  'sec-bgm-fire-burning': { label: 'Fire Burning (Sec BGM)', detail: 'Fire/campfire ambience bed for the fire zone' },
-  'sec-bgm-musical-voice': { label: 'Musical With Voice (Sec BGM)', detail: 'Musical/vocal ambience bed for the musical zone' },
-  'sec-bgm-vehicle-sounds': { label: 'Vehicle Sounds (Sec BGM)', detail: 'Vehicle ambience bed for the vehicle zone' },
-  'sfx-cartoon-comedy-sad': { detail: 'Comedic sad sting for interactions' },
-  'sfx-cartoon-sneaky': { detail: 'Sneaky tip-toe sting for interactions' },
-  'sfx-rock-debris': { detail: 'Rock/rubble crash for interactions' },
+  // one-shots: short sounds an object makes when clicked
+  'sfx-triceratops-roar': { label: 'Triceratops roar', detail: 'An angry triceratops bellow, about 7 seconds' },
+  'sfx-brachiosaurus-cry': { label: 'Brachiosaurus cry', detail: 'A long-necked dinosaur crying out, about 6 seconds' },
+  'sfx-rock-debris': { label: 'Rocks falling', detail: 'Rocks and rubble crashing down' },
+  // ambience: long beds that suit "On repeat" or "While there"
+  'sec-bgm-ambience-museum': { label: 'Museum foyer (ambience)', detail: 'A busy gallery entrance with quiet voices' },
+  'sec-bgm-magic-forest': { label: 'Magic forest (ambience)', detail: 'Birds and distant creatures in an enchanted forest' },
+  'sec-bgm-morning-woodland': { label: 'Morning woodland (ambience)', detail: 'Birdsong at the edge of a wood, with a distant train' },
+  'sec-bgm-deep-forest-wind': { label: 'Deep forest wind (ambience)', detail: 'Wind in tall trees, birds far away' },
+  'sec-bgm-energy-portal': { label: 'Energy portal (ambience)', detail: 'A swirling sci-fi force field hum' },
+  'sec-bgm-spaceship-hum': { label: 'Spaceship hum (ambience)', detail: 'The eerie inside of a spaceship' },
 }
 
 // Sec BGM clips use the custom 'secBgm' channel (not 'bgm', which is exclusive and

@@ -14,25 +14,28 @@
  */
 /****************************************************************************************************/
 
-import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type DragEvent as ReactDragEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type DragEvent as ReactDragEvent, type PointerEvent as ReactPointerEvent } from 'react'
 import { Link } from 'react-router'
-import { AlertTriangle, Box, Check, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, DoorOpen, House, User, Circle, Clock, Cylinder, Lock, MoreHorizontal, Pencil, Music, Palette, Plus, Play, Redo2, Search, Settings, Undo2, X, type LucideIcon } from 'lucide-react'
-import { ProjectData, SceneObject, environmentLibrary, type AssetKind, type CameraPose, type EnvironmentDefinition, type RoomCell, type RoomSurfaces, type TourStopSetting, zoneSizeInfo, zoneSizeSteps, type ZoneDefinition, type ZoneSize } from '../project/model'
+import { AlertTriangle, Box, Check, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, DoorOpen, GripHorizontal, House, User, Circle, Clock, Cylinder, LocateFixed, Lock, LockOpen, MoreHorizontal, Pencil, Music, Palette, Plus, Play, Redo2, RotateCwSquare, Search, Settings, SlidersHorizontal, Square, Undo2, X, type LucideIcon } from 'lucide-react'
+import { ProjectData, SceneObject, environmentLibrary, type AssetKind, type CameraPose, type EnvironmentDefinition, type RoomCell, type RoomMusic, type RoomSurfaces, type LightMood, type RoomSky, type TourStopSetting, ZONE_SIZES, zoneSizeInfo, zoneSizeSteps, type ZoneDefinition, type ZoneSize } from '../project/model'
+import { MUSIC_LEVEL, MUSIC_MOODS, MUSIC_PACKS, MUSIC_TRACKS, MUSIC_VOLUMES, NO_MUSIC, musicUrl, sameMusic as isSameMusic, type MusicMood } from '../content/roomMusic'
 import { downloadProject, loadProjectWithSource, type ProjectLoadResult, type ProjectSharing } from '../project/serializer'
 import { isTypingTarget } from '../viewport/viewportTypes' // Esc in a text box should not drop the selection
-import { findZoneWrapping, removeZone, renameZone, resizeZone, wrapZone } from '@vectorspace/authoring-engine' // zones: wrap, rename, resize, delete
+import { addToZone, findZoneWrapping, removeZone, renameZone, resizeZone, takeOutOfZone, wrapZone } from '@vectorspace/authoring-engine' // zones: wrap, add to, take out of, rename, resize, delete
 import { footprintOf, keepZonesOverThings } from '../editor/zoneFootprint' // where a zone goes, and keeping it there
 import { nextStepThing } from '../editor/stepTargets'
 import { assetCatalog, assetsInCategory, catalogueCategories, countAssetUses, filterAssets, type CatalogueCategoryId } from '../content/assets'
+import { DEFAULT_LIGHT_MOOD, DEFAULT_SKY, LIGHT_MOODS, ROOM_SKIES } from '../content/roomLighting'
 import { DEFAULT_ROOM_SURFACES, ROOM_STYLE_CHOICES, ROOM_STYLE_OPTIONS, type RoomStyle } from '../content/roomSurfaces'
 import { isUserAsset } from '../content/userAssets'
 import { audioAssetCatalog, countAudioAssetUses, filterAudioAssets } from '../content/audioAssets'
 import { isUserAudioAsset } from '../content/userAudio'
-import { selectEditorScene } from '../editor/editorOperations'
+import { createEditorObject, reparentEditorObject, selectEditorScene, updateEditorTransform } from '../editor/editorOperations'
 import { ObjectPanel, type Vec3 } from '../sections/objectPanel/objectPanel'
 import { findCard, findVideo, saveObjectInfoCard, removeObjectCard, saveObjectVideo, removeObjectVideo, type CardInput } from '../editor/cardEditorOperations'
-import { addLocalMediaFile, addLocalMediaLink, useLocalMediaLibrary, type LocalMediaEntry } from '../content/localMediaLibrary'
-import { buildSceneTree, previousSibling, type SceneTreeRow } from '../editor/sceneTree'
+import { addLocalMediaFile, addLocalMediaLink, removeLocalMedia, useLocalMediaLibrary, type LocalMediaEntry } from '../content/localMediaLibrary'
+import { useYouTubeTitles } from '../content/youtubeTitles'
+import { buildThingsList, canNestUnder, canPlaceBeside, orderBeside, toggleObjectOwnLock, toggleZoneOwnLock, zoneChangeBlocked, zoneMoves, zoneNesting, zoneWrapping, type RowDropPlace, type ZoneLine } from '../editor/thingsList'
 import { cellBeside, doorsFor, roomAt, roomCell, ROOM_SIDES, studentRoomEnv, type RoomSide } from '../editor/roomLayout'
 import { tourSettings, tourStopsFor } from '../editor/tourStops'
 import RuntimeView from '../../apps/runtime/src/RuntimeApplication'
@@ -47,12 +50,14 @@ import { MissionBriefPanel } from '../sections/missionBrief/MissionBriefPanel'
 import { exhibitsFrom } from '../mission/checkTodo'
 import { KickoffTutorial, markTutorialSeen, tutorialSeen } from '../sections/tutorial/KickoffTutorial'
 import { apiUrl } from '../api/client'
-import { fetchTutorialSeen, saveTutorialSeen } from '../api/tutorial'
+import { fetchSeenFlags, saveRoomsNewSeen, saveTutorialSeen } from '../api/tutorial'
+import { markRoomsNewSeen, roomsNewSeen } from '../sections/tutorial/roomsNewBadge'
 import { ReactionsTip } from '../sections/tutorial/ReactionsTip'
 import { SpotlightTour, tourStops } from '../sections/tutorial/SpotlightTour'
 import { ZonesTip, markZonesTipSeen, zonesTipSeen } from '../sections/tutorial/ZonesTip'
 import { ZoneDomeIcon } from '../sections/zonePanel/ZoneDomeIcon' // the dome on the Zone button
 import { ZonePanel } from '../sections/zonePanel/ZonePanel' // the selected zone's panel
+import { ActionMessages, useActionMessages } from '../sections/actionMessages/ActionMessages' // the messages above the bottom bar
 import { useUserAssets } from '../editor/hooks/useUserAssets'
 import { usePackAssets } from '../editor/hooks/usePackAssets'
 import { AssetGate } from '../content/AssetGate'
@@ -65,7 +70,9 @@ import { getProject, listSubmissions, setProjectStatus, submitProject, withdrawS
 import { SharePopup, type ShareStatus } from '../sections/share/SharePopup'
 import { isRemoteProject } from '../project/remoteProject'
 import { getProjectSyncStatus } from '../project/projectSync'
-import { markersFor, objectOnSpot, spotAt } from '../editor/teacherTools'
+import { markersFor, moveSpot, objectOnSpot, spotAt, SPOT_REACH } from '../editor/teacherTools'
+import { areaAround, blockedDoorwayMessage, clearedDoorwayMessage, stuckDoorwayMessage } from '../editor/placementRules'
+import { VectorSpaceMark } from '../ui/vectorSpaceMark'
 import { useStressTestKey } from '../debug/stressTest' // STRESS TEST — comment out with the call below
 
 
@@ -127,6 +134,11 @@ const VIEW_BAR_CLEARANCE = 70
 
 // Try it swings the editor camera in to the thing (the view buttons' glide, 0.6 s) before Play opens on that same view
 const TRY_IT_GLIDE_MS = 650
+// How far one tap of R or E turns the thing being placed: 45°
+const PLACING_TURN_STEP = Math.PI / 4
+// Holding R or E longer than this (ms) turns it smoothly instead, at this speed (radians a second: 90°)
+const PLACING_HOLD_MS = 250
+const PLACING_TURN_SPEED = Math.PI / 2
 
 // start: the project to open, when the caller already has one (from the server); without it
 // the page opens the draft saved in this browser
@@ -143,27 +155,27 @@ export default function EditorPage({ start, preview = false }: { start?: Project
   const [syncToken, setSyncToken] = useState(0)
   const bumpSync = useCallback(() => setSyncToken((value) => value + 1), [])
   const viewportRef = useRef<ViewportHandle>(null) // moved up: the zone fix-up below measures things through it
+  // the short messages above the bottom bar: every edit, undo and redo says what it did
+  const actionMessages = useActionMessages()
   // every edit keeps wrapping zones over their things, in the same undo step
-  const { project, timelineRef, commit, runCommand, resetTimeline, undo, redo } = useEditorHistory(initialProject, bumpSync, (next) => keepZonesOverThings(next, (id) => viewportRef.current?.localBoundsOf(id) ?? null))
+  const { project, timelineRef, commit, runCommand, resetTimeline, undo, redo, endReactionStep } = useEditorHistory(initialProject, bumpSync, (next) => keepZonesOverThings(next, (id) => viewportRef.current?.localBoundsOf(id) ?? null), (text, kind) => {
+    if (kind === 'reactionPick') return // a reaction saves on every pick; Done says it once instead
+    actionMessages.push(text, kind)
+  })
   const { getToken, role } = useSession()
   const [selectedId, setSelectedId] = useState<string | null>(null)
   // every thing picked for wrapping in a zone (Shift-click or tick boxes); selectedId is the one the panel shows
   const [pickedIds, setPickedIds] = useState<string[]>([])
-  const [foldedZoneIds, setFoldedZoneIds] = useState<string[]>([]) // zones folded shut in Things in this room
-  const [pickedZoneIds, setPickedZoneIds] = useState<string[]>([]) // zones ticked in Things in this room, to wrap in a bigger zone
   // the zone picked in Things in this room; never at the same time as a thing
   const [selectedZoneId, setSelectedZoneId] = useState<string | null>(null)
   // the step being worked on, shared by the top bar and the object panel's tabs (see EditStep)
   const [step, setStep] = useState<EditStep>(1)
   // a short line telling the student where a step took them ("Add info to Pedestal")
   const [stepNotice, setStepNotice] = useState<string | null>(null)
-  // a short "saved" pop-up in the corner after the student saves a fact card, a video or a link
-  const [toast, setToast] = useState<{ text: string; key: number } | null>(null)
 
   // a plain click: just this thing, or nothing
   const selectOnly = (id: string | null) => {
-    setPickedZoneIds([]) // a plain click starts a fresh pick
-    setPickedIds(id ? [id] : [])
+    setPickedIds(id ? [id] : []) // a plain click starts a fresh pick
     setSelectedZoneId(null)
     setSelectedId(id)
   }
@@ -173,26 +185,45 @@ export default function EditorPage({ start, preview = false }: { start?: Project
       const rest = pickedIds.filter((item) => item !== id)
       setPickedIds(rest)
       if (selectedId === id) setSelectedId(rest[rest.length - 1] ?? null) // the panel moves to another pick
+      // the selected zone no longer has all its things picked, so it lets go too
+      if ((scene.zones ?? []).find((zone) => zone.id === selectedZoneId)?.objectIds?.includes(id)) setSelectedZoneId(null)
       return
     }
     setPickedIds([...pickedIds, id])
     setSelectedZoneId(null)
     setSelectedId(id)
   }
-  // a zone's tick box: add it to the picks, or take it out again, to wrap it in a bigger zone
-  const togglePickZone = (id: string) => setPickedZoneIds((ids) => ids.includes(id) ? ids.filter((item) => item !== id) : [...ids, id])
-  // a zone row: the zone is selected instead of any things
-  const selectZone = (id: string) => {
+  // A zone's tick box picks every thing in it, or lets them all go; the panel stays where it is.
+  // A zone counts as picked when all its things are (pickedZoneIds), so ticking them one by one picks it too.
+  const togglePickZone = (id: string) => {
+    const things = (scene.zones ?? []).find((zone) => zone.id === id)?.objectIds ?? []
+    if (things.length === 0) return // a free zone holds no things to pick
+    if (pickedZoneIds.includes(id)) {
+      const rest = pickedIds.filter((item) => !things.includes(item))
+      setPickedIds(rest)
+      if (selectedId !== null && things.includes(selectedId)) setSelectedId(rest[rest.length - 1] ?? null) // the panel moves to another pick
+      if (selectedZoneId === id) setSelectedZoneId(null)
+      return
+    }
+    setPickedIds([...new Set([...pickedIds, ...things])])
+  }
+  // a zone row: the zone is selected instead of any thing, and its things are picked, so Shift-click adds to them.
+  // `things`: for a zone made this click, which isn't in `scene` yet
+  const selectZone = (id: string, things?: readonly string[]) => {
     selectOnly(null)
     setSelectedZoneId(id)
+    setPickedIds([...((scene.zones ?? []).find((zone) => zone.id === id)?.objectIds ?? things ?? [])])
   }
-  // a thing selected some other way (a step, a card task, a new thing) starts a fresh pick and drops a selected zone
+  // a thing selected some other way (a step, a card task, a new thing) starts a fresh pick and drops a selected zone;
+  // nothing selected lets the picks go, unless a zone was just selected (its things are its picks)
   useEffect(() => {
-    setPickedIds((ids) => (selectedId === null ? [] : ids.includes(selectedId) ? ids : [selectedId]))
+    if (selectedId === null) { if (!selectedZoneId) setPickedIds([]) }
+    else setPickedIds((ids) => (ids.includes(selectedId) ? ids : [selectedId]))
     if (selectedId !== null) setSelectedZoneId(null)
-  }, [selectedId])
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selectedId]) // only a change of thing; selectedZoneId is read as it is in that render
 
-  const showToast = (text: string) => setToast({ text, key: Date.now() })
+  const showToast = actionMessages.push // one-off notes join the messages above the bottom bar
 
   // where the "pick something first" bubble floats (just above the Zone button), or null when hidden
   const [zoneHintAt, setZoneHintAt] = useState<{ x: number; y: number } | null>(null)
@@ -242,21 +273,36 @@ export default function EditorPage({ start, preview = false }: { start?: Project
   const [walls, setWalls] = useState<WallCut>('full')
   // the bottom-left "Things in this room" list starts folded so it does not cover the room
   const [thingsOpen, setThingsOpen] = useState(false)
+  // zones folded shut in that list (only how it looks, so not saved)
+  const [collapsedZoneIds, setCollapsedZoneIds] = useState<ReadonlySet<string>>(new Set())
+  // dragging rows: the row being dragged, and where it would land. 'inside' (the middle of a row,
+  // outlined) nests it in that thing; 'before'/'after' (a row's top or bottom edge, a line) puts
+  // it between rows, beside that thing, which is how a child is dragged back out
+  const [draggedId, setDraggedId] = useState<string | null>(null)
+  // zoneId: the zone it ends up in (null = none). kind 'zone': dropped on a zone's row, to go into that zone
+  const [dropTarget, setDropTarget] = useState<{ kind: 'object' | 'zone'; id: string; place: RowDropPlace; zoneId: string | null } | null>(null)
+  const endRowDrag = () => { setDraggedId(null); setDropTarget(null) }
   // Snapped face reported by the viewport; null means a free (angled) view.
   const [viewLabel, setViewLabel] = useState<string | null>(null)
   const activeViewPreset: ViewPreset | null = viewLabel === null ? 'angled' : FACE_LABEL_PRESET[viewLabel] ?? null
   // The Advanced menu closes on any press outside its corner group, like a dropdown.
   // Only the menu closes: its settings stay as chosen.
   const [advancedMenuOpen, setAdvancedMenuOpen] = useState(false)
+  // narrow-room camera menu (tablet/phone CSS): open state, closed by the same press-outside as Advanced
+  const [cameraMenuOpen, setCameraMenuOpen] = useState(false)
+  // phone-landscape CSS: the catalogue is a bottom sheet, opened from "Add things"
+  const [catalogueSheetOpen, setCatalogueSheetOpen] = useState(false)
+  // tablet-portrait CSS: the object panel is a bottom sheet; the id of the thing whose sheet is folded down
+  const [foldedPanelId, setFoldedPanelId] = useState<string | null>(null)
   const advancedMenuRef = useRef<HTMLDivElement>(null)
   useEffect(() => {
-    if (!advancedMenuOpen) return
+    if (!advancedMenuOpen && !cameraMenuOpen) return
     const onPointerDown = (event: PointerEvent) => {
-      if (!advancedMenuRef.current?.contains(event.target as Node)) setAdvancedMenuOpen(false)
+      if (!advancedMenuRef.current?.contains(event.target as Node)) { setAdvancedMenuOpen(false); setCameraMenuOpen(false) }
     }
     document.addEventListener('pointerdown', onPointerDown)
     return () => document.removeEventListener('pointerdown', onPointerDown)
-  }, [advancedMenuOpen])
+  }, [advancedMenuOpen, cameraMenuOpen])
   // "More" only shows on narrow screens .top-more in css; on wide ones its items sit inline.
   const [moreMenuOpen, setMoreMenuOpen] = useState(false)
   const moreMenuRef = useRef<HTMLDivElement>(null)
@@ -305,7 +351,9 @@ export default function EditorPage({ start, preview = false }: { start?: Project
   const studentView = preview || role === 'student'
   // the teacher's suggested spots, and a lock over each locked thing, for anyone editing
   // the selected thing is locked for this person: no arrows on it and no move/remove buttons
-  const selectedLocked = studentView && !!selected?.locked
+  // a teacher's lock binds a student; a padlock set on a row (ownLock) binds whoever set it until they unlock it
+  const teacherLocked = (item: { locked?: boolean } | null | undefined) => studentView && !!item?.locked
+  const selectedLocked = teacherLocked(selected) || !!selected?.ownLock
   const selectedZone = (scene.zones ?? []).find((zone) => zone.id === selectedZoneId) ?? null
   // the panel slides shut still showing what it last showed, so remember whether that was a thing or a zone
   const lastZoneRef = useRef<ZoneDefinition | null>(null)
@@ -314,7 +362,7 @@ export default function EditorPage({ start, preview = false }: { start?: Project
   if (selected) lastPanelRef.current = 'object'
   const panelZone = lastPanelRef.current === 'zone' ? selectedZone ?? lastZoneRef.current : null
   // a teacher's zone, seen by a student: nothing in it can be changed
-  const zoneLocked = studentView && !!panelZone?.locked
+  const zoneLocked = teacherLocked(panelZone) || !!panelZone?.ownLock
   // a teacher's suggested spot the student clicked: the next thing from the catalogue goes there
   const [pickedSpotId, setPickedSpotId] = useState<string | null>(null)
   const spots = scene.spots ?? []
@@ -354,17 +402,121 @@ export default function EditorPage({ start, preview = false }: { start?: Project
   const {
     addObject, updateSelected, moveObject, scaleObject, rotateObject,
     renameSelected, setSelectedAssetId, deleteSelected, duplicateSelected, reparentObjectTo,
-    indentObject, outdentObject, setSelectedVisible, setSelectedEnabled,
-    addRule, updateRuleById, removeRuleById, addScene, removeScene, renameScene, setSceneSurfaces, moveRoomTo, setSceneTour,
+    setSelectedVisible, setSelectedEnabled,
+    addRule, updateRuleById, removeRuleById, addScene, removeScene, renameScene, setSceneSurfaces, setSceneLight, setSceneSky, setRoomMusic, moveRoomTo, setSceneTour,
   } = useSceneEditing({
-    project, scene, selected, setSelectedId, commit, runCommand, viewportRef,
+    project, scene, selected, setSelectedId, commit, runCommand,
     // a student (or a teacher previewing as one) can't change what the teacher locked
-    isLocked: (objectId) => studentView && !!scene.objects.find((object) => object.id === objectId)?.locked,
+    isLocked: (objectId) => {
+      const object = scene.objects.find((item) => item.id === objectId)
+      return teacherLocked(object) || !!object?.ownLock
+    },
     // a gizmo drag has already moved the mesh, so pull it back to the saved pose
-    onLocked: (object) => { bumpSync(); setStepNotice(`${object.name} is locked by your teacher. You can't move or delete it.`) },
+    onLocked: (object) => {
+      bumpSync()
+      showToast(teacherLocked(object)
+        ? `${object.name} is locked by your teacher. You can't move or delete it.`
+        : `${object.name} is locked. Unlock it in Things in this room to move it.`, 'warn')
+    },
     isPinned: (objectId) => spotNumbers.has(objectId),
-    onPinned: (object) => { bumpSync(); setStepNotice(`${object.name} stays on spot ${spotNumbers.get(object.id)}. You can turn it, resize it, or pick the spot to swap it.`) },
+    onPinned: (object) => { bumpSync(); showToast(`${object.name} stays on spot ${spotNumbers.get(object.id)}. You can turn it, resize it, or pick the spot to swap it.`, 'warn') },
   })
+  // a zone this person can't change: the teacher's (for a student) or one locked with its padlock
+  const zoneLockedForMe = (zone: ZoneDefinition) => teacherLocked(zone) || !!zone.ownLock
+  // zones whose things are all picked count as picked (their tick box shows it); a locked zone is never picked itself,
+  // though its things can be, and wrapping all of them still nests the locked zone whole inside the new one
+  const pickedZoneIds = useMemo(() => {
+    const picked = new Set(pickedIds)
+    return (scene.zones ?? [])
+      .filter((zone) => !zoneLockedForMe(zone) && (zone.objectIds?.length ?? 0) > 0 && zone.objectIds?.every((id) => picked.has(id)))
+      .map((zone) => zone.id)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pickedIds, scene.zones, studentView])
+  // A locked thing (the teacher's, or its row padlock) only stops moving, turning, resizing and deleting.
+  // It can still be picked, change zones and change place in the list, but keeps what it sits under:
+  // under another thing it would move whenever that thing moved.
+  const parentFixed = (movedId: string, newParent: string | null) => {
+    const moved = scene.objects.find((object) => object.id === movedId)
+    return !!moved && (teacherLocked(moved) || !!moved.ownLock) && (moved.parentId ?? null) !== newParent
+  }
+  // A dragged row let go. On a thing's middle: it goes inside that thing. On the line beside a row:
+  // it takes that row's parent (none = top level) and sits next to it. On a zone's row: it goes into
+  // that zone. Beside a zone's own things counts as in that zone; anywhere else takes it out of
+  // its zone. Parent, list order and zone change together, as one undo step.
+  const applyRowDrop = (movedId: string, target: NonNullable<typeof dropTarget>) => {
+    const moved = scene.objects.find((object) => object.id === movedId)
+    const row = target.kind === 'object' ? scene.objects.find((object) => object.id === target.id) : undefined
+    if (!moved || (target.kind === 'object' && !row)) return
+    const zones = scene.zones ?? []
+    const newParent = target.kind === 'zone' ? null : target.place === 'inside' ? target.id : row?.parentId ?? null
+    if (parentFixed(movedId, newParent)) { // the drag checks should stop this first
+      showToast(`${moved.name} is locked, so it stays where it is in the list. Unlock it to put it inside something.`, 'warn')
+      return
+    }
+    const reorder = (data: ProjectData, besideId: string, place: 'before' | 'after'): ProjectData =>
+      ({ ...data, scenes: data.scenes.map((item) => (item.id === scene.id ? { ...item, objects: orderBeside(item.objects, movedId, besideId, place) } : item)) })
+    try {
+      // reparentObject keeps it where it is in the room, recomputing its local position
+      let next = (moved.parentId ?? null) === newParent ? project : reparentEditorObject(project, scene.id, movedId, newParent).project
+      if (target.kind === 'object' && target.place !== 'inside') next = reorder(next, target.id, target.place)
+      const oldZone = zoneWrapping(scene.objects, zones, movedId)
+      const newZone = zones.find((zone) => zone.id === target.zoneId)
+      if (oldZone?.id !== newZone?.id) {
+        // zones inside zones: leave every zone it is no longer in, join every zone it is now in
+        const { leave, join } = zoneMoves(scene.objects, zones, movedId, newZone?.id ?? null)
+        for (const zone of leave) next = takeOutOfZone(next, scene.id, zone.id, movedId).project
+        for (const zone of join) {
+          // measured where things stand now; moving parent doesn't move it in the room
+          const footprint = measureFromFloor([...(zone.objectIds ?? []), movedId])
+          if (!footprint) { showToast('Wait a moment for everything to finish loading, then drag it again.', 'warn'); return }
+          // the same "too far apart" rule as making a zone (and as a thing dragged away in the room, dropStrays)
+          const biggest = ZONE_SIZES[ZONE_SIZES.length - 1]
+          if (footprint.across > biggest.across) {
+            showToast(`${moved.name} is too far from ${zone.name}'s things to join it (${biggest.label} is about ${biggest.across} m across). Move it closer, then drag it in again.`, 'warn')
+            return
+          }
+          next = addToZone(next, scene.id, zone.id, movedId, footprint).project
+        }
+        if (newZone) {
+          // dropped on the zone's row: list it after the zone's last thing, so it shows inside the zone
+          const last = [...scene.objects].reverse().find((object) => object.id !== movedId && newZone.objectIds?.includes(object.id))
+          if (target.kind === 'zone' && last) next = reorder(next, last.id, 'after')
+        }
+      }
+      // student words: shown when describeEdit spots nothing else (a move in the list), and in "Undid: ..."
+      const label = newZone && oldZone?.id !== newZone.id ? `Moved ${moved.name} into ${newZone.name}`
+        : oldZone && !newZone ? `Took ${moved.name} out of ${oldZone.name}`
+        : target.kind === 'object' && target.place === 'inside' ? `Put ${moved.name} inside`
+        : moved.parentId !== undefined && newParent === null ? `Took ${moved.name} out` : `Moved ${moved.name} in the list`
+      commit(label, next)
+    } catch (error) {
+      // the checks while dragging should stop these first; say so rather than crash if one slips by
+      showToast(error instanceof Error ? error.message : 'That move could not be done.', 'warn')
+    }
+  }
+  // each zone's straight amber line in Things in this room, drawn a row at a time down past what
+  // the zone holds, under the zone's fold arrow (14px per indent step; .zone-line in styles.css)
+  const renderZoneLines = (lines: readonly ZoneLine[]) => lines.map((line) => (
+    <span key={line.step} className={`zone-line ${line.edge}`} style={{ left: line.step * 14 + 7 }} aria-hidden="true" />
+  ))
+  // the padlock at the end of each row in Things in this room (V3.07): a teacher's lock shows
+  // but can't be undone by a student; any other can be flipped on and off
+  const renderRowLock = (item: { name: string; locked?: boolean; ownLock?: boolean }, toggle: () => void) => {
+    if (teacherLocked(item)) {
+      return <span className="tree-lock teacher" title="Locked by your teacher" aria-label="Locked by your teacher"><Lock size={13} strokeWidth={2.6} /></span>
+    }
+    const on = !!item.ownLock
+    return (
+      <button
+        type="button"
+        className={on ? 'tree-lock on' : 'tree-lock'}
+        aria-pressed={on}
+        aria-label={on ? `Unlock ${item.name}` : `Lock ${item.name}`}
+        title={on ? 'Locked: click to unlock' : "Lock it so it can't be moved by accident"}
+        onClick={toggle}
+      >{on ? <Lock size={13} strokeWidth={2.6} /> : <LockOpen size={13} strokeWidth={2.4} />}</button>
+    )
+  }
   useStressTestKey(project, commit) // STRESS TEST — F8 spawns 100 pedestels
   const { loadDraft, importFile, reset, isAudioDemoLoaded, loadAudioDemo } = useProjectFile({
     project, scene, resetTimeline, setSelectedId, setSavedAt, setPersistenceState, fileInputRef,
@@ -412,14 +564,20 @@ export default function EditorPage({ start, preview = false }: { start?: Project
   // project). After that it stays on screen, so reopening the tutorial with "?" keeps it open
   // or folded the way the student left it.
   const [briefReady, setBriefReady] = useState(() => !seenOnAccount && tutorialSeen())
+  // The rooms button's "New" badge: saved on the account like the tutorial; hidden until /me answers
+  const [roomsNewOpen, setRoomsNewOpen] = useState(() => !seenOnAccount && !roomsNewSeen())
   // Ask the account once when the editor opens. Until it answers, neither the tips nor the brief
   // show. If it cannot be asked, skip the tips rather than repeat them to someone who saw them.
   const askedAccountRef = useRef(false)
   useEffect(() => {
     if (!seenOnAccount || askedAccountRef.current) return
     askedAccountRef.current = true
-    fetchTutorialSeen(getToken).then(
-      (seen) => (seen ? setBriefReady(true) : setTutorialOpen(true)),
+    fetchSeenFlags(getToken).then(
+      (seen) => {
+        if (seen.tutorialSeen) setBriefReady(true)
+        else setTutorialOpen(true)
+        if (!seen.roomsNewSeen) setRoomsNewOpen(true)
+      },
       () => setBriefReady(true),
     )
   }, [seenOnAccount, getToken])
@@ -433,6 +591,13 @@ export default function EditorPage({ start, preview = false }: { start?: Project
     if (seenOnAccount) saveTutorialSeen(getToken).catch(() => {})
     else markTutorialSeen()
   }, [preview, briefReady, seenOnAccount, getToken])
+  // First press of the rooms button: hide the badge and save it (a preview only hides it)
+  const pressRoomsNew = useCallback(() => {
+    setRoomsNewOpen(false)
+    if (preview) return
+    if (seenOnAccount) saveRoomsNewSeen(getToken).catch(() => {})
+    else markRoomsNewSeen()
+  }, [preview, seenOnAccount, getToken])
   // the Step 3 tip ("Make things happen"): only opened from "?" → Make it react, never on its own
   const [reactionsTipOpen, setReactionsTipOpen] = useState(false)
   const closeReactionsTip = useCallback(() => setReactionsTipOpen(false), [])
@@ -553,7 +718,18 @@ export default function EditorPage({ start, preview = false }: { start?: Project
 
   // the browser's media library feeds the panel's picture and video pickers
   const mediaLibrary = useLocalMediaLibrary()
-  const mediaChoices = mediaLibrary.map(choiceFor)
+  // YouTube links are named after their videos (youtubeTitles.ts), new ones and old ones alike
+  useYouTubeTitles(mediaLibrary)
+  // how many things in this project show each picture or video (a card's media, a video), for the picker's remove warning
+  const mediaUses = new Map<string, number>()
+  for (const room of project.scenes) {
+    for (const object of room.objects) {
+      const ids = new Set((object.attachments ?? []).map((item) => (item.kind === 'text' ? item.presentation.media?.assetId : item.kind === 'video' || item.kind === 'image' ? item.assetId : undefined)))
+      ids.forEach((id) => { if (id) mediaUses.set(id, (mediaUses.get(id) ?? 0) + 1) })
+    }
+  }
+  // the ones added in the editor (not the admin's library) can be removed from the picker
+  const mediaChoices = mediaLibrary.map((entry) => ({ ...choiceFor(entry), removable: entry.addedBy === 'editor', usedOn: mediaUses.get(entry.id) ?? 0 }))
 
   // what each step still needs, for its green tick and for where a step click goes
   const roomRules = (project.rules ?? []).filter((rule) => scene.objects.some((object) => object.id === rule.objectId))
@@ -662,7 +838,7 @@ export default function EditorPage({ start, preview = false }: { start?: Project
   const makeZoneReaction = () => {
     const thingId = panelZone?.objectIds?.[0] // reactions belong to a thing, so use the first thing the zone wraps
     if (!panelZone || !thingId) {
-      showToast('Wrap something in this zone first, then add a reaction.')
+      showToast('Wrap something in this zone first, then add a reaction.', 'warn')
       return
     }
     selectOnly(thingId)
@@ -691,77 +867,13 @@ export default function EditorPage({ start, preview = false }: { start?: Project
   const triedRule = tryIt ? (project.rules ?? []).find((rule) => rule.id === tryIt.ruleId) : undefined
   const triedReaction = tryIt && triedRule ? { objectId: tryIt.objectId, rule: triedRule, shows: tryIt.shows, pose: tryIt.pose, cover: tryIt.cover } : undefined
 
-  // a thing dragged too far for its zone leaves it (dropStrays in zoneOperations.ts): say so, and how to get it back
-  const lastZonesRef = useRef(scene.zones)
-  useEffect(() => {
-    const before = lastZonesRef.current ?? []
-    lastZonesRef.current = scene.zones
-    const left = new Map<string, string[]>() // thing name → zones it left
-    for (const old of before) {
-      const now = (scene.zones ?? []).find((zone) => zone.id === old.id)
-      if (!now) continue // a deleted zone, or another room
-      for (const id of old.objectIds ?? []) {
-        const thing = scene.objects.find((object) => object.id === id)
-        if (thing && !now.objectIds?.includes(id)) left.set(thing.name, [...(left.get(thing.name) ?? []), now.name])
-      }
-    }
-    if (left.size > 0) showToast(`${[...left].map(([thing, zones]) => `${thing} left ${zones.join(' and ')}`).join(', ')} (too far away). Undo to put it back.`)
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [scene.zones])
-
-  // Things in this room: a thing is listed under the smallest zone around it, and a zone under the zone around it, like folders
-  const zoneOfThing = (objectId: string) => (scene.zones ?? []).filter((zone) => zone.objectIds?.includes(objectId)).sort((a, b) => (a.objectIds?.length ?? 0) - (b.objectIds?.length ?? 0))[0]
-  const isInnerZone = (zoneId: string) => (scene.zones ?? []).some((zone) => zone.zoneIds?.includes(zoneId))
-  const toggleZoneFold = (zoneId: string) => setFoldedZoneIds((ids) => ids.includes(zoneId) ? ids.filter((id) => id !== zoneId) : [...ids, zoneId])
-  const thingRows = buildSceneTree(scene.objects)
-  // one thing's row; under a zone it gets the zone's line down its left side, as in the prototype (`zoneDepth`: how many zones it's in)
-  const thingRow = (row: SceneTreeRow, zoneDepth: number) => (
-    <div key={row.object.id} className={[row.object.id === selectedId ? 'tree-item selected' : pickedIds.includes(row.object.id) ? 'tree-item picked' : 'tree-item', zoneDepth > 0 && 'in-zone'].filter(Boolean).join(' ')} style={{ paddingLeft: row.depth * 16, ...inZoneStyle(zoneDepth) }}>
-      <div className="tree-indent-controls">
-        <button className="tree-indent-btn" title="Outdent" disabled={row.object.parentId === undefined} onClick={() => outdentObject(row.object.id)}>⇤</button>
-        <button className="tree-indent-btn" title="Indent under previous sibling" disabled={previousSibling(scene.objects, row.object.id) === null} onClick={() => indentObject(row.object.id)}>⇥</button>
-      </div>
-      {/* tick to pick more than one thing, e.g. to wrap them in one zone */}
-      <input type="checkbox" className="tree-pick" checked={pickedIds.includes(row.object.id)} onChange={() => togglePick(row.object.id)} aria-label={`Pick ${row.object.name}`} title="Pick more than one thing" />
-      <button className="tree-item-select" onClick={(event) => (event.shiftKey ? togglePick(row.object.id) : selectOnly(row.object.id))}>
-        <span className={`object-dot ${row.object.assetKind}`} /><span className="tree-name">{row.object.name}</span>
-        <span className="tree-chevron">›</span>
-      </button>
-    </div>
-  )
-
-  // each zone it's inside moves a row in a little more
-  const inZoneStyle = (zoneDepth: number): CSSProperties => (zoneDepth > 0 ? { marginLeft: zoneDepth * 10, width: `calc(100% - ${zoneDepth * 10}px)` } : {})
-  // a zone's folder row, then (unless folded) the zones inside it and its own things
-  const zoneRow = (zone: ZoneDefinition, zoneDepth: number): ReactNode => {
-    const innerZones = (scene.zones ?? []).filter((item) => zone.zoneIds?.includes(item.id))
-    const things = thingRows.filter((row) => zoneOfThing(row.object.id)?.id === zone.id)
-    const folded = foldedZoneIds.includes(zone.id)
-    const count = innerZones.length + things.length // what's directly inside, as in the prototype
-    return (
-      <Fragment key={zone.id}>
-        <div className={[zone.id === selectedZoneId ? 'tree-item selected' : 'tree-item', zoneDepth > 0 && 'in-zone'].filter(Boolean).join(' ')} style={inZoneStyle(zoneDepth)}>
-          <button className="tree-fold" onClick={() => toggleZoneFold(zone.id)} aria-expanded={!folded} aria-label={folded ? `Open ${zone.name}` : `Fold ${zone.name}`}>{folded ? <ChevronRight size={14} /> : <ChevronDown size={14} />}</button>
-          {/* tick zones (and things) then press Zone to wrap them in a bigger zone */}
-          <input type="checkbox" className="tree-pick" checked={pickedZoneIds.includes(zone.id)} onChange={() => togglePickZone(zone.id)} aria-label={`Pick ${zone.name}`} title="Pick to put inside a bigger zone" />
-          <button className="tree-item-select" onClick={() => selectZone(zone.id)}>
-            <span className="object-dot zone" /><span className="tree-name">{zone.name}</span>
-            <span className="tree-count" title={`${count} inside this zone`}>{count}</span>
-            {zone.locked && <Lock size={11} aria-label="Locked by your teacher" />}
-            <span className="tree-chevron">›</span>
-          </button>
-        </div>
-        {!folded && innerZones.map((inner) => zoneRow(inner, zoneDepth + 1))}
-        {!folded && things.map((row) => thingRow(row, zoneDepth + 1))}
-      </Fragment>
-    )
-  }
+  // a thing dragged too far for its zone leaves it (dropStrays): describeEdit says so in that edit's own message
 
   // a card the teacher assigned, clicked in the mission brief: go to its thing, on Info
   const openCardTask = (objectId: string) => {
     const room = project.scenes.find((item) => item.objects.some((object) => object.id === objectId))
     if (!room) return
-    if (room.id !== scene.id) commit('Select scene', selectEditorScene(project, room.id).project)
+    if (room.id !== scene.id) commit('Went to another room', selectEditorScene(project, room.id).project)
     openTab(2)
     setSelectedId(objectId)
     setFocusRequest((count) => count + 1)
@@ -780,10 +892,138 @@ export default function EditorPage({ start, preview = false }: { start?: Project
     if (step !== 1) goToStep(1)
     setSelectedId(null)
   }
-  // a catalogue click: onto the picked spot if there is one, swapping out what stands there. The
-  // spot stays picked, so the student can try one thing after another until × or a click away.
+  // PLACING: a catalogue click picks the thing up; it follows the pointer over the room (Viewport,
+  // green where it fits, red in front of a door) until a click on the floor puts it down. Esc, ×
+  // or a second click on the same card lets go. `ghost` is the thing as it would be made.
+  const [placing, setPlacing] = useState<{ asset: Parameters<typeof addObject>[0]; ghost: SceneObject } | null>(null)
+  // how far the thing being placed is turned (radians), so it can be fitted against a wall before it
+  // is put down: R turns it clockwise, E anticlockwise (seen from above); a tap is a 45° step,
+  // holding the key turns it smoothly.
+  // A ref, not state: the Viewport reads it every frame, so a smooth turn doesn't re-render the
+  // page 60 times a second. Kept from one thing to the next, so a row of things along a wall all
+  // face the same way.
+  const placingTurnRef = useRef(0)
+  // stable (they only touch the ref), so the R handler below needn't be set up again on every render
+  const turnPlacingBy = useCallback((radians: number) => {
+    placingTurnRef.current = (((placingTurnRef.current + radians) % (Math.PI * 2)) + Math.PI * 2) % (Math.PI * 2)
+  }, [])
+  const turnPlacing = useCallback((direction: 1 | -1) => turnPlacingBy(direction * PLACING_TURN_STEP), [turnPlacingBy])
+  // a catalogue click: onto the picked spot if there is one, swapping out what stands there (the
+  // spot stays picked, so the student can try one thing after another until × or a click away);
+  // otherwise it is picked up to be placed
   const placeFromCatalogue = (asset: Parameters<typeof addObject>[0]) => {
-    addObject(asset, pickedSpot?.position, onPickedSpot?.id)
+    if (pickedSpot) {
+      addObject(asset, pickedSpot.position, onPickedSpot?.id)
+      return
+    }
+    if (placing?.asset.assetId === asset.assetId) {
+      setPlacing(null)
+      return
+    }
+    const made = createEditorObject(project, scene.id, asset.kind, asset.assetId)
+    const ghost = made.project.scenes.find((item) => item.id === scene.id)?.objects.find((item) => item.id === made.objectId)
+    if (!ghost) return
+    setPlacing({ asset, ghost })
+  }
+  // A NEW DOOR: adding a room puts a door in each room beside it. If this room is one of them and
+  // something in it is too big to move out of that door's way, the room isn't added (the message
+  // says what to move). Otherwise those rooms are noted, and when one is open the Viewport moves
+  // anything in front of its new door out of the way (onClearDoorways). Undo takes the move back;
+  // undo again takes the room away.
+  const [doorwaysToClear, setDoorwaysToClear] = useState<string[]>([])
+  const addRoom = (cell: RoomCell, kind: EnvironmentDefinition) => {
+    const here = roomCell(project, scene)
+    const side = here ? ROOM_SIDES.find((item) => { const next = cellBeside(here, item); return next.x === cell.x && next.z === cell.z }) : undefined
+    const blockers = side ? viewportRef.current?.blockersOfNewDoor(side) ?? [] : []
+    if (blockers.length > 0) {
+      setStepNotice(blockedDoorwayMessage(blockers))
+      return
+    }
+    const beside = ROOM_SIDES.map((item) => roomAt(project, cellBeside(cell, item))?.id).filter((id): id is string => !!id)
+    addScene(cell, kind)
+    setDoorwaysToClear((current) => [...new Set([...current, ...beside])])
+  }
+  const clearDoorways = (moves: { id: string; position: [number, number, number] }[], names: string[], stuck: string[]) => {
+    setDoorwaysToClear((current) => current.filter((id) => id !== scene.id))
+    let next = moves.reduce((draft, move) => updateEditorTransform(draft, scene.id, move.id, { position: move.position }).project, project)
+    // the teacher's suggested spots too, so nothing is put on one in front of the door
+    const moved = [...names]
+    spots.forEach((spot, index) => {
+      const way = viewportRef.current?.wayOutOfDoorways(areaAround(spot.position[0], spot.position[2], SPOT_REACH))
+      if (!way || (way[0] === 0 && way[1] === 0)) return
+      next = moveSpot(next, scene.id, spot.id, way[0], way[1])
+      moved.push(`spot ${index + 1}`)
+    })
+    if (next !== project) commit('Clear the new doorway', next)
+    const message = [clearedDoorwayMessage(moved), stuck.length > 0 ? stuckDoorwayMessage(stuck) : null].filter(Boolean).join(' ')
+    if (message) setStepNotice(message)
+  }
+  const placeAt = (position: [number, number, number]) => {
+    if (!placing) return
+    addObject(placing.asset, position, undefined, placingTurnRef.current)
+    setPlacing(null)
+  }
+  // Escape lets go of the thing being placed; so does going to another room
+  useEffect(() => {
+    if (!placing) return
+    // R (clockwise) / E (anticlockwise): a tap turns it a 45° step; held past PLACING_HOLD_MS, it
+    // turns smoothly until let go. The key's own repeats (sent while it is held) are ignored, or
+    // holding it would jump in steps. One key at a time: the other is ignored while one is held.
+    let held: { key: string; direction: 1 | -1; since: number; last: number; spinning: boolean; frame: number } | null = null
+    const spin = (now: number) => {
+      if (!held) return
+      if (!held.spinning && now - held.since >= PLACING_HOLD_MS) {
+        held.spinning = true
+        held.last = now
+      }
+      if (held.spinning) {
+        turnPlacingBy(held.direction * PLACING_TURN_SPEED * ((now - held.last) / 1000))
+        held.last = now
+      }
+      held.frame = requestAnimationFrame(spin)
+    }
+    const letGo = (step: boolean) => {
+      if (!held) return
+      cancelAnimationFrame(held.frame)
+      if (step && !held.spinning) turnPlacing(held.direction) // a tap, not a hold
+      held = null
+    }
+    // which way each key turns it: three.js turns a positive angle anticlockwise, seen from above
+    const TURN_KEYS: Record<string, 1 | -1> = { r: -1, e: 1 }
+    const turnKeyOf = (event: KeyboardEvent): string | null => {
+      // not while typing in a box, and not Ctrl+R (the browser's reload)
+      const target = event.target as HTMLElement | null
+      const typing = !!target && (target.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName))
+      const key = event.key.toLowerCase()
+      return key in TURN_KEYS && !typing && !event.ctrlKey && !event.metaKey && !event.altKey ? key : null
+    }
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setPlacing(null)
+      const key = turnKeyOf(event)
+      if (!key) return
+      event.preventDefault()
+      if (event.repeat || held) return
+      const now = performance.now()
+      held = { key, direction: TURN_KEYS[key], since: now, last: now, spinning: false, frame: requestAnimationFrame(spin) }
+    }
+    const onKeyUp = (event: KeyboardEvent) => {
+      if (held && event.key.toLowerCase() === held.key) letGo(true)
+    }
+    const onBlur = () => letGo(false) // the window lost focus mid-hold: stop, no extra step
+    window.addEventListener('keydown', onKeyDown)
+    window.addEventListener('keyup', onKeyUp)
+    window.addEventListener('blur', onBlur)
+    return () => {
+      letGo(false)
+      window.removeEventListener('keydown', onKeyDown)
+      window.removeEventListener('keyup', onKeyUp)
+      window.removeEventListener('blur', onBlur)
+    }
+  }, [placing, turnPlacing, turnPlacingBy])
+  const [placingSceneId, setPlacingSceneId] = useState(scene.id)
+  if (placingSceneId !== scene.id) {
+    setPlacingSceneId(scene.id)
+    setPlacing(null)
   }
   // where these things stand and how much room a round dome over them needs, measured from the room's floor
   const measureFromFloor = (ids: readonly string[]) => {
@@ -795,25 +1035,30 @@ export default function EditorPage({ start, preview = false }: { start?: Project
   // wraps these things (and these zones) in a new zone, or selects the zone they already have, without a message; one undo step
   const wrapThings = (ids: string[], zoneIds: string[] = []) => {
     const existing = findZoneWrapping(project, scene.id, ids)
-    if (existing) {
-      selectZone(existing.id) // already wrapped: just show its zone, no new one
+    if (existing) { // already wrapped: show its zone, no new one
+      selectZone(existing.id)
+      showToast(`${existing.name} already holds just these. Pick another zone or thing to put them in a bigger zone together.`, 'warn')
       return
     }
     const footprint = measureFromFloor(ids)
     if (!footprint) {
-      setStepNotice('Wait a moment for everything to finish loading, then press Zone again.')
+      showToast('Wait a moment for everything to finish loading, then press Zone again.', 'warn')
+      return
+    }
+
+    const biggest = ZONE_SIZES[ZONE_SIZES.length - 1]
+    if (footprint.across > biggest.across) { // even Extra big can't cover them, so no zone is made
+      showToast(`Those are too far apart for one zone (${biggest.label} is about ${biggest.across} m across). Move them closer, then press Zone again.`, 'warn')
       return
     }
     const result = wrapZone(project, { sceneId: scene.id, zoneId: `zone-${Date.now()}`, objectIds: ids, zoneIds, footprint }) // ids made the same way as makeObject's
-    commit('Wrap in a zone', result.project)
-    selectZone(result.zone.id) // also clears the picks
+    commit('Made a zone', result.project)
+    selectZone(result.zone.id, ids) // its things stay picked, as for any selected zone
   }
   // the Zone button: wraps the picked things, or explains how to pick them
   const wrapInZone = (button: HTMLElement) => {
-    const zoneIds = pickedZoneIds.filter((id) => (scene.zones ?? []).some((zone) => zone.id === id)) // only zones still in this room
-    const inPickedZones = (scene.zones ?? []).filter((zone) => zoneIds.includes(zone.id)).flatMap((zone) => zone.objectIds ?? [])
-    const ids = [...new Set([...pickedIds, ...inPickedZones])].filter((id) => scene.objects.some((object) => object.id === id)) // the picked things and every thing in the picked zones, still in this room
-    if (ids.length === 0 && selectedZoneId) return // a zone is already showing, so there is nothing new to wrap or explain
+    const ids = pickedIds.filter((id) => scene.objects.some((object) => object.id === id)) // the picked things still in this room (a picked zone's things are among them)
+    if (ids.length === 0 && selectedZoneId) return // a zone with no things is showing, so there is nothing new to wrap or explain
     if (ids.length === 0) {
       // the very first press shows the Zones tip; every press after that shows the bubble
       if (!preview && !zonesTipSeen()) { markZonesTipSeen(); setZonesTipOpen(true); return }
@@ -821,8 +1066,15 @@ export default function EditorPage({ start, preview = false }: { start?: Project
       setZoneHintAt({ x: box.left + box.width / 2, y: box.top }) // the bubble floats just above the Zone button
       return
     }
+
     setZoneHintAt(null)
-    wrapThings(ids, zoneIds)
+    // any zone whose things are all picked goes in whole, so it nests like the prototype; that includes a
+    // locked zone (it isn't changed, just wrapped). Only the outermost of them: the inner ones come inside.
+    const picked = new Set(ids)
+    const whole = (scene.zones ?? []).filter((zone) => zone.objectIds && zone.objectIds.length > 0 && zone.objectIds.every((id) => picked.has(id)))
+    const insideOf = (inner: string, outer: string): boolean => (scene.zones ?? []).find((zone) => zone.id === outer)?.zoneIds?.some((id) => id === inner || insideOf(inner, id)) ?? false
+    const outermost = whole.filter((zone) => !whole.some((other) => other.id !== zone.id && insideOf(zone.id, other.id))).map((zone) => zone.id)
+    wrapThings(ids, outermost) // the same things as one zone already holds: refused there, with a message
   }
   // things in this room that no zone wraps yet
   const unzoned = scene.objects.filter((object) => !(scene.zones ?? []).some((zone) => zone.objectIds?.includes(object.id)))
@@ -840,16 +1092,17 @@ export default function EditorPage({ start, preview = false }: { start?: Project
   const renameSelectedZone = (name: string) => {
     const trimmed = name.trim()
     if (!selectedZone || zoneLocked || !trimmed || trimmed === selectedZone.name) return
-    commit('Rename zone', renameZone(project, scene.id, selectedZone.id, trimmed).project)
+    commit('Renamed a zone', renameZone(project, scene.id, selectedZone.id, trimmed).project)
   }
   const resizeSelectedZone = (size: ZoneSize) => {
     if (!selectedZone || zoneLocked) return
-    commit('Resize zone', resizeZone(project, scene.id, selectedZone.id, size).project)
+    commit('Resized a zone', resizeZone(project, scene.id, selectedZone.id, size).project)
   }
   const removeSelectedZone = () => {
     if (!selectedZone || zoneLocked) return
-    commit('Delete zone', removeZone(project, scene.id, selectedZone.id))
+    commit('Deleted a zone', removeZone(project, scene.id, selectedZone.id))
     setSelectedZoneId(null)
+    setPickedIds([]) // its things were picked because it was selected
   }
   // which sizes − and + may step to: never smaller than the things' floor footprint, never wider than the room
   const zoneFit = panelZone?.objectIds ? measureFromFloor(panelZone.objectIds) : null
@@ -859,7 +1112,7 @@ export default function EditorPage({ start, preview = false }: { start?: Project
   // the doors in this room, and going to a room (from its door or the rooms pop-up)
   const roomDoors = useMemo(() => doorsFor(project, scene), [project, scene])
   const openRoom = (id: string) => {
-    commit('Select scene', selectEditorScene(project, id).project)
+    commit('Went to another room', selectEditorScene(project, id).project)
     setSelectedId(null)
   }
   // a picked spot belongs to its room: changing rooms lets it go
@@ -872,15 +1125,10 @@ export default function EditorPage({ start, preview = false }: { start?: Project
     return () => window.clearTimeout(timer)
   }, [stepNotice])
 
-  // the saved pop-up goes after a moment; a new save restarts it
-  useEffect(() => {
-    if (!toast) return
-    const timer = window.setTimeout(() => setToast(null), 2600)
-    return () => window.clearTimeout(timer)
-  }, [toast])
-
   return (
     <main className="app-shell">
+      {/* phone portrait only (responsive.css): asks to turn the device sideways */}
+      <div className="rotate-notice" role="status"><RotateCwSquare size={56} strokeWidth={1.75} aria-hidden="true" /><strong>Turn your device sideways to build</strong><span>The editor needs a wider screen.</span></div>
       <header className="topbar">
         {/* project name + room; opens "Your rooms" (SceneRoomPopUp, at the end of this file) */}
         <SceneRoomPopUp
@@ -888,10 +1136,15 @@ export default function EditorPage({ start, preview = false }: { start?: Project
           roomKinds={roomKinds}
           fromTeacher={limitRooms}
           onSelectScene={openRoom}
-          onAddRoom={addScene}
+          onAddRoom={addRoom}
           onDeleteRoom={removeScene}
           onRenameRoom={renameScene}
           onSetSurfaces={setSceneSurfaces}
+          onSetLight={setSceneLight}
+          onSetSky={setSceneSky}
+          onSetMusic={setRoomMusic}
+          showNew={roomsNewOpen}
+          onNewSeen={pressRoomsNew}
           onMoveRoomTo={moveRoomTo}
           onSetTour={setSceneTour}
         />
@@ -1017,12 +1270,19 @@ export default function EditorPage({ start, preview = false }: { start?: Project
               sceneId={scene.id}
               environmentId={scene.environmentId}
               surfaces={scene.surfaces}
+              light={scene.light}
+              sky={scene.sky}
               startCamera={scene.startCamera}
               cameraMode={cameraMode}
               resetToken={resetToken}
               syncToken={syncToken}
               markers={sceneMarkers}
               onPick={spots.length > 0 ? pickSpot : undefined}
+              placing={placing?.ghost ?? null} // the catalogue thing following the pointer
+              placingTurn={placingTurnRef}
+              onPlace={placeAt}
+              clearDoorways={doorwaysToClear.includes(scene.id)} // a room was just added beside this one
+              onClearDoorways={clearDoorways}
               // a door on the wall to a room beside this one: clicking it (or its label) opens that room
               doors={roomDoors}
               onDoor={openRoom}
@@ -1076,6 +1336,12 @@ export default function EditorPage({ start, preview = false }: { start?: Project
               <Plus size={18} /> Add things
             </button>
           )}
+          {/* phone landscape only (responsive.css): opens the catalogue sheet on step 1 */}
+          {step === 1 && (
+            <button type="button" className="add-things catalogue-sheet-toggle" aria-expanded={catalogueSheetOpen} onClick={() => { setThingsOpen(false); setCatalogueSheetOpen((open) => !open) }}>
+              <Plus size={18} /> Add things
+            </button>
+          )}
 
           {/* Top-right: view angles; the OctaOrb column starts below them (overlayInsetTop) */}
           <div className="floating-controls top-right">
@@ -1084,6 +1350,13 @@ export default function EditorPage({ start, preview = false }: { start?: Project
               {VIEW_PRESETS.map(({ preset, label }) => (
                 <button key={preset} className={cameraMode === 'orbit' && activeViewPreset === preset ? 'float-button active' : 'float-button'} disabled={cameraMode !== 'orbit'} onClick={() => viewportRef.current?.setViewPreset(preset)}>{label}</button>
               ))}
+              {/* phone landscape only (responsive.css): the same views as one dropdown */}
+              <label className="float-select view-select">
+                <select aria-label="View" value={cameraMode === 'orbit' ? activeViewPreset ?? '' : ''} disabled={cameraMode !== 'orbit'} onChange={(event) => { if (event.target.value) viewportRef.current?.setViewPreset(event.target.value as ViewPreset) }}>
+                  <option value="" disabled>View</option>
+                  {VIEW_PRESETS.map(({ preset, label }) => <option key={preset} value={preset}>{label}</option>)}
+                </select>
+              </label>
             </div>
           </div>
           {/* Bottom-left: "Things in this room" (folded until clicked). The list is the old Scene
@@ -1091,19 +1364,123 @@ export default function EditorPage({ start, preview = false }: { start?: Project
               when it is added (the "+" in "Your rooms"), not changed afterwards. */}
           <div className="floating-controls bottom-left">
             <div className="float-group things-in-room">
-              <button className="float-button things-toggle" aria-expanded={thingsOpen} onClick={() => setThingsOpen((open) => !open)}>
-                Things in this room · {scene.objects.length + (scene.zones ?? []).length}{step === 2 && reactable.length > 0 && <em className="things-info-count">{withInfo} with info</em>}{pickedIds.length + pickedZoneIds.length > 1 && <em className="things-picked-count">{pickedIds.length + pickedZoneIds.length} picked</em>}<span>{thingsOpen ? '▾' : '▴'}</span>
+              <button className="float-button things-toggle" aria-expanded={thingsOpen} onClick={() => { setCatalogueSheetOpen(false); setThingsOpen((open) => !open) }}>
+                Things in this room · {scene.objects.length + (scene.zones ?? []).length}{step === 2 && reactable.length > 0 && <em className="things-info-count">{withInfo} with info</em>}{pickedIds.length > 1 && <em className="things-picked-count">{pickedIds.length} picked</em>}<ChevronDown className={thingsOpen ? 'things-toggle-chevron open' : 'things-toggle-chevron'} size={16} strokeWidth={2.6} aria-hidden="true" />
               </button>
               {thingsOpen && <div className="tree-list">
-                {scene.objects.length === 0 ? <div className="empty-state">Your scene is quiet.<br /><span>Place an asset to begin.</span></div> : thingRows.filter((row) => !zoneOfThing(row.object.id)).map((row) => thingRow(row, 0))}
-                {/* each zone is a folder, with the zones and things inside it under it, as in the prototype */}
-                {(scene.zones ?? []).filter((zone) => !isInnerZone(zone.id)).map((zone) => zoneRow(zone, 0))}
+                {scene.objects.length === 0 && (scene.zones ?? []).length === 0
+                  ? <div className="empty-state">Your scene is quiet.<br /><span>Place an asset to begin.</span></div>
+                  : buildThingsList(scene.objects, scene.zones ?? [], collapsedZoneIds).map((row) => {
+                    if (row.kind === 'zone') {
+                      const { zone } = row
+                      return (
+                        <div
+                          key={zone.id}
+                          className={['tree-item zone-row', row.zoneLines.some((line) => line.edge !== 'start') ? 'zone-nested' : '', zone.id === selectedZoneId ? 'selected' : '', dropTarget?.kind === 'zone' && dropTarget.id === zone.id ? 'drop-inside' : ''].filter(Boolean).join(' ')}
+                          // a zone inside a zone sits one step further in, like a folder inside a folder
+                          style={{ paddingLeft: row.depth * 14, '--row-indent': `${row.depth * 14}px` } as CSSProperties}
+                          // a thing dragged onto a zone's row goes into that zone
+                          onDragOver={(event) => {
+                            if (!draggedId || zoneWrapping(scene.objects, scene.zones ?? [], draggedId)?.id === zone.id) return // already in it (an outer zone can still take a thing out of an inner one)
+                            if (zoneChangeBlocked(scene.objects, scene.zones ?? [], draggedId, zone.id, zoneLockedForMe) || parentFixed(draggedId, null)) { if (dropTarget?.id === zone.id) setDropTarget(null); return }
+                            event.preventDefault()
+                            event.dataTransfer.dropEffect = 'move'
+                            if (dropTarget?.id !== zone.id) setDropTarget({ kind: 'zone', id: zone.id, place: 'inside', zoneId: zone.id })
+                          }}
+                          onDragLeave={(event) => {
+                            if (!event.currentTarget.contains(event.relatedTarget as Node | null) && dropTarget?.id === zone.id) setDropTarget(null)
+                          }}
+                          onDrop={(event) => {
+                            event.preventDefault()
+                            if (draggedId && dropTarget?.id === zone.id) applyRowDrop(draggedId, dropTarget)
+                            endRowDrag()
+                          }}
+                        >
+                          {renderZoneLines(row.zoneLines)}
+                          <button
+                            type="button"
+                            className={row.open ? 'tree-fold open' : 'tree-fold'}
+                            onClick={() => setCollapsedZoneIds((ids) => { const next = new Set(ids); if (next.has(zone.id)) next.delete(zone.id); else next.add(zone.id); return next })}
+                            aria-expanded={row.open}
+                            aria-label={row.open ? `Fold ${zone.name}` : `Open ${zone.name}`}
+                          ><ChevronDown size={14} strokeWidth={2.6} /></button>
+                          {/* tick zones (and things) then press Zone to wrap them in a bigger zone */}
+                          {/* a locked zone can be opened (read-only) but not picked; a free zone has no things to pick */}
+                          {zoneLockedForMe(zone) || !zone.objectIds?.length
+                            ? <span className="tree-pick-spacer" />
+                            : <input type="checkbox" className="tree-pick" checked={pickedZoneIds.includes(zone.id)} onChange={() => togglePickZone(zone.id)} aria-label={`Pick ${zone.name}`} title="Pick this zone's things, to put them inside a bigger zone" />}
+                          <button className="tree-item-select" onClick={(event) => { if (!event.shiftKey) selectZone(zone.id); else if (!zoneLockedForMe(zone)) togglePickZone(zone.id) }}>
+                            <span className="object-dot zone" /><span className="tree-name">{zone.name}</span>
+                            {row.count > 0 && <span className="tree-count" title={`${row.count} inside this zone`}>{row.count}</span>}
+                          </button>
+                          {renderRowLock(zone, () => commit(zone.ownLock ? 'Unlocked a zone' : 'Locked a zone', toggleZoneOwnLock(project, scene.id, zone.id)))}
+                        </div>
+                      )
+                    }
+                    const { object } = row
+                    return (
+                      <div
+                        key={object.id}
+                        className={['tree-item', row.zoneId ? 'in-zone' : '', object.id === selectedId ? 'selected' : pickedIds.includes(object.id) ? 'picked' : '', object.id === draggedId ? 'dragging' : '', dropTarget?.id === object.id ? `drop-${dropTarget.place}` : ''].filter(Boolean).join(' ')}
+                        style={{ paddingLeft: row.depth * 14, '--row-indent': `${row.depth * 14}px` } as CSSProperties}
+                        // drag this row onto another thing to make it that thing's child; a locked thing can still change zones and order
+                        draggable
+                        title={teacherLocked(object) || object.ownLock ? 'Locked: drag it into or out of a zone, or up and down the list' : 'Drag onto a thing or a zone to put it inside, or between things to take it out'}
+                        onDragStart={(event) => {
+                          event.dataTransfer.effectAllowed = 'move'
+                          event.dataTransfer.setData('application/x-vthere-thing', object.id) // not 'Files', so the file-drop guard leaves it alone
+                          setDraggedId(object.id)
+                        }}
+                        onDragEnd={endRowDrag}
+                        onDragOver={(event) => {
+                          if (!draggedId) return
+                          // top 30% of the row: the line above it; bottom 30%: the line below; the middle: inside it
+                          const box = event.currentTarget.getBoundingClientRect()
+                          const y = (event.clientY - box.top) / box.height
+                          const zones = scene.zones ?? []
+                          // the zone it would end up in: beside one of a zone's own things = that zone; inside a thing or anywhere else = none
+                          const zoneFor = (place: RowDropPlace) => (place !== 'inside' && object.parentId === undefined && row.zoneId ? row.zoneId : null)
+                          const ok = (place: RowDropPlace) => (place === 'inside' ? canNestUnder(scene.objects, draggedId, object.id) : canPlaceBeside(scene.objects, draggedId, object.id))
+                            && !parentFixed(draggedId, place === 'inside' ? object.id : object.parentId ?? null)
+                            && zoneChangeBlocked(scene.objects, zones, draggedId, zoneFor(place), zoneLockedForMe) === null
+                          const wanted: RowDropPlace = y < 0.3 ? 'before' : y > 0.7 ? 'after' : 'inside'
+                          // not allowed where the pointer is: try the other kind (e.g. over its own parent: only the lines)
+                          const fallback: RowDropPlace = wanted === 'inside' ? (y < 0.5 ? 'before' : 'after') : 'inside'
+                          const place = ok(wanted) ? wanted : ok(fallback) ? fallback : null
+                          if (!place) { if (dropTarget?.id === object.id) setDropTarget(null); return } // no drop here: the browser shows "not allowed"
+                          event.preventDefault() // lets the drop happen
+                          event.dataTransfer.dropEffect = 'move'
+                          if (dropTarget?.id !== object.id || dropTarget.place !== place) setDropTarget({ kind: 'object', id: object.id, place, zoneId: zoneFor(place) })
+                        }}
+                        onDragLeave={(event) => {
+                          // leaving for one of the row's own buttons isn't leaving the row
+                          if (!event.currentTarget.contains(event.relatedTarget as Node | null) && dropTarget?.id === object.id) setDropTarget(null)
+                        }}
+                        onDrop={(event) => {
+                          event.preventDefault()
+                          if (draggedId && dropTarget?.id === object.id) applyRowDrop(draggedId, dropTarget)
+                          endRowDrag()
+                        }}
+                      >
+                        {renderZoneLines(row.zoneLines)}
+                        {/* tick to pick more than one thing, e.g. to wrap them in one zone; locked things too */}
+                        <input type="checkbox" className="tree-pick" checked={pickedIds.includes(object.id)} onChange={() => togglePick(object.id)} aria-label={`Pick ${object.name}`} title="Pick more than one thing" />
+                        <button className="tree-item-select" onClick={(event) => (event.shiftKey ? togglePick(object.id) : selectOnly(object.id))}>
+                          <span className={`object-dot ${object.assetKind}`} /><span className="tree-name">{object.name}</span>
+                          {/* step 2 (Add info): a tick once it has a fact card */}
+                        </button>
+                        {renderRowLock(object, () => commit(object.ownLock ? 'Unlocked a thing' : 'Locked a thing', toggleObjectOwnLock(project, scene.id, object.id)))}
+                      </div>
+                    )
+                  })}
               </div>}
             </div>
           </div>
 
           {/* Bottom-right: zoom, walls, framing, and the settings menu opening above them */}
-          <div className="floating-controls bottom-right" ref={advancedMenuRef}>
+          <div className={cameraMenuOpen ? 'floating-controls bottom-right camera-menu-open' : 'floating-controls bottom-right'} ref={advancedMenuRef}>
+            {/* what the last few edits did, docked right above the bar */}
+            <ActionMessages messages={actionMessages.messages} />
             {advancedMenuOpen && (
               <div className="float-group float-menu">
                 <span className="float-menu-label">Camera</span>
@@ -1125,6 +1502,25 @@ export default function EditorPage({ start, preview = false }: { start?: Project
                 </div>
               </div>
             )}
+            {/* the dark step notice: just above the controls below */}
+            {placing ? (
+              <div className="step-notice" role="status">
+                Click the floor to place the {placing.asset.label}. Green fits; red is kept clear for a door. R / E to turn (hold to turn smoothly), Esc to cancel.
+                <button onClick={() => setPlacing(null)} aria-label="Stop placing">×</button>
+              </div>
+            ) : pickedSpot ? (
+              <div className="step-notice" role="status">
+                Spot {spots.indexOf(pickedSpot) + 1}{pickedSpot.text ? ` · ${pickedSpot.text}` : ''}: {onPickedSpot
+                  ? `pick something from the catalogue to swap the ${onPickedSpot.name}.`
+                  : 'pick something from the catalogue to put here.'}
+                <button onClick={() => setPickedSpotId(null)} aria-label="Let go of this spot">×</button>
+              </div>
+            ) : stepNotice && (
+              <div className="step-notice" role="status">
+                {stepNotice}
+                <button onClick={() => setStepNotice(null)} aria-label="Dismiss">×</button>
+              </div>
+            )}
             <div className="float-group">
               <button className="float-button icon" disabled={cameraMode !== 'orbit'} onClick={() => viewportRef.current?.zoomBy(0.8)} title="Zoom in">+</button>
               <button className="float-button icon" disabled={cameraMode !== 'orbit'} onClick={() => viewportRef.current?.zoomBy(1.25)} title="Zoom out">−</button>
@@ -1141,19 +1537,18 @@ export default function EditorPage({ start, preview = false }: { start?: Project
                 Snap
               </button>
               <button className="float-button" onClick={() => setWalls(NEXT_WALL_CUT[walls])} title="Cut the room's walls down so you can see inside">Walls: {WALL_CUT_LABEL[walls]}</button>
-              <button className="float-button" disabled={!selected || cameraMode !== 'orbit'} onClick={() => viewportRef.current?.focusSelected()} title="Frame the selected object">◎ Focus <kbd>F</kbd></button>
+              <button className="float-button" disabled={!selected || cameraMode !== 'orbit'} onClick={() => viewportRef.current?.focusSelected()} title="Frame the selected object"><LocateFixed size={15} strokeWidth={2.2} aria-hidden="true" /> Focus <kbd>F</kbd></button>
               <button className="float-button" disabled={cameraMode !== 'orbit'} onClick={() => viewportRef.current?.frameAll()} title="Frame the whole room">⛶ Whole room <kbd>H</kbd></button>
               <button className={advancedMenuOpen ? 'float-button icon active' : 'float-button icon'} onClick={() => setAdvancedMenuOpen((open) => !open)} title="View settings: camera, layout and overlays" aria-label="View settings" aria-expanded={advancedMenuOpen}><Settings size={17} /></button>
+            </div>
+            {/* only shown by the tablet/phone CSS when the room is narrow: opens the buttons above */}
+            <div className="float-group camera-menu-toggle">
+              <button className={cameraMenuOpen ? 'float-button icon active' : 'float-button icon'} onClick={() => setCameraMenuOpen((open) => !open)} title="Camera controls" aria-label="Camera controls" aria-expanded={cameraMenuOpen}><SlidersHorizontal size={17} /></button>
             </div>
           </div>
           </div>
           <div className="stage-footer">{cameraMode === 'walk' ? <><span><kbd>Drag</kbd> look around</span><span><kbd>WASD</kbd> walk</span><span><kbd>Click</kbd> select</span></> : <><span><kbd>Click</kbd> select</span><span><kbd>Drag</kbd> move / gizmo handle</span><span><kbd>Esc</kbd> clear selection</span></>}<span className="stage-footer-hint">{viewportHintText(cameraMode, true, shownGizmo)}</span></div>
         </section>
-        {toast && (
-          <div className="save-toast" role="status" key={toast.key}>
-            <Check size={16} strokeWidth={3} /> {toast.text}
-          </div>
-        )}
         {/* nothing picked when Zone was pressed: a bubble just above the button */}
         {zoneHintAt && (
           <div className="zone-hint" role="status" style={{ left: zoneHintAt.x, top: zoneHintAt.y }}>
@@ -1176,34 +1571,30 @@ export default function EditorPage({ start, preview = false }: { start?: Project
             <button className="sent-back-chip" onClick={() => setSentBackOpen(true)}>Teacher's comment</button>
           )
         )}
-        {pickedSpot ? (
-          <div className="step-notice" role="status">
-            Spot {spots.indexOf(pickedSpot) + 1}{pickedSpot.text ? ` · ${pickedSpot.text}` : ''}: {onPickedSpot
-              ? `pick something from the catalogue to swap the ${onPickedSpot.name}.`
-              : 'pick something from the catalogue to put here.'}
-            <button onClick={() => setPickedSpotId(null)} aria-label="Let go of this spot">×</button>
-          </div>
-        ) : stepNotice && (
-          <div className="step-notice" role="status">
-            {stepNotice}
-            <button onClick={() => setStepNotice(null)} aria-label="Dismiss">×</button>
-          </div>
-        )}
         {/* clicking a thing opens the panel on the tab of the step being worked on; it slides open
             and shut (styles.css) and stays mounted while shut so it can slide */}
-        {(panelObject || panelZone) && <aside className={selected || selectedZone ? 'inspector-popup open' : 'inspector-popup'} inert={!selected && !selectedZone}>
+        {(panelObject || panelZone) && <aside className={[selected || selectedZone ? 'inspector-popup open' : 'inspector-popup', foldedPanelId !== null && foldedPanelId === (selectedId ?? selectedZoneId) ? 'folded' : ''].filter(Boolean).join(' ')} inert={!selected && !selectedZone}>
+          {/* tablet portrait only (responsive.css): folds the bottom sheet down and up again */}
+          <button type="button" className="sheet-handle" aria-label="Fold the panel down or open it" onClick={() => setFoldedPanelId((id) => (id !== null && id === (selectedId ?? selectedZoneId) ? null : selectedId ?? selectedZoneId))}><GripHorizontal size={22} aria-hidden="true" /></button>
           {panelZone ? (
             <ZonePanel
               key={`${panelZone.id}:${panelZone.name}`} // a fresh name box after a save or an undo
               name={panelZone.name}
-              around={[
-                ...(scene.zones ?? []).filter((zone) => panelZone.zoneIds?.includes(zone.id)).map((zone) => ({ id: zone.id, name: zone.name, isZone: true })), // the zones inside it first, as in the prototype
-                ...(panelZone.objectIds ?? []).flatMap((id) => scene.objects.filter((object) => object.id === id).map((object) => ({ id: object.id, name: object.name }))),
-              ]}
+              around={(() => {
+                // what it holds, as the list shows it (zoneNesting): the zones inside it first, as in
+                // the prototype, then every thing in it, children of its things included
+                const nesting = zoneNesting(scene.objects, scene.zones ?? [])
+                const held = nesting.holds(panelZone)
+                return [
+                  ...nesting.innerOf(panelZone.id).map((zone) => ({ id: zone.id, name: zone.name, isZone: true })),
+                  ...scene.objects.filter((object) => held.has(object.id)).map((object) => ({ id: object.id, name: object.name })),
+                ]
+              })()}
               size={panelZone.size ? zoneSizeInfo(panelZone.size) : null}
               canBigger={zoneSteps.bigger !== null}
               canSmaller={zoneSteps.smaller !== null}
               locked={zoneLocked}
+              onUnlock={panelZone.ownLock && !teacherLocked(panelZone) ? () => commit('Unlocked a zone', toggleZoneOwnLock(project, scene.id, panelZone.id)) : undefined}
               onRename={renameSelectedZone}
               onBigger={() => { if (zoneSteps.bigger) resizeSelectedZone(zoneSteps.bigger) }}
               onSmaller={() => { if (zoneSteps.smaller) resizeSelectedZone(zoneSteps.smaller) }}
@@ -1243,11 +1634,13 @@ export default function EditorPage({ start, preview = false }: { start?: Project
             onCopy={duplicateSelected}
             onRemove={deleteSelected}
             locked={selectedLocked}
+            onUnlock={selected?.ownLock && !teacherLocked(selected) ? () => commit('Unlocked a thing', toggleObjectOwnLock(project, scene.id, selected.id)) : undefined}
             onSpot={selectedSpot ?? undefined}
             rules={(project.rules ?? []).filter((rule) => rule.objectId === panelObject.id)}
             onAddRule={addRule}
             onUpdateRule={updateRuleById}
             onRemoveRule={removeRuleById}
+            onRuleDone={() => { endReactionStep(); showToast(`Saved ${panelObject.name}'s reaction`, 'saved') }} // picks save as they go, but only Done says so; the next reaction gets its own undo step
             makeFirst={makeFirst?.objectId === selectedId ? makeFirst.key : undefined} // selectedId is state, so no ref read
             makeFirstZone={makeFirst?.objectId === selectedId ? makeFirst.zoneId : undefined} // the zone a zone-panel request starts on
             onTryRule={tryReaction}
@@ -1273,36 +1666,40 @@ export default function EditorPage({ start, preview = false }: { start?: Project
               const added = await addLocalMediaFile(file)
               return 'error' in added ? added : choiceFor(added)
             }}
+            onRemoveMedia={(assetId) => {
+              void removeLocalMedia(assetId)
+              showToast('Removed from the library')
+            }}
             onAddMediaLink={(url) => {
               const added = addLocalMediaLink(url, 'editor')
               if ('error' in added) return added
-              showToast('Link sent to your teacher to approve')
+              showToast('Link sent to your teacher to approve', 'saved')
               return choiceFor(added)
             }}
             video={videoFor(panelObject, mediaLibrary)}
             onSaveVideo={(assetId) => {
               const result = saveObjectVideo(project, scene.id, panelObject.id, assetId)
               if (!result.ok) return result.error
-              commit('Save video', result.project)
-              showToast('Video saved')
+              commit('Saved a video', result.project) // its message says it was saved
               return null
             }}
-            onRemoveVideo={() => { commit('Remove video', removeObjectVideo(project, scene.id, panelObject.id)); showToast('Video removed') }}
+            onRemoveVideo={() => { commit('Removed a video', removeObjectVideo(project, scene.id, panelObject.id)) }}
             onSaveCard={(input) => {
               const result = saveObjectInfoCard(project, scene.id, panelObject.id, input)
               if (!result.ok) return result.error
-              commit('Save info card', result.project)
-              showToast('Fact card saved')
+              commit('Saved an info card', result.project) // its message says it was saved
               return null
             }}
-            onRemoveCard={() => { commit('Remove info card', removeObjectCard(project, scene.id, panelObject.id)); showToast('Fact card removed') }}
+            onRemoveCard={() => { commit('Removed an info card', removeObjectCard(project, scene.id, panelObject.id)) }}
           />
           )}
         </aside>}
       </div>
       {/* the catalogue slides down out of the way on steps 2-3 so the room grows into its space,
           and back up on step 1 (styles.css, .catalogue-slot); it stays mounted so it can slide */}
-      <div className={step === 1 ? 'catalogue-slot' : 'catalogue-slot closed'} inert={step !== 1}>
+      {/* phone landscape only (responsive.css): tapping outside the catalogue sheet closes it */}
+      {step === 1 && catalogueSheetOpen && <button type="button" className="catalogue-sheet-scrim" aria-label="Close the catalogue" onClick={() => setCatalogueSheetOpen(false)} />}
+      <div className={[step === 1 ? 'catalogue-slot' : 'catalogue-slot closed', catalogueSheetOpen ? 'sheet-open' : ''].filter(Boolean).join(' ')} inert={step !== 1}>
       <div className="catalogue-clip">
       <section className="catalogue" data-tour="catalogue">
         <div className="catalogue-head">
@@ -1335,11 +1732,11 @@ export default function EditorPage({ start, preview = false }: { start?: Project
                   <Search size={18} aria-hidden="true" />
                   <input aria-label="Search assets" placeholder="dinosaur, lamp, sign…" value={assetQuery} onChange={(event) => setAssetQuery(event.target.value)} />
                 </label>
-                <div className="catalogue-list" ref={catalogueListRef}>
+                <div className="catalogue-list" ref={catalogueListRef} onClick={() => setCatalogueSheetOpen(false)}>
                   {shownAssets.map((asset, index) => {
                     const Icon = catalogueIcons[asset.kind] ?? Box
                     return (
-                    <button className="asset-card" key={asset.assetId} disabled={asset.unavailable} title={asset.unavailable ? asset.detail : undefined} onClick={() => placeFromCatalogue(asset)}>
+                    <button className={placing?.asset.assetId === asset.assetId ? 'asset-card is-placing' : 'asset-card'} aria-pressed={placing?.asset.assetId === asset.assetId} key={asset.assetId} disabled={asset.unavailable} title={asset.unavailable ? asset.detail : undefined} onClick={() => placeFromCatalogue(asset)}>
                       <span className={`asset-tile ${catalogueTileColours[index % catalogueTileColours.length]}`}><Icon size={20} strokeWidth={1.75} /></span>
                       <span className="asset-copy"><strong>{asset.label}</strong><small>{asset.detail}</small></span>
                       {isUserAsset(asset.assetId)
@@ -1441,7 +1838,8 @@ const cardInputFor = (project: ProjectData, object: SceneObject): CardInput | nu
  *     (saved on the room; editor/tourStops.ts).
  * HOW A ROOM REMEMBERS ITS SIDE: each scene stores its cell on the rooms map (SceneData.layout;
  * see editor/roomLayout.ts).
- * FOR NOW: music and volume are ON SCREEN ONLY (they highlight, but nothing is saved or played).
+ * MUSIC: each room's track and volume (saved on the room, SceneData.music; played in Play by
+ *   runtime/useRoomMusic.ts). "Same music in every room" saves a pick to every room at once.
  */
 interface RoomPopupProps {
   project: ProjectData
@@ -1457,6 +1855,15 @@ interface RoomPopupProps {
   onRenameRoom: (sceneId: string, name: string) => void
   // change a room's wall and/or floor style
   onSetSurfaces: (sceneId: string, change: Partial<RoomSurfaces>) => void
+  // change the lighting mood of this room (one undo step)
+  onSetLight: (sceneId: string, light: LightMood) => void
+  // put a ceiling over this room, or open it to a painted sky (one undo step)
+  onSetSky: (sceneId: string, sky: RoomSky) => void
+  // save the background music of these rooms (one undo step)
+  onSetMusic: (sceneIds: string[], music: RoomMusic) => void
+  // the "New" badge, and the press that clears it
+  showNew: boolean
+  onNewSeen: () => void
   // move a room to another cell of the map (a room already there swaps with it)
   onMoveRoomTo: (sceneId: string, cell: RoomCell) => void
   // save a room's tour stops: order and on/off
@@ -1489,22 +1896,9 @@ const ROOMS_TABS: { id: RoomsTab; label: string }[] = [
   { id: 'rooms', label: 'Rooms' }, { id: 'style', label: 'Style' }, { id: 'music', label: 'Music' }, { id: 'tour', label: 'Tour' },
 ]
 
-// The background tracks on offer (ON SCREEN ONLY for now: no sound files yet).
-type MusicMood = 'Calm' | 'Curious' | 'Lively' | 'Nature'
-const MUSIC_MOODS: readonly MusicMood[] = ['Calm', 'Curious', 'Lively', 'Nature']
-const MUSIC_TRACKS: { id: string; name: string; mood: MusicMood; length: string; pack: string }[] = [
-  { id: 'museum-hum', name: 'Museum hum', mood: 'Calm', length: '1:20', pack: 'Museum basics' },
-  { id: 'soft-piano', name: 'Soft piano', mood: 'Calm', length: '2:05', pack: 'Museum basics' },
-  { id: 'ancient-echoes', name: 'Ancient echoes', mood: 'Curious', length: '1:45', pack: 'Museum basics' },
-  { id: 'starlight-drift', name: 'Starlight drift', mood: 'Curious', length: '2:10', pack: 'Museum basics' },
-  { id: 'brass-parade', name: 'Brass parade', mood: 'Lively', length: '1:30', pack: 'Museum basics' },
-  { id: 'jungle-morning', name: 'Jungle morning', mood: 'Nature', length: '1:50', pack: 'Nature sounds' },
-]
-const MUSIC_PACKS = [...new Set(MUSIC_TRACKS.map((track) => track.pack))]
-const VOLUME_OPTIONS = ['Quiet', 'Normal', 'Loud'] as const
-// music: a track id, or null for "No music"
-type RoomSound = { music: string | null; volume: (typeof VOLUME_OPTIONS)[number] }
-const DEFAULT_ROOM_SOUND: RoomSound = { music: 'museum-hum', volume: 'Quiet' }
+// The background tracks are in content/roomMusic.ts. Picking one saves it on the room (played in Play)
+// and plays a short preview, which stops by itself after this long
+const PREVIEW_SECONDS = 12
 
 // swatch colour per room kind, in library order (the same colours as template setup's room chips)
 const KIND_TONES = ['blue', 'green', 'peach', 'lilac', 'rose', 'sky']
@@ -1515,7 +1909,7 @@ type RoomDrag = { sceneId: string; pointerId: number; startX: number; startY: nu
 // how far (px) a press must travel before it counts as a drag rather than a tap
 const DRAG_START = 6
 
-function SceneRoomPopUp({ project, roomKinds, fromTeacher, onSelectScene, onAddRoom, onDeleteRoom, onRenameRoom, onSetSurfaces, onMoveRoomTo, onSetTour }: RoomPopupProps) {
+function SceneRoomPopUp({ project, roomKinds, fromTeacher, onSelectScene, onAddRoom, onDeleteRoom, onRenameRoom, onSetSurfaces, onSetLight, onSetSky, onSetMusic, showNew, onNewSeen, onMoveRoomTo, onSetTour }: RoomPopupProps) {
   const [isOpen, setIsOpen] = useState(false)
   const [tab, setTab] = useState<RoomsTab>('rooms')
   // the empty cell whose "+" was tapped, waiting on "What kind of room?"; null when not adding
@@ -1529,11 +1923,42 @@ function SceneRoomPopUp({ project, roomKinds, fromTeacher, onSelectScene, onAddR
   const [drag, setDrag] = useState<RoomDrag | null>(null)
   // a drag ends in a click on the same button; this swallows it
   const swallowClickRef = useRef(false)
-  // ON SCREEN ONLY: one sound for every room, or one per room (by room id)
-  const [sameMusic, setSameMusic] = useState(true)
-  const [allSound, setAllSound] = useState<RoomSound>(DEFAULT_ROOM_SOUND)
-  const [sounds, setSounds] = useState<Record<string, RoomSound>>({})
+  // "Same music in every room": while on, a pick is saved to every room. It shows on when every
+  // room has the same music as the pop-up opens, so it reads right after a reload
+  const everyRoomSame = project.scenes.every((room) => isSameMusic(room.music ?? NO_MUSIC, project.scenes[0].music ?? NO_MUSIC))
+  const [sameMusic, setSameMusic] = useState(everyRoomSame)
   const [mood, setMood] = useState<MusicMood | null>(null)
+  // the track whose preview is playing, or null; one preview at a time
+  const [previewing, setPreviewing] = useState<string | null>(null)
+  const previewRef = useRef<{ audio: HTMLAudioElement; timer: number } | null>(null)
+  const stopPreview = useCallback(() => {
+    const current = previewRef.current
+    if (current) {
+      current.audio.pause()
+      window.clearTimeout(current.timer)
+    }
+    previewRef.current = null
+    setPreviewing(null)
+  }, [])
+  const startPreview = (trackId: string, volume: RoomMusic['volume']) => {
+    stopPreview()
+    const url = musicUrl(trackId)
+    if (!url) return
+    const audio = new Audio(url)
+    audio.volume = MUSIC_LEVEL[volume]
+    audio.play().catch(() => setPreviewing(null)) // a blocked or missing file just shows as not playing
+    previewRef.current = { audio, timer: window.setTimeout(stopPreview, PREVIEW_SECONDS * 1000) }
+    setPreviewing(trackId)
+  }
+  // closing the pop-up (any way) or leaving the Music tab stops the preview; so does leaving the editor
+  const closePopup = useCallback(() => {
+    stopPreview()
+    setIsOpen(false)
+  }, [stopPreview])
+  useEffect(() => () => {
+    previewRef.current?.audio.pause()
+    if (previewRef.current) window.clearTimeout(previewRef.current.timer)
+  }, [])
   const anchorRef = useRef<HTMLDivElement>(null)
   // the cube goes home: /teacher for a teacher, /student for a student (the same rule as sign-in)
   const { role, admin } = useSession()
@@ -1542,9 +1967,9 @@ function SceneRoomPopUp({ project, roomKinds, fromTeacher, onSelectScene, onAddR
   // Escape, or a click anywhere outside, closes it
   useEffect(() => {
     if (!isOpen) return
-    const onKey = (event: KeyboardEvent) => event.key === 'Escape' && setIsOpen(false)
+    const onKey = (event: KeyboardEvent) => event.key === 'Escape' && closePopup()
     const onPointer = (event: PointerEvent) => {
-      if (!anchorRef.current?.contains(event.target as Node)) setIsOpen(false)
+      if (!anchorRef.current?.contains(event.target as Node)) closePopup()
     }
     window.addEventListener('keydown', onKey)
     document.addEventListener('pointerdown', onPointer)
@@ -1552,7 +1977,7 @@ function SceneRoomPopUp({ project, roomKinds, fromTeacher, onSelectScene, onAddR
       window.removeEventListener('keydown', onKey)
       document.removeEventListener('pointerdown', onPointer)
     }
-  }, [isOpen])
+  }, [isOpen, closePopup])
 
   // "Room 2 · Fossil lab": numbered in visit order
   const labelOf = (sceneId: string) => {
@@ -1574,11 +1999,10 @@ function SceneRoomPopUp({ project, roomKinds, fromTeacher, onSelectScene, onAddR
     setNameDraft(null)
   }
 
-  const sound = sameMusic ? allSound : sounds[current.id] ?? allSound
-  const setSound = (change: Partial<RoomSound>) => {
-    if (sameMusic) setAllSound({ ...allSound, ...change })
-    else setSounds((all) => ({ ...all, [current.id]: { ...sound, ...change } }))
-  }
+  // this room's music (saved on it); a pick goes to every room while "Same music" is on
+  const sound = current.music ?? NO_MUSIC
+  const setSound = (change: Partial<RoomMusic>) =>
+    onSetMusic(sameMusic ? project.scenes.map((room) => room.id) : [current.id], { ...sound, ...change })
   // saved on the room itself; a style name the buttons do not know shows as the default
   const surfaces = current.surfaces ?? DEFAULT_ROOM_SURFACES
   const styleOf = (value: string): RoomStyle => (ROOM_STYLE_OPTIONS as readonly string[]).includes(value) ? value as RoomStyle : 'Style 1'
@@ -1721,12 +2145,13 @@ function SceneRoomPopUp({ project, roomKinds, fromTeacher, onSelectScene, onAddR
 
   return (
     <div className="rooms-anchor" ref={anchorRef}>
-      <Link to={home} className="rooms-home" title="Back to home"><Box size={20} /></Link>{/* THE CUBE: back to the home page (the editor saves as you go, so nothing is lost) */}
-      <button type="button" className="rooms-trigger" data-tour="rooms" onClick={() => setIsOpen(!isOpen)} aria-expanded={isOpen}>{/* THE BUTTON: project name, then which room is being edited; opens "Your rooms" */}
+      <Link to={home} className="rooms-home" title="Back to home"><VectorSpaceMark size={34} /></Link>{/* THE LOGO: back to the home page (the editor saves as you go, so nothing is lost) */}
+      <button type="button" className="rooms-trigger" data-tour="rooms" onClick={() => { if (showNew) onNewSeen(); if (isOpen) closePopup(); else { setSameMusic(everyRoomSame); setIsOpen(true) } }} aria-expanded={isOpen}>{/* THE BUTTON: project name, then which room is being edited; opens "Your rooms" */}
         <span className="rooms-trigger-text">
           <strong>{project.name}</strong>
           <span className="rooms-trigger-room">
             <DoorOpen size={14} /> {labelOf(current.id)}{project.scenes.length > 1 ? ` (${project.scenes.length} rooms)` : ''} <ChevronDown size={14} />
+            {showNew && <span className="rooms-new-badge">New</span>}
           </span>
         </span>
       </button>
@@ -1737,11 +2162,11 @@ function SceneRoomPopUp({ project, roomKinds, fromTeacher, onSelectScene, onAddR
               <h2 className="rooms-title">Your rooms</h2>
               <p className="rooms-sub">{subtitle}</p>
             </div>
-            <button type="button" className="rooms-close" onClick={() => setIsOpen(false)} title="Close"><X size={16} /></button>
+            <button type="button" className="rooms-close" onClick={closePopup} title="Close"><X size={16} /></button>
           </div>
           <div className="rooms-tabs" role="tablist" aria-label="Your rooms">{/* TABS */}
             {ROOMS_TABS.map((item) => (
-              <button key={item.id} type="button" role="tab" aria-selected={tab === item.id} className={tab === item.id ? 'rooms-tab is-on' : 'rooms-tab'} onClick={() => setTab(item.id)}>
+              <button key={item.id} type="button" role="tab" aria-selected={tab === item.id} className={tab === item.id ? 'rooms-tab is-on' : 'rooms-tab'} onClick={() => { if (item.id !== 'music') stopPreview(); setTab(item.id) }}>
                 {item.label}
               </button>
             ))}
@@ -1855,6 +2280,20 @@ function SceneRoomPopUp({ project, roomKinds, fromTeacher, onSelectScene, onAddR
                 <House size={18} />
                 <h3>Room style · {current.name}</h3>
               </div>
+              <div className="rooms-style-row">
+                <span className="rooms-choice-label">Sky</span>
+                <div className="rooms-style-options">
+                  {ROOM_SKIES.map((choice) => {
+                    const on = (current.sky ?? DEFAULT_SKY) === choice.id
+                    return (
+                      <button key={choice.id} type="button" className={on ? 'rooms-style is-on' : 'rooms-style'} aria-pressed={on} title={choice.hint} onClick={() => onSetSky(current.id, choice.id)}>
+                        <span className={`rooms-swatch rooms-swatch-${choice.swatch}`} aria-hidden="true" />
+                        {choice.label}
+                      </button>
+                    )
+                  })}
+                </div>
+              </div>
               {(['walls', 'floor'] as const).map((part) => (
                 <div key={part} className="rooms-style-row">
                   <span className="rooms-choice-label">{part === 'walls' ? 'Walls' : 'Floor'}</span>
@@ -1871,11 +2310,25 @@ function SceneRoomPopUp({ project, roomKinds, fromTeacher, onSelectScene, onAddR
                   </div>
                 </div>
               ))}
+              <div className="rooms-style-row">
+                <span className="rooms-choice-label">Lighting</span>
+                <div className="rooms-style-options">
+                  {LIGHT_MOODS.map((mood) => {
+                    const on = (current.light ?? DEFAULT_LIGHT_MOOD) === mood.id
+                    return (
+                      <button key={mood.id} type="button" className={on ? 'rooms-style is-on' : 'rooms-style'} aria-pressed={on} title={mood.hint} onClick={() => onSetLight(current.id, mood.id)}>
+                        <span className={`rooms-swatch rooms-swatch-${mood.swatch}`} aria-hidden="true" />
+                        {mood.label}
+                      </button>
+                    )
+                  })}
+                </div>
+              </div>
             </div>
           )}
 
           {tab === 'music' && (
-            <div className="rooms-section">{/* BACKGROUND MUSIC (on screen only for now) */}
+            <div className="rooms-section">{/* BACKGROUND MUSIC: saved on the room, played in Play */}
               <div className="rooms-section-head">
                 <Music size={18} />
                 <h3>Background music · {sameMusic ? 'All rooms' : current.name}</h3>
@@ -1883,9 +2336,8 @@ function SceneRoomPopUp({ project, roomKinds, fromTeacher, onSelectScene, onAddR
               <div className="rooms-switch-row">
                 <span id="rooms-same-music">Same music in every room</span>
                 <button type="button" role="switch" aria-checked={sameMusic} aria-labelledby="rooms-same-music" className={sameMusic ? 'rooms-switch is-on' : 'rooms-switch'} onClick={() => {
-                  // turning it on keeps what this room had for every room; off starts every room from it
-                  if (!sameMusic) setAllSound(sound)
-                  else setSounds({})
+                  // turning it on gives every room this room's music; off keeps each room's music as it is
+                  if (!sameMusic) onSetMusic(project.scenes.map((room) => room.id), sound)
                   setSameMusic(!sameMusic)
                 }}><span /></button>
               </div>
@@ -1897,14 +2349,18 @@ function SceneRoomPopUp({ project, roomKinds, fromTeacher, onSelectScene, onAddR
               </div>
               <div className="rooms-tracks">
                 {!mood && (
-                  <button type="button" className={sound.music === null ? 'rooms-track is-on' : 'rooms-track'} aria-pressed={sound.music === null} onClick={() => setSound({ music: null })}>
+                  <button type="button" className={sound.track === null ? 'rooms-track is-on' : 'rooms-track'} aria-pressed={sound.track === null} onClick={() => { setSound({ track: null }); stopPreview() }}>
                     <span className="rooms-track-dot is-silent" aria-hidden="true" />
                     <span><strong>No music</strong><small>Silence</small></span>
                   </button>
                 )}
                 {tracks.map((track) => (
-                  <button key={track.id} type="button" className={sound.music === track.id ? 'rooms-track is-on' : 'rooms-track'} aria-pressed={sound.music === track.id} onClick={() => setSound({ music: track.id })}>
-                    <span className="rooms-track-dot" aria-hidden="true"><Play size={12} fill="currentColor" /></span>
+                  <button key={track.id} type="button" className={sound.track === track.id ? 'rooms-track is-on' : 'rooms-track'} aria-pressed={sound.track === track.id} title={previewing === track.id ? 'Stop the preview' : 'Pick and hear a preview'} onClick={() => {
+                    setSound({ track: track.id })
+                    if (previewing === track.id) stopPreview()
+                    else startPreview(track.id, sound.volume)
+                  }}>
+                    <span className="rooms-track-dot" aria-hidden="true">{previewing === track.id ? <Square size={11} fill="currentColor" /> : <Play size={12} fill="currentColor" />}</span>
                     <span><strong>{track.name}</strong><small>{track.mood} · {track.length}</small></span>
                   </button>
                 ))}
@@ -1912,8 +2368,8 @@ function SceneRoomPopUp({ project, roomKinds, fromTeacher, onSelectScene, onAddR
               <div className="rooms-choice">
                 <span className="rooms-choice-label">Volume</span>
                 <div className="rooms-choice-options">
-                  {VOLUME_OPTIONS.map((option) => (
-                    <button key={option} type="button" className={`rooms-choice-option ${option === sound.volume ? 'rooms-choice-on' : ''}`} aria-pressed={option === sound.volume} onClick={() => setSound({ volume: option })}>
+                  {MUSIC_VOLUMES.map((option) => (
+                    <button key={option} type="button" className={`rooms-choice-option ${option === sound.volume ? 'rooms-choice-on' : ''}`} aria-pressed={option === sound.volume} onClick={() => { setSound({ volume: option }); if (previewRef.current) previewRef.current.audio.volume = MUSIC_LEVEL[option] }}>
                       {option}
                     </button>
                   ))}

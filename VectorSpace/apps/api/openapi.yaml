@@ -123,6 +123,7 @@ paths:
                 class_ids:
                 - db5997cb-29cd-4715-90a6-efc4182d4cba
                 tutorial_seen: false
+                rooms_new_seen: false
         '401':
           description: Unauthorized
           content:
@@ -562,6 +563,100 @@ paths:
 
         this account. Setting it again is harmless, so a retry after a dropped reply is safe.'
       operationId: mark_tutorial_seen_api_v1_me_tutorial_seen_post
+      responses:
+        '204':
+          description: Successful Response
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                detail: 'Not signed in: send an Authorization: Bearer <token> header'
+                code: unauthorised
+                apiVersion: v1
+                source: vectorspace-api
+                timestamp: '2026-11-08T09:30:00+00:00'
+                requestId: 3f6c1f0e-0000-4000-8000-000000000000
+        '403':
+          description: Forbidden
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                detail: You are not allowed to do that
+                code: forbidden
+                apiVersion: v1
+                source: vectorspace-api
+                timestamp: '2026-11-08T09:30:00+00:00'
+                requestId: 3f6c1f0e-0000-4000-8000-000000000000
+        '404':
+          description: Not Found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                detail: Not found
+                code: not_found
+                apiVersion: v1
+                source: vectorspace-api
+                timestamp: '2026-11-08T09:30:00+00:00'
+                requestId: 3f6c1f0e-0000-4000-8000-000000000000
+        '413':
+          description: Request Entity Too Large
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                detail: The request is too large to send. Shorten it and try again.
+                code: too_large
+                apiVersion: v1
+                source: vectorspace-api
+                timestamp: '2026-11-08T09:30:00+00:00'
+                requestId: 3f6c1f0e-0000-4000-8000-000000000000
+        '422':
+          description: The request is not valid
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                detail: Name must be at most 200 characters
+                code: invalid_request
+                apiVersion: v1
+                source: vectorspace-api
+                timestamp: '2026-11-08T09:30:00+00:00'
+                requestId: 3f6c1f0e-0000-4000-8000-000000000000
+                fields:
+                - field: name
+                  message: must be at most 200 characters
+        '500':
+          description: Internal Server Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                detail: Something went wrong on our side. Please try again; if it keeps happening, quote
+                  the request id.
+                code: server_error
+                apiVersion: v1
+                source: vectorspace-api
+                timestamp: '2026-11-08T09:30:00+00:00'
+                requestId: 3f6c1f0e-0000-4000-8000-000000000000
+      security:
+      - HTTPBearer: []
+  /api/v1/me/rooms-new-seen:
+    post:
+      tags:
+      - me
+      summary: Mark Rooms New Seen
+      description: 'The rooms button was pressed: stop showing its "New" badge. Safe to call twice.'
+      operationId: mark_rooms_new_seen_api_v1_me_rooms_new_seen_post
       responses:
         '204':
           description: Successful Response
@@ -7245,132 +7340,14 @@ paths:
                 timestamp: '2026-11-08T09:30:00+00:00'
                 requestId: 3f6c1f0e-0000-4000-8000-000000000000
   /api/v1/projects/{project_id}/analytics/events:
-    post:
-      tags:
-      - analytics
-      summary: Record Event
-      operationId: record_event_api_v1_projects__project_id__analytics_events_post
-      parameters:
-      - name: project_id
-        in: path
-        required: true
-        schema:
-          type: string
-          format: uuid
-          title: Project Id
-        example: 83f23ed7-089f-4eb6-9049-b98568dd2f0a
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/AnalyticsEventRequest'
-            example:
-              session_id: visit-7f3a
-              event_type: room-entered
-              payload:
-                roomId: room-2
-              occurred_at: '2026-11-04T09:30:00Z'
-      responses:
-        '201':
-          description: Successful Response
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/AnalyticsEventResponse'
-        '422':
-          description: The request is not valid
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ErrorResponse'
-              example:
-                detail: Name must be at most 200 characters
-                code: invalid_request
-                apiVersion: v1
-                source: vectorspace-api
-                timestamp: '2026-11-08T09:30:00+00:00'
-                requestId: 3f6c1f0e-0000-4000-8000-000000000000
-                fields:
-                - field: name
-                  message: must be at most 200 characters
-        '501':
-          description: Not Implemented
-          content:
-            application/json:
-              example:
-                detail: record_event is not implemented
-        '401':
-          description: Unauthorized
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ErrorResponse'
-              example:
-                detail: 'Not signed in: send an Authorization: Bearer <token> header'
-                code: unauthorised
-                apiVersion: v1
-                source: vectorspace-api
-                timestamp: '2026-11-08T09:30:00+00:00'
-                requestId: 3f6c1f0e-0000-4000-8000-000000000000
-        '403':
-          description: Forbidden
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ErrorResponse'
-              example:
-                detail: You are not allowed to do that
-                code: forbidden
-                apiVersion: v1
-                source: vectorspace-api
-                timestamp: '2026-11-08T09:30:00+00:00'
-                requestId: 3f6c1f0e-0000-4000-8000-000000000000
-        '404':
-          description: Not Found
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ErrorResponse'
-              example:
-                detail: Not found
-                code: not_found
-                apiVersion: v1
-                source: vectorspace-api
-                timestamp: '2026-11-08T09:30:00+00:00'
-                requestId: 3f6c1f0e-0000-4000-8000-000000000000
-        '413':
-          description: Request Entity Too Large
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ErrorResponse'
-              example:
-                detail: The request is too large to send. Shorten it and try again.
-                code: too_large
-                apiVersion: v1
-                source: vectorspace-api
-                timestamp: '2026-11-08T09:30:00+00:00'
-                requestId: 3f6c1f0e-0000-4000-8000-000000000000
-        '500':
-          description: Internal Server Error
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ErrorResponse'
-              example:
-                detail: Something went wrong on our side. Please try again; if it keeps happening, quote
-                  the request id.
-                code: server_error
-                apiVersion: v1
-                source: vectorspace-api
-                timestamp: '2026-11-08T09:30:00+00:00'
-                requestId: 3f6c1f0e-0000-4000-8000-000000000000
     get:
       tags:
       - analytics
       summary: List Events
+      description: The newest events for one museum, for its teacher (or an admin).
       operationId: list_events_api_v1_projects__project_id__analytics_events_get
+      security:
+      - HTTPBearer: []
       parameters:
       - name: project_id
         in: path
@@ -7379,7 +7356,16 @@ paths:
           type: string
           format: uuid
           title: Project Id
-        example: 83f23ed7-089f-4eb6-9049-b98568dd2f0a
+        example: d3d94cc7-a61c-41d1-9e1a-739abf831327
+      - name: limit
+        in: query
+        required: false
+        schema:
+          type: integer
+          maximum: 1000
+          minimum: 1
+          default: 200
+          title: Limit
       responses:
         '200':
           description: Successful Response
@@ -7390,6 +7376,25 @@ paths:
                 items:
                   $ref: '#/components/schemas/AnalyticsEventResponse'
                 title: Response List Events Api V1 Projects  Project Id  Analytics Events Get
+              example:
+              - id: 769702d1-4f2e-477f-8b88-8df21cfee024
+                project_id: d3d94cc7-a61c-41d1-9e1a-739abf831327
+                actor_id: null
+                session_id: 24fed420-da4c-4c20-a405-73235af0a551
+                event_type: time_spent
+                payload:
+                  seconds: 90.0
+                occurred_at: '2026-11-28T04:54:53.793273Z'
+                created_at: '2026-11-28T04:54:53Z'
+              - id: e23a6c4d-c866-4d19-8ed0-2a0880ea4f28
+                project_id: d3d94cc7-a61c-41d1-9e1a-739abf831327
+                actor_id: null
+                session_id: 98a5e0ea-3106-407a-a9ee-8dd40f6bd56a
+                event_type: time_spent
+                payload:
+                  seconds: 30.0
+                occurred_at: '2026-11-28T04:54:53.785138Z'
+                created_at: '2026-11-28T04:54:53Z'
         '422':
           description: The request is not valid
           content:
@@ -7406,12 +7411,6 @@ paths:
                 fields:
                 - field: name
                   message: must be at most 200 characters
-        '501':
-          description: Not Implemented
-          content:
-            application/json:
-              example:
-                detail: list_events is not implemented
         '401':
           description: Unauthorized
           content:
@@ -7483,7 +7482,11 @@ paths:
       tags:
       - analytics
       summary: Get Summary
+      description: 'How one museum was used: visits, time inside, rooms reached, hotspots clicked, cards
+        opened.'
       operationId: get_summary_api_v1_projects__project_id__analytics_summary_get
+      security:
+      - HTTPBearer: []
       parameters:
       - name: project_id
         in: path
@@ -7492,16 +7495,38 @@ paths:
           type: string
           format: uuid
           title: Project Id
-        example: 83f23ed7-089f-4eb6-9049-b98568dd2f0a
+        example: d3d94cc7-a61c-41d1-9e1a-739abf831327
+      - name: days
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: integer
+            maximum: 366
+            minimum: 1
+          - type: 'null'
+          title: Days
       responses:
         '200':
           description: Successful Response
           content:
             application/json:
               schema:
-                type: object
-                additionalProperties: true
-                title: Response Get Summary Api V1 Projects  Project Id  Analytics Summary Get
+                $ref: '#/components/schemas/AnalyticsSummary'
+              example:
+                visits: 1
+                sessions: 2
+                total_seconds: 120.0
+                average_seconds: 60.0
+                reached_second_room_pct: 50.0
+                cards_opened: 1
+                rooms_reached:
+                  a: 2
+                  b: 1
+                hotspot_clicks:
+                  o1: 1
+                project_id: d3d94cc7-a61c-41d1-9e1a-739abf831327
+                names: {}
         '422':
           description: The request is not valid
           content:
@@ -7518,12 +7543,6 @@ paths:
                 fields:
                 - field: name
                   message: must be at most 200 characters
-        '501':
-          description: Not Implemented
-          content:
-            application/json:
-              example:
-                detail: get_summary is not implemented
         '401':
           description: Unauthorized
           content:
@@ -7590,6 +7609,127 @@ paths:
                 source: vectorspace-api
                 timestamp: '2026-11-08T09:30:00+00:00'
                 requestId: 3f6c1f0e-0000-4000-8000-000000000000
+  /api/v1/analytics/events:
+    post:
+      tags:
+      - analytics
+      summary: Record Event
+      description: 'One thing a visitor did: reached a room, clicked an exhibit, opened a fact card, or
+        spent N seconds.
+
+
+        The session id must be one GET /visit/{slug} handed out in the last 8 hours: that is the proof
+        the
+
+        sender was let in, and it names the museum. Made-up ids, the owner (who gets none) and museums
+        that
+
+        are no longer published get a 404. The time recorded is the server''s, not the sender''s.'
+      operationId: record_event_api_v1_analytics_events_post
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AnalyticsEventRequest'
+            example:
+              session_id: 98a5e0ea-3106-407a-a9ee-8dd40f6bd56a
+              event_type: room_reached
+              payload:
+                room_id: a
+        required: true
+      responses:
+        '202':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RecordedResponse'
+              example:
+                recorded: true
+        '422':
+          description: The request is not valid
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                detail: Name must be at most 200 characters
+                code: invalid_request
+                apiVersion: v1
+                source: vectorspace-api
+                timestamp: '2026-11-08T09:30:00+00:00'
+                requestId: 3f6c1f0e-0000-4000-8000-000000000000
+                fields:
+                - field: name
+                  message: must be at most 200 characters
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                detail: 'Not signed in: send an Authorization: Bearer <token> header'
+                code: unauthorised
+                apiVersion: v1
+                source: vectorspace-api
+                timestamp: '2026-11-08T09:30:00+00:00'
+                requestId: 3f6c1f0e-0000-4000-8000-000000000000
+        '403':
+          description: Forbidden
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                detail: You are not allowed to do that
+                code: forbidden
+                apiVersion: v1
+                source: vectorspace-api
+                timestamp: '2026-11-08T09:30:00+00:00'
+                requestId: 3f6c1f0e-0000-4000-8000-000000000000
+        '404':
+          description: Not Found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                detail: Not found
+                code: not_found
+                apiVersion: v1
+                source: vectorspace-api
+                timestamp: '2026-11-08T09:30:00+00:00'
+                requestId: 3f6c1f0e-0000-4000-8000-000000000000
+        '413':
+          description: Request Entity Too Large
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                detail: The request is too large to send. Shorten it and try again.
+                code: too_large
+                apiVersion: v1
+                source: vectorspace-api
+                timestamp: '2026-11-08T09:30:00+00:00'
+                requestId: 3f6c1f0e-0000-4000-8000-000000000000
+        '500':
+          description: Internal Server Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                detail: Something went wrong on our side. Please try again; if it keeps happening, quote
+                  the request id.
+                code: server_error
+                apiVersion: v1
+                source: vectorspace-api
+                timestamp: '2026-11-08T09:30:00+00:00'
+                requestId: 3f6c1f0e-0000-4000-8000-000000000000
+      security:
+      - HTTPBearer: []
   /api/v1/analytics/visits:
     get:
       tags:
@@ -7621,11 +7761,162 @@ paths:
                   $ref: '#/components/schemas/MuseumVisits'
                 title: Response Museum Visits Api V1 Analytics Visits Get
               example:
-              - project_id: 656c61f3-14bf-45cb-bbb3-4ba52a27145f
+              - project_id: c70fa548-ca10-41d3-a276-8d2cc9a38dc7
                 visits: 2
                 last_7_days:
                 - 0
                 - 0
+        '422':
+          description: The request is not valid
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                detail: Name must be at most 200 characters
+                code: invalid_request
+                apiVersion: v1
+                source: vectorspace-api
+                timestamp: '2026-11-08T09:30:00+00:00'
+                requestId: 3f6c1f0e-0000-4000-8000-000000000000
+                fields:
+                - field: name
+                  message: must be at most 200 characters
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                detail: 'Not signed in: send an Authorization: Bearer <token> header'
+                code: unauthorised
+                apiVersion: v1
+                source: vectorspace-api
+                timestamp: '2026-11-08T09:30:00+00:00'
+                requestId: 3f6c1f0e-0000-4000-8000-000000000000
+        '403':
+          description: Forbidden
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                detail: You are not allowed to do that
+                code: forbidden
+                apiVersion: v1
+                source: vectorspace-api
+                timestamp: '2026-11-08T09:30:00+00:00'
+                requestId: 3f6c1f0e-0000-4000-8000-000000000000
+        '404':
+          description: Not Found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                detail: Not found
+                code: not_found
+                apiVersion: v1
+                source: vectorspace-api
+                timestamp: '2026-11-08T09:30:00+00:00'
+                requestId: 3f6c1f0e-0000-4000-8000-000000000000
+        '413':
+          description: Request Entity Too Large
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                detail: The request is too large to send. Shorten it and try again.
+                code: too_large
+                apiVersion: v1
+                source: vectorspace-api
+                timestamp: '2026-11-08T09:30:00+00:00'
+                requestId: 3f6c1f0e-0000-4000-8000-000000000000
+        '500':
+          description: Internal Server Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                detail: Something went wrong on our side. Please try again; if it keeps happening, quote
+                  the request id.
+                code: server_error
+                apiVersion: v1
+                source: vectorspace-api
+                timestamp: '2026-11-08T09:30:00+00:00'
+                requestId: 3f6c1f0e-0000-4000-8000-000000000000
+  /api/v1/analytics/overview:
+    get:
+      tags:
+      - analytics
+      summary: Class Overview
+      description: 'The whole class at once: the Results tiles across every published museum this teacher
+        can see.
+
+
+        Objects copied from the same lesson keep their ids, so clicks on one lesson object add up across
+        museums.'
+      operationId: class_overview_api_v1_analytics_overview_get
+      security:
+      - HTTPBearer: []
+      parameters:
+      - name: class_id
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: string
+            format: uuid
+          - type: 'null'
+          title: Class Id
+      - name: project_id
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: array
+            items:
+              type: string
+              format: uuid
+            maxItems: 200
+          - type: 'null'
+          title: Project Id
+      - name: days
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: integer
+            maximum: 366
+            minimum: 1
+          - type: 'null'
+          title: Days
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ClassUsage'
+              example:
+                visits: 2
+                sessions: 3
+                total_seconds: 120.0
+                average_seconds: 60.0
+                reached_second_room_pct: 0.0
+                cards_opened: 0
+                rooms_reached: {}
+                hotspot_clicks:
+                  o1: 3
+                museums: 2
+                top_clicks:
+                - object_id: o1
+                  name: o1
+                  clicks: 3
+                  museums: 2
         '422':
           description: The request is not valid
           content:
@@ -9159,7 +9450,19 @@ paths:
         schema:
           type: string
           title: Slug
-        example: lesson-d8c3e2fb
+        example: lesson-d3dc4e77
+      - name: visitor
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          description: The random id this browser keeps for analytics; ignored unless 16-64 letters, digits
+            or dashes
+          title: Visitor
+        description: The random id this browser keeps for analytics; ignored unless 16-64 letters, digits
+          or dashes
       responses:
         '200':
           description: Successful Response
@@ -9180,6 +9483,7 @@ paths:
                     objects:
                     - id: o1
                 own_project_id: null
+                session_id: 98a5e0ea-3106-407a-a9ee-8dd40f6bd56a
         '422':
           description: The request is not valid
           content:
@@ -9431,10 +9735,12 @@ components:
         session_id:
           type: string
           maxLength: 100
+          minLength: 1
+          pattern: ^[A-Za-z0-9-]+$
           title: Session Id
         event_type:
           type: string
-          maxLength: 100
+          maxLength: 40
           title: Event Type
         payload:
           anyOf:
@@ -9442,15 +9748,10 @@ components:
             type: object
           - type: 'null'
           title: Payload
-        occurred_at:
-          type: string
-          format: date-time
-          title: Occurred At
       type: object
       required:
       - session_id
       - event_type
-      - occurred_at
       title: AnalyticsEventRequest
     AnalyticsEventResponse:
       properties:
@@ -9499,6 +9800,58 @@ components:
       - occurred_at
       - created_at
       title: AnalyticsEventResponse
+    AnalyticsSummary:
+      properties:
+        visits:
+          type: integer
+          title: Visits
+        sessions:
+          type: integer
+          title: Sessions
+        total_seconds:
+          type: number
+          title: Total Seconds
+        average_seconds:
+          type: number
+          title: Average Seconds
+        reached_second_room_pct:
+          type: number
+          title: Reached Second Room Pct
+        cards_opened:
+          type: integer
+          title: Cards Opened
+        rooms_reached:
+          additionalProperties:
+            type: integer
+          type: object
+          title: Rooms Reached
+        hotspot_clicks:
+          additionalProperties:
+            type: integer
+          type: object
+          title: Hotspot Clicks
+        project_id:
+          type: string
+          format: uuid
+          title: Project Id
+        names:
+          additionalProperties:
+            type: string
+          type: object
+          title: Names
+      type: object
+      required:
+      - visits
+      - sessions
+      - total_seconds
+      - average_seconds
+      - reached_second_room_pct
+      - cards_opened
+      - rooms_reached
+      - hotspot_clicks
+      - project_id
+      - names
+      title: AnalyticsSummary
     AssignClassRequest:
       properties:
         class_id:
@@ -9589,6 +9942,27 @@ components:
       - action_label
       - go_to
       title: AttentionItem
+    ClassClicks:
+      properties:
+        object_id:
+          type: string
+          title: Object Id
+        name:
+          type: string
+          title: Name
+        clicks:
+          type: integer
+          title: Clicks
+        museums:
+          type: integer
+          title: Museums
+      type: object
+      required:
+      - object_id
+      - name
+      - clicks
+      - museums
+      title: ClassClicks
     ClassResponse:
       properties:
         id:
@@ -9612,6 +9986,57 @@ components:
       - name
       - member_count
       title: ClassResponse
+    ClassUsage:
+      properties:
+        visits:
+          type: integer
+          title: Visits
+        sessions:
+          type: integer
+          title: Sessions
+        total_seconds:
+          type: number
+          title: Total Seconds
+        average_seconds:
+          type: number
+          title: Average Seconds
+        reached_second_room_pct:
+          type: number
+          title: Reached Second Room Pct
+        cards_opened:
+          type: integer
+          title: Cards Opened
+        rooms_reached:
+          additionalProperties:
+            type: integer
+          type: object
+          title: Rooms Reached
+        hotspot_clicks:
+          additionalProperties:
+            type: integer
+          type: object
+          title: Hotspot Clicks
+        museums:
+          type: integer
+          title: Museums
+        top_clicks:
+          items:
+            $ref: '#/components/schemas/ClassClicks'
+          type: array
+          title: Top Clicks
+      type: object
+      required:
+      - visits
+      - sessions
+      - total_seconds
+      - average_seconds
+      - reached_second_room_pct
+      - cards_opened
+      - rooms_reached
+      - hotspot_clicks
+      - museums
+      - top_clicks
+      title: ClassUsage
     CreatedAccountResponse:
       properties:
         id:
@@ -10019,6 +10444,9 @@ components:
         tutorial_seen:
           type: boolean
           title: Tutorial Seen
+        rooms_new_seen:
+          type: boolean
+          title: Rooms New Seen
       type: object
       required:
       - id
@@ -10027,6 +10455,7 @@ components:
       - role
       - class_ids
       - tutorial_seen
+      - rooms_new_seen
       title: MeResponse
     MediaApprovalRequest:
       properties:
@@ -10985,6 +11414,15 @@ components:
       - updated
       - skipped
       title: PushSetupResponse
+    RecordedResponse:
+      properties:
+        recorded:
+          type: boolean
+          title: Recorded
+      type: object
+      required:
+      - recorded
+      title: RecordedResponse
     RemindResponse:
       properties:
         already_sent:
@@ -11360,6 +11798,10 @@ components:
             format: uuid
           - type: 'null'
           title: Own Project Id
+        session_id:
+          type: string
+          title: Session Id
+          default: ''
       type: object
       required:
       - title

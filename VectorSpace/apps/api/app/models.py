@@ -70,6 +70,8 @@ class Actor(Base):
     # the editor's "Getting started" tips have been shown and closed once on this account
     # (POST /me/tutorial-seen), so they do not open by themselves again on any computer
     tutorial_seen: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False, server_default="false")
+    # the rooms button's "New" badge was pressed (POST /me/rooms-new-seen)
+    rooms_new_seen: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False, server_default="false")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), onupdate=func.now(), nullable=False
@@ -556,6 +558,8 @@ class AnalyticsEvent(Base):
         UUID(as_uuid=True), ForeignKey("actors.id", ondelete="SET NULL"), nullable=True
     )
     session_id: Mapped[str] = mapped_column(String(100), nullable=False)
+    # the random id the visitor's browser keeps (routers/visit.py), copied onto every event of the visit
+    visitor_key: Mapped[str | None] = mapped_column(String(64), nullable=True)
     event_type: Mapped[str] = mapped_column(String(100), nullable=False)
     payload: Mapped[dict | None] = mapped_column(JSON, nullable=True)
     occurred_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
@@ -566,6 +570,7 @@ class AnalyticsEvent(Base):
 
     __table_args__ = (
         Index("ix_analytics_events_project_occurred_at", "project_id", "occurred_at"),
+        Index("ix_analytics_events_project_visitor_occurred_at", "project_id", "visitor_key", "occurred_at"),
     )
 
 

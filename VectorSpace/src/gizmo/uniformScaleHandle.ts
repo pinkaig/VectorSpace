@@ -23,7 +23,7 @@ export interface UniformScaleHandle {
 
 export const makeUniformScaleHandle = (): UniformScaleHandle => {
   const mesh = new THREE.Mesh(
-    new THREE.BoxGeometry(0.1, 0.1, 0.1), // cube, distinct from move's sphere, so it visually reads as "scale" not "move"
+    new THREE.BoxGeometry(0.2, 0.2, 0.2), // cube, distinct from move's sphere, so it reads as "scale"; big enough to spot and grab (inside CENTRE_GAP)
     new THREE.MeshBasicMaterial({ color: UNIFORM_SCALE_COLOR, depthTest: false, depthWrite: false }),
   )
   mesh.renderOrder = 1000

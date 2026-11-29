@@ -279,6 +279,30 @@
 /* a tool that clicks into the room shows a crosshair there */
 .viewport-stage-picking canvas { cursor: crosshair; }
 
+/* REMOVE: the button under the selected thing or spot (left/top set from the room view) */
+.setup-remove {
+  position: absolute;
+  z-index: 2;
+  transform: translateX(-50%);
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  height: 44px;
+  padding: 0 18px;
+  border: 1.5px solid var(--border);
+  border-radius: var(--radius-btn);
+  background: var(--surface);
+  color: #b42318;
+  font: inherit;
+  font-size: 15px;
+  font-weight: 700;
+  white-space: nowrap;
+  box-shadow: 0 6px 18px rgba(30, 20, 60, 0.14);
+  cursor: pointer;
+}
+.setup-remove:hover { border-color: #b42318; background: #fef3f2; }
+.setup-remove:focus-visible { outline: 2px solid var(--purple-500); outline-offset: 2px; }
+
 .setup-tools {
   position: absolute;
   top: 12px;
@@ -332,6 +356,10 @@
 .setup-expand:focus-visible { outline: 2px solid var(--purple-500); outline-offset: 2px; }
 
 .setup-tools-hint { margin: 0; padding: 0 8px; font-size: 14px; color: var(--ink-2); }
+
+/* how to turn the tool off: under its hint, quieter */
+.setup-tools-stop { margin: -2px 0 0; padding: 0 8px; font-size: 13px; color: var(--ink-3, var(--ink-2)); }
+.setup-tools-stop strong { color: var(--ink); }
 
 .setup-tools-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 0 8px 6px; }
 

@@ -27,8 +27,8 @@ import type { AudioAssetMeta, AudioSettings, InteractionRule, SceneData, SceneOb
 import { audioRule, playAudioAction, stopAudioAction } from '../../packages/audio/src/actions/audioActionBuilders'
 
 const SFX_OBJECT_IDS = {
-  cartoonComedySad: 'demo-sfx-comedy-sad',
-  cartoonSneaky: 'demo-sfx-sneaky',
+  triceratopsRoar: 'demo-sfx-triceratops-roar',
+  brachiosaurusCry: 'demo-sfx-brachiosaurus-cry',
   rockDebris: 'demo-sfx-rock-debris',
 } as const
 
@@ -46,8 +46,8 @@ const SFX_COOLDOWN_MS = 400
 /** Three primitives placed a few units apart, purely as click targets for the SFX demo. */
 export const demoAudioObjects: SceneObject[] = [
   {
-    id: SFX_OBJECT_IDS.cartoonComedySad,
-    name: 'Comedy Sad SFX trigger',
+    id: SFX_OBJECT_IDS.triceratopsRoar,
+    name: 'Triceratops roar SFX trigger',
     assetId: 'primitive-cube',
     assetKind: 'cube',
     visible: true,
@@ -56,8 +56,8 @@ export const demoAudioObjects: SceneObject[] = [
     color: AUDIO_TRIGGER_COLOR,
   },
   {
-    id: SFX_OBJECT_IDS.cartoonSneaky,
-    name: 'Sneaky SFX trigger',
+    id: SFX_OBJECT_IDS.brachiosaurusCry,
+    name: 'Brachiosaurus cry SFX trigger',
     assetId: 'primitive-sphere',
     assetKind: 'sphere',
     visible: true,
@@ -84,24 +84,24 @@ export const demoAudioObjects: SceneObject[] = [
  */
 export const demoAudioZones: ZoneDefinition[] = [
   { id: 'zone-museum', name: 'Museum ambience', shape: { kind: 'sphere', radius: 6 }, position: [-4, 0, -4] },
-  { id: 'zone-fire', name: 'Fire ambience', shape: { kind: 'sphere', radius: 6 }, position: [4, 0, -4] },
-  { id: 'zone-musical', name: 'Musical ambience', shape: { kind: 'sphere', radius: 6 }, position: [-4, 0, 4] },
-  { id: 'zone-vehicle', name: 'Vehicle ambience', shape: { kind: 'sphere', radius: 6 }, position: [4, 0, 4] },
+  { id: 'zone-forest', name: 'Magic forest ambience', shape: { kind: 'sphere', radius: 6 }, position: [4, 0, -4] },
+  { id: 'zone-spaceship', name: 'Spaceship ambience', shape: { kind: 'sphere', radius: 6 }, position: [-4, 0, 4] },
+  { id: 'zone-portal', name: 'Energy portal ambience', shape: { kind: 'sphere', radius: 6 }, position: [4, 0, 4] },
 ]
 
 // Values are audioAssets.ts's auto-derived assetIds (the bundled file's name minus
 // extension) — must stay in sync with the actual filenames under public/audio/.
 const SEC_BGM_BY_ZONE: Record<string, string> = {
   'zone-museum': 'sec-bgm-ambience-museum',
-  'zone-fire': 'sec-bgm-fire-burning',
-  'zone-musical': 'sec-bgm-musical-voice',
-  'zone-vehicle': 'sec-bgm-vehicle-sounds',
+  'zone-forest': 'sec-bgm-magic-forest',
+  'zone-spaceship': 'sec-bgm-spaceship-hum',
+  'zone-portal': 'sec-bgm-energy-portal',
 }
 
 /** One playAudio on sceneStart, one enter/exit pair per zone, one click per SFX object. */
 export const demoAudioRules: InteractionRule[] = [
   audioRule({ id: 'rule-main-bgm-start', triggers: ['sceneStart'] }, [
-    playAudioAction('main-bgm-crowd-galley', { channel: 'bgm', loop: true, fadeIn: MAIN_FADE_IN_SECONDS }),
+    playAudioAction('sec-bgm-morning-woodland', { channel: 'bgm', loop: true, fadeIn: MAIN_FADE_IN_SECONDS }),
   ]),
   ...demoAudioZones.flatMap((zone): InteractionRule[] => {
     const assetId = SEC_BGM_BY_ZONE[zone.id]
@@ -114,11 +114,11 @@ export const demoAudioRules: InteractionRule[] = [
       ]),
     ]
   }),
-  audioRule({ id: 'rule-sfx-comedy-sad', triggers: ['click'], objectId: SFX_OBJECT_IDS.cartoonComedySad }, [
-    playAudioAction('sfx-cartoon-comedy-sad', { channel: 'sfx', cooldownMs: SFX_COOLDOWN_MS }),
+  audioRule({ id: 'rule-sfx-triceratops-roar', triggers: ['click'], objectId: SFX_OBJECT_IDS.triceratopsRoar }, [
+    playAudioAction('sfx-triceratops-roar', { channel: 'sfx', cooldownMs: SFX_COOLDOWN_MS }),
   ]),
-  audioRule({ id: 'rule-sfx-sneaky', triggers: ['click'], objectId: SFX_OBJECT_IDS.cartoonSneaky }, [
-    playAudioAction('sfx-cartoon-sneaky', { channel: 'sfx', cooldownMs: SFX_COOLDOWN_MS }),
+  audioRule({ id: 'rule-sfx-brachiosaurus-cry', triggers: ['click'], objectId: SFX_OBJECT_IDS.brachiosaurusCry }, [
+    playAudioAction('sfx-brachiosaurus-cry', { channel: 'sfx', cooldownMs: SFX_COOLDOWN_MS }),
   ]),
   audioRule({ id: 'rule-sfx-rock-debris', triggers: ['click'], objectId: SFX_OBJECT_IDS.rockDebris }, [
     playAudioAction('sfx-rock-debris', { channel: 'sfx', cooldownMs: SFX_COOLDOWN_MS }),
@@ -130,20 +130,20 @@ export const demoAudioRules: InteractionRule[] = [
  * fallback — see audio-system.md section 2's resolution order). Sec BGMs sit
  * well under the main theme so up to four can layer without mud; individual
  * clips are nudged off that 0.35 baseline to correct for how loud each source
- * file was mastered (museum's clip runs hot, fire's runs quiet), not because
- * their zones should be perceptually louder than each other. SFX stays at
+ * file was mastered (the museum foyer clip runs hot; the others were levelled
+ * before they were added), not because their zones should be perceptually louder than each other. SFX stays at
  * full volume since it is a brief, deliberate cue. Lives only in project data;
  * nothing here needs a mixer UI.
  */
 export const demoAudioAssets: AudioAssetMeta[] = [
-  { assetId: 'main-bgm-crowd-galley', name: 'Crowd Galley (Main BGM)', channel: 'bgm', volume: 0.8, loop: true },
-  { assetId: 'sec-bgm-ambience-museum', name: 'Ambience Museum (Sec BGM)', channel: 'secBgm', volume: 0.25, loop: true },
-  { assetId: 'sec-bgm-fire-burning', name: 'Fire Burning (Sec BGM)', channel: 'secBgm', volume: 0.7, loop: true },
-  { assetId: 'sec-bgm-musical-voice', name: 'Musical With Voice (Sec BGM)', channel: 'secBgm', volume: 0.35, loop: true },
-  { assetId: 'sec-bgm-vehicle-sounds', name: 'Vehicle Sounds (Sec BGM)', channel: 'secBgm', volume: 0.35, loop: true },
-  { assetId: 'sfx-cartoon-comedy-sad', name: 'Cartoon Comedy Sad (SFX)', channel: 'sfx', volume: 1, loop: false },
-  { assetId: 'sfx-cartoon-sneaky', name: 'Cartoon Sneaky (SFX)', channel: 'sfx', volume: 1, loop: false },
-  { assetId: 'sfx-rock-debris', name: 'Rock Debris (SFX)', channel: 'sfx', volume: 1, loop: false },
+  { assetId: 'sec-bgm-morning-woodland', name: 'Morning woodland (ambience)', channel: 'bgm', volume: 0.6, loop: true },
+  { assetId: 'sec-bgm-ambience-museum', name: 'Museum foyer (ambience)', channel: 'secBgm', volume: 0.25, loop: true },
+  { assetId: 'sec-bgm-magic-forest', name: 'Magic forest (ambience)', channel: 'secBgm', volume: 0.35, loop: true },
+  { assetId: 'sec-bgm-spaceship-hum', name: 'Spaceship hum (ambience)', channel: 'secBgm', volume: 0.35, loop: true },
+  { assetId: 'sec-bgm-energy-portal', name: 'Energy portal (ambience)', channel: 'secBgm', volume: 0.35, loop: true },
+  { assetId: 'sfx-triceratops-roar', name: 'Triceratops roar', channel: 'sfx', volume: 1, loop: false },
+  { assetId: 'sfx-brachiosaurus-cry', name: 'Brachiosaurus cry', channel: 'sfx', volume: 1, loop: false },
+  { assetId: 'sfx-rock-debris', name: 'Rocks falling', channel: 'sfx', volume: 1, loop: false },
 ]
 
 export const demoAudioSettings: AudioSettings = {

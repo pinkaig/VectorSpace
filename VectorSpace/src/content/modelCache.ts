@@ -20,6 +20,7 @@
 /************************************************************************************/
 import * as THREE from 'three'
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js'
+import { indexForRays } from './rayIndex'
 import { noteEngineAssetUsed, noteEngineLoadFailed, noteEngineLoadStarted, noteEngineLoadSucceeded } from './engineAssetRegistry'
 
 const defaultLoader = new GLTFLoader()
@@ -53,7 +54,14 @@ export const loadModel = (url: string, urlModifier?: (requestedUrl: string) => s
   const promise = new Promise<THREE.Group>((resolve, reject) => {
     loader.load(
       url,
-      (gltf) => { cache.set(url, gltf.scene); noteEngineLoadSucceeded(recordId); resolve(gltf.scene) },
+      (gltf) => {
+        // a ray index for each mesh, built once here and shared by every placed copy (they
+        // share the geometry): fast picking, tour sight lines, and Play's collision (collision.ts)
+        indexForRays(gltf.scene)
+        cache.set(url, gltf.scene)
+        noteEngineLoadSucceeded(recordId)
+        resolve(gltf.scene)
+      },
       undefined,
       (error) => {
         const failure = error instanceof Error ? error : new Error(`Failed to load model "${url}"`)

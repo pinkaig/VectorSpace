@@ -16,9 +16,9 @@
 import {
     ProjectData,
     WrapFootprint,
+    ZONE_SIZES,
     ZoneDefinition,
     ZoneSize,
-    ZONE_SIZES,
     domeFitAcross,
     cloneProject,
     smallestFittingSize,
@@ -105,6 +105,36 @@ export const wrapZone = (project: ProjectData, input: WrapZoneInput): ZoneOperat
   return { project: next, zone }
 }
 
+// one more thing in a zone that already wraps things (dragged onto it in Things in this room).
+// The zone grows if it no longer covers them all, never shrinks, and moves over their middle.
+export const addToZone = (project: ProjectData, sceneId: string, zoneId: string, objectId: string, footprint: WrapFootprint): ZoneOperationResult => {
+  const next = cloneProject(project)
+  const zone = requireZone(next, sceneId, zoneId)
+  if (!zone.objectIds) throw new ObjectOperationError(`Zone "${zoneId}" does not wrap things`) // a free zone stays free
+  if (!requireScene(next, sceneId).objects.some((object) => object.id === objectId)) throw new ObjectOperationError(`Object "${objectId}" was not found`)
+  if (zone.objectIds.includes(objectId)) return { project, zone } // already in it: nothing to do
+  zone.objectIds = [...zone.objectIds, objectId]
+  const fits = smallestFittingSize(domeFitAcross(footprint)) // the size the things now need
+  const order = (size: ZoneSize) => ZONE_SIZES.findIndex((item) => item.id === size)
+  if (!zone.size || order(fits) > order(zone.size)) {
+    zone.size = fits
+    zone.shape = { kind: 'sphere', radius: zoneRadius(fits) }
+  }
+  zone.position = footprint.centre
+  return { project: next, zone }
+}
+
+// a thing dragged out of its zone. The last thing can't leave an unlocked zone: a zone wrapping
+// nothing is not a valid save (delete the zone instead).
+export const takeOutOfZone = (project: ProjectData, sceneId: string, zoneId: string, objectId: string): ZoneOperationResult => {
+  const next = cloneProject(project)
+  const zone = requireZone(next, sceneId, zoneId)
+  if (!zone.objectIds?.includes(objectId)) return { project, zone } // not in it: nothing to do
+  if (zone.objectIds.length === 1 && !zone.locked) throw new ObjectOperationError(`"${zone.name}" needs at least one thing in it`)
+  zone.objectIds = zone.objectIds.filter((id) => id !== objectId) // its position follows what is left (followWrappedObjects)
+  return { project: next, zone }
+}
+
 // new name for a zone; empty names are refused so the panel keeps the old one
 export const renameZone = (project: ProjectData, sceneId: string, zoneId: string, name: string): ZoneOperationResult => {
   const trimmed = name.trim() // "  " counts as empty
@@ -124,19 +154,29 @@ export const resizeZone = (project: ProjectData, sceneId: string, zoneId: string
   return { project: next, zone }
 }
 
+// takes these zones out of the room; a zone that held one of them now holds that zone's inner zones instead
+// (shared by deleting a zone and deleting the last thing in a zone, so no zone is left listing a zone that's gone)
+export const dropZones = (scene: { zones?: ZoneDefinition[] }, gone: ReadonlySet<string>): void => {
+  const removed = (scene.zones ?? []).filter((zone) => gone.has(zone.id))
+  const handedUp = (id: string): string[] => { // a removed zone's inner zones, or theirs if those went too
+    const zone = removed.find((item) => item.id === id)
+    return zone ? (zone.zoneIds ?? []).flatMap((inner) => (gone.has(inner) ? handedUp(inner) : [inner])) : []
+  }
+  scene.zones = (scene.zones ?? []).filter((zone) => !gone.has(zone.id)) // keep every other zone
+  for (const zone of scene.zones) {
+    if (!zone.zoneIds?.some((id) => gone.has(id))) continue
+    const zoneIds = [...new Set(zone.zoneIds.flatMap((id) => (gone.has(id) ? handedUp(id) : [id])))]
+    if (zoneIds.length > 0) zone.zoneIds = zoneIds
+    else delete zone.zoneIds
+  }
+}
+
 // deletes the zone and any reactions that point at it, so the save still validates
 export const removeZone = (project: ProjectData, sceneId: string, zoneId: string): ProjectData => {
   const next = cloneProject(project)
   const scene = requireScene(next, sceneId)
   requireZone(next, sceneId, zoneId) // throws if it's already gone
-  const removed = (scene.zones ?? []).find((zone) => zone.id === zoneId)
-  scene.zones = (scene.zones ?? []).filter((zone) => zone.id !== zoneId) // keep every other zone
-  for (const zone of scene.zones) { // the zone around it now holds the zones it held instead
-    if (!zone.zoneIds?.includes(zoneId)) continue
-    const zoneIds = [...new Set([...zone.zoneIds.filter((id) => id !== zoneId), ...(removed?.zoneIds ?? [])])]
-    if (zoneIds.length > 0) zone.zoneIds = zoneIds
-    else delete zone.zoneIds
-  }
+  dropZones(scene, new Set([zoneId]))
   if (Array.isArray(next.rules)) next.rules = next.rules.filter((rule) => rule.zoneId !== zoneId) // drop reactions aimed at this zone
   return next
 }

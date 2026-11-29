@@ -33,6 +33,11 @@ export interface PlayRunData {
   zones: readonly ZoneDefinition[]
   rules: readonly InteractionRule[]
   startCamera: CameraPose
+  // Play with a play session (RuntimeView): the room the session says has started. The run
+  // only arrives in a room on a new arrival for the room on screen, so it waits for the
+  // room's load, never starts after a failed load, and ignores a late ready from a room
+  // already left (the session drops those). Left out, the run arrives on its first frame.
+  startedRoom?: { sceneId: string; arrival: number } | null
 }
 
 export interface PlayRunDeps {
@@ -45,6 +50,8 @@ export interface PlayRunDeps {
   stopAudio: () => void // the AudioSystem stays in the Viewport; the run only needs to silence it
   onClick: (objectId: string) => void // built-in "click shows its card or video", which needs the text system
   onReset: () => void // forces one object rebuild from the untouched project data
+  // sees every event the run accepts, before dispatch; the visitor's analytics (src/analytics/visitTracker.ts)
+  observe?: (event: RuntimeEvent) => void
 }
 
 export interface PlayRun {
@@ -66,6 +73,9 @@ export const createPlayRun = (deps: PlayRunDeps): PlayRun => {
   let runSceneId = ''
   // the room just left through a door: update() waits for the next room instead of restarting this one
   let leftSceneId: string | null = null
+  // with a play session: the last session arrival this run has arrived for
+  let arrivedFor = 0
+  const sessionManaged = () => getData().startedRoom !== undefined
 
   // "How often: First time" memory: rules that already fired this Play run. Kept across doors, cleared on stop/restart,
   // so a First time "arrives in a room" reaction doesn't replay every time the visitor walks back in
@@ -104,6 +114,11 @@ export const createPlayRun = (deps: PlayRunDeps): PlayRun => {
    */
   const emit = (event: RuntimeEvent) => {
     if (getData().runtimeMode !== 'play' || !runtimeState) return
+    try {
+      deps.observe?.(event)
+    } catch {
+      // an observer must never stop the museum from running
+    }
     // Built in: clicking a thing (or reaching it on a tour) shows its info card, or its
     // video if it has no card, before and alongside any reactions the student added.
     if (event.kind === 'click' && event.objectId) deps.onClick(event.objectId)
@@ -178,7 +193,8 @@ export const createPlayRun = (deps: PlayRunDeps): PlayRun => {
     // from it is the whole visual reset.
     deps.onReset()
     runSceneId = getData().sceneId
-    if (restart) arrive()
+    // with a play session, Restart arrives when the session starts the room again (update)
+    if (restart && !sessionManaged()) arrive()
   }
 
   // Leaving through a door: fire zone exits while the old room still exists, then tear it down
@@ -199,7 +215,22 @@ export const createPlayRun = (deps: PlayRunDeps): PlayRun => {
   return {
     emit,
     update: (playing) => {
-      const { sceneId } = getData()
+      const { sceneId, startedRoom } = getData()
+      if (startedRoom !== undefined) {
+        if (!playing) {
+          if (runtimeState) stopRun(false)
+          return
+        }
+        // a room change that skipped leave(): tear down only, and wait for the session's start
+        if (runtimeState && runSceneId !== sceneId) stopRun(false)
+        // no rule runs until the session says this room has started
+        if (!runtimeState && startedRoom && startedRoom.sceneId === sceneId && startedRoom.arrival !== arrivedFor) {
+          arrivedFor = startedRoom.arrival
+          leftSceneId = null
+          arrive()
+        }
+        return
+      }
       if (playing && !runtimeState) {
         if (leftSceneId === sceneId) return // just left this room; wait until the new room's data arrives
         leftSceneId = null

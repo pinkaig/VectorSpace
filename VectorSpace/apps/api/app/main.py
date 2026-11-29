@@ -109,6 +109,7 @@ for router in (
     permissions.router,
     publish.router,
     analytics.router,
+    analytics.events_router,
     analytics.results_router,
     rules.router,
     showcase.router,

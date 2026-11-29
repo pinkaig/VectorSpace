@@ -10,9 +10,10 @@ RUN npm ci
 COPY apps/editor ./apps/editor
 COPY apps/runtime ./apps/runtime
 
-COPY tsconfig.json tsconfig.app.json tsconfig.node.json vite.config.ts index.html ./
+COPY tsconfig.json tsconfig.app.json tsconfig.node.json vite.config.ts pwa-assets.config.ts index.html ./
 COPY scripts ./scripts
 COPY src ./src
+COPY public ./public
 
 RUN npm run build
 

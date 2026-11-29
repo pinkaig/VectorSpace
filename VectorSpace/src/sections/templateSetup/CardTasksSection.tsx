@@ -57,7 +57,7 @@ export function CardTasksSection({ brief, onChange }: CardTasksSectionProps) {
 
   return (
     <>
-      <h3 className="setup-heading">On every fact card · students answer in step 2</h3>
+      <h3 className="setup-heading tasks-heading">On every fact card · students answer in step 2</h3>
       <ol className="tasks-list">
         {tasks.map((task, index) => (
           <li key={task.id} className="task-card">
@@ -82,7 +82,7 @@ export function CardTasksSection({ brief, onChange }: CardTasksSectionProps) {
                   key={field.key}
                   className="ui-input task-text"
                   aria-label={`Task ${index + 1}`}
-                  placeholder="e.g. What did it eat? How do we know?"
+                  placeholder="e.g. What did it eat?"
                   maxLength={MAX_TEXT}
                   autoFocus={task.id === focusId}
                   value={field.label}
@@ -102,7 +102,7 @@ export function CardTasksSection({ brief, onChange }: CardTasksSectionProps) {
           <Button variant="add" size="small" onClick={() => add("prompts")}>+ Question to answer</Button>
         </div>
       )}
-      <p className="brief-help">Write ___ for each blank. Tasks are optional. Up to {MAX_FACT_TASKS}.</p>
+      <p className="brief-help tasks-help">Write ___ for each blank. Tasks are optional. Up to {MAX_FACT_TASKS}.</p>
     </>
   );
 }
@@ -120,7 +120,7 @@ function BlanksInput({ label, fields, autoFocus, onFields }: {
       <input
         className="ui-input task-text"
         aria-label={label}
-        placeholder="e.g. The ___ lived about ___ million years ago."
+        placeholder="e.g. The ___ lived ___ years ago."
         maxLength={MAX_TEXT * 2}
         autoFocus={autoFocus}
         value={text}

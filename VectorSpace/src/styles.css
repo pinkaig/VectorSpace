@@ -469,9 +469,7 @@ button:disabled {
   flex-shrink: 0;
   width: 40px;
   height: 40px;
-  border-radius: var(--radius-btn);
-  background: var(--purple-500);
-  color: var(--surface);
+  border-radius: var(--radius-btn);   /* the full-colour logo sits on the white bar; no tile */
 }
 .room-tabs {
   display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px;
@@ -516,8 +514,14 @@ button:disabled {
 }
 .room-slot.neighbour:hover { background: #d3eee1; }
 
+/* a zone's count in Things in this room */
+.tree-count {
+  width: 22px; height: 22px; display: grid; place-items: center; flex: 0 0 auto;
+  border-radius: 50%; background: #f1effa; color: var(--text-main); font-size: 11px; font-weight: 800;
+}
+
 .rooms-home:hover {
-  background: var(--purple-600);
+  background: var(--purple-100);
 }
 
 .rooms-trigger-text {
@@ -532,12 +536,31 @@ button:disabled {
 }
 
 .rooms-trigger-room {
+  position: relative;
+  align-self: flex-start;
   display: inline-flex;
   align-items: center;
   gap: 4px;
   font-size: 13px;
   font-weight: 700;
   color: var(--purple-600);
+}
+
+/* "New" badge on the room line */
+.rooms-new-badge {
+  position: absolute;
+  top: -12px;
+  right: -20px;
+  padding: 2px 8px;
+  border-radius: var(--radius-pill);
+  background: var(--red-500);
+  color: var(--surface);
+  font-size: 10px;
+  font-weight: 800;
+  line-height: 1.3;
+  text-transform: uppercase;
+  box-shadow: 0 0 0 2px var(--surface);
+  pointer-events: none;
 }
 
 /* ── The popup ────────────────────────────────────────────────────────── */
@@ -784,7 +807,8 @@ button:disabled {
 
 /* Style: a swatch button per wall / floor look */
 .rooms-style-row { display: flex; align-items: center; gap: 10px; }
-.rooms-style-options { display: grid; flex: 1; grid-template-columns: repeat(4, 1fr); gap: 8px; }
+/* 5 columns: the most buttons a row has (Original + 4 styles); shorter rows leave the end empty */
+.rooms-style-options { display: grid; flex: 1; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 6px; }
 .rooms-style {
   display: flex; flex-direction: column; align-items: center; gap: 4px;
   padding: 8px 4px 6px; border: 1px solid var(--border); border-radius: var(--radius-btn); background: var(--surface);
@@ -793,14 +817,22 @@ button:disabled {
 .rooms-style:hover { border-color: var(--purple-300); }
 .rooms-style.is-on { border: 2px solid var(--purple-500); padding: 7px 3px 5px; background: var(--purple-50); color: var(--ink); }
 .rooms-swatch { width: 26px; height: 26px; border: 1px solid rgba(31, 27, 58, 0.15); border-radius: 6px; box-sizing: border-box; }
+.rooms-swatch-original { background: linear-gradient(135deg, #e9e7e2 0 50%, #cfccc5 50%); }
 .rooms-swatch-lilac { background: repeating-linear-gradient(90deg, #d9cff5 0 4px, #ece6fb 4px 8px); }
 .rooms-swatch-stone { background: linear-gradient(#a9a196 0 0) 0 50% / 100% 1px no-repeat, linear-gradient(90deg, transparent 49%, #a9a196 49% 53%, transparent 53%), #e4ded3; }
 .rooms-swatch-wood { background: repeating-linear-gradient(90deg, #e9c48f 0 5px, #d7ab73 5px 6px); }
-.rooms-swatch-mint { background: radial-gradient(#9fd6ba 1.5px, transparent 1.6px) 0 0 / 7px 7px, #d8f1e5; }
+.rooms-swatch-mint { background: linear-gradient(#8fcfb0 1px, transparent 1px) 0 0 / 100% 6px, linear-gradient(90deg, #8fcfb0 1px, transparent 1px) 0 0 / 12px 100%, #c9f0dd; } /* mint subway tiles */
 .rooms-swatch-grass { background: radial-gradient(#6cb34f 1.5px, transparent 1.6px) 0 0 / 7px 7px, #b9e09a; }
 .rooms-swatch-tiles { background: linear-gradient(#b8c4d4 1px, transparent 1px) 0 0 / 12px 12px, linear-gradient(90deg, #b8c4d4 1px, transparent 1px) 0 0 / 12px 12px, #eef2f7; }
 .rooms-swatch-planks { background: repeating-linear-gradient(0deg, #e2b884 0 7px, #c99a60 7px 8px); }
-.rooms-swatch-sand { background: radial-gradient(#d9b56a 1.2px, transparent 1.3px) 0 0 / 6px 6px, #f6e2ae; }
+.rooms-swatch-sand { background: repeating-linear-gradient(170deg, #d9a96a 0 2px, #e8c48d 2px 6px); }
+.rooms-swatch-light-bright { background: radial-gradient(circle at 50% 50%, #fffbe8 0 30%, #e6f0ff 70%); }
+.rooms-swatch-light-warm { background: radial-gradient(circle at 70% 25%, #ffc94d 0 18%, #ffb866 40%, #ffe3bf 80%); }
+.rooms-swatch-sky-ceiling { background: linear-gradient(#cfcac0 0 30%, #f4f1ea 30%); }
+.rooms-swatch-sky-day { background: linear-gradient(#4a90d9, #cfe6f7); }
+.rooms-swatch-sky-sunset { background: linear-gradient(#34407a, #c8607a 55%, #ffa463); }
+.rooms-swatch-sky-night { background: radial-gradient(#fff 0.8px, transparent 1.2px) 2px 3px / 7px 6px, linear-gradient(#050814, #1b2340); }
+.rooms-swatch-light-dramatic { background: radial-gradient(ellipse 45% 70% at 50% 15%, #fff1d0 0 35%, transparent 70%), #2b2640; }
 
 /* on/off switch (Music: same music everywhere; Tour: a stop on or off) */
 .rooms-switch-row {
@@ -1528,6 +1560,8 @@ button:disabled {
   border: 1px dashed var(--accent);
   background: var(--accent);
 }
+/* the card whose thing is following the pointer, waiting to be placed */
+.asset-card.is-placing { border: 1.5px solid var(--purple-500, #5b4bdb); background: var(--purple-50, #f1effd); }
 .asset-preview {
   width: 38px;
   height: 38px;
@@ -1745,7 +1779,98 @@ button:disabled {
    tree scrolls when the room is full so it never runs off the top of the stage. */
 .float-group.things-in-room { flex-direction: column; align-items: stretch; width: 280px; }
 .things-in-room .things-toggle { justify-content: space-between; }
-.things-in-room .tree-list { overflow-y: auto; max-height: min(320px, 40vh); }
+.things-in-room .tree-list {
+  overflow: auto; max-height: min(320px, 40vh); padding: 4px 2px 2px;
+  /* deep nesting scrolls sideways: one column as wide as the widest row (never narrower than the
+     list), so every row's highlight runs the same width */
+  display: grid; grid-template-columns: minmax(100%, max-content); align-content: start;
+}
+
+/* ── Things in this room, V3.07: lock toggle on every row ──────────────
+   rows: [tick] dot name ......... [padlock]; a zone row has a fold arrow and a count, and
+   the things it wraps sit under it beside an amber guide line. Buttons and colours follow the
+   floating controls around it (.float-button) and the room chips (.room-chip-number). */
+.things-in-room .things-toggle { font-weight: 800; }
+.things-in-room .tree-item {
+  position: relative;
+  width: auto; /* fills the list's column; 100% plus the row's indent overflowed */
+  gap: 6px;
+  min-height: 36px;
+  padding-right: 4px;
+  color: var(--text-main);
+  font-size: 12px;
+}
+.things-in-room .tree-item + .tree-item { margin-top: 2px; }
+.things-in-room .tree-item:hover,
+.things-in-room .tree-item.picked { background: var(--purple-50); }
+/* selected: the same soft purple as a picked row in the old list, so the padlock stays readable */
+.things-in-room .tree-item.selected { background: var(--purple-100); color: var(--text-main); }
+.things-in-room .tree-item-select { flex: 1 0 auto; gap: 8px; padding: 8px 2px; font-size: 12px; font-weight: 700; cursor: pointer; }
+.things-in-room .tree-name { max-width: 180px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } /* only very long names get "…" */
+.things-in-room .tree-pick { width: 16px; height: 16px; } /* the list's own tick box, a little bigger */
+.tree-pick-spacer { flex: 0 0 20px; } /* keeps names lined up on rows with no tick box */
+/* the things a zone wraps keep their tick box (picking them all picks the zone), with an amber guide line down the zone's indent */
+/* zones inside zones (PROJ5-228): each zone has a straight amber line down past what it holds,
+   under its fold arrow, drawn a row at a time (renderZoneLines in EditorPage); an inner zone and
+   its things sit inside the outer zone's line, like folders in folders */
+.things-in-room .tree-item.in-zone { border-left: 0; border-radius: var(--radius); } /* the brackets replace the plain border */
+.things-in-room .zone-line { position: absolute; z-index: 1; top: -2px; bottom: -2px; width: 0; pointer-events: none; border-left: 2px solid var(--amber-200); } /* -2px: across the gap between rows */
+.things-in-room .zone-line.start { display: none; } /* the line starts under the zone's row, not beside it */
+/* an inner zone's row: a soft amber highlight with rounded corners, from its own indent onwards,
+   so it reads as a folder in a folder. Drawn as ::after (zone rows never use the drop lines'
+   ::after) behind the row's buttons: isolation keeps z-index -1 inside the row. */
+.things-in-room .tree-item.zone-nested { isolation: isolate; }
+.things-in-room .tree-item.zone-nested:not(.selected):not(.drop-inside),
+.things-in-room .tree-item.zone-nested:not(.selected):not(.drop-inside):hover { background: transparent; }
+.things-in-room .tree-item.zone-nested:not(.selected):not(.drop-inside)::after {
+  content: ''; position: absolute; z-index: -1; pointer-events: none;
+  top: 0; bottom: 0; right: 0; left: var(--row-indent, 0px);
+  border-radius: var(--radius);
+  background: var(--amber-50);
+}
+.things-in-room .tree-item.zone-nested:not(.selected):not(.drop-inside):hover::after { background: var(--purple-50); }
+/* the header's arrow and a zone's fold arrow turn the same way */
+.things-toggle-chevron, .tree-fold { flex: 0 0 auto; color: var(--text-2); transition: transform 0.15s ease; }
+.things-toggle-chevron { transform: rotate(180deg); }
+.tree-fold { transform: rotate(-90deg); }
+.things-toggle-chevron.open, .tree-fold.open { transform: none; }
+.tree-fold { width: 20px; height: 20px; padding: 0; display: grid; place-items: center; border: 0; border-radius: var(--radius-xs); background: transparent; cursor: pointer; }
+.tree-fold:hover { background: var(--purple-100); }
+/* the padlock: a small .float-button; open and grey until clicked, amber when you locked it,
+   a plain purple padlock (not a button) when the teacher did. It stays at the list's right edge
+   while the list scrolls sideways, so it is always in reach */
+.tree-lock {
+  position: sticky; right: 0; z-index: 1;
+  flex: 0 0 26px; height: 26px; margin-left: auto; padding: 0;
+  display: grid; place-items: center;
+  border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--White);
+  color: var(--text-2); cursor: pointer;
+}
+.tree-lock:hover { border-color: var(--accent); }
+.tree-lock.on { border-color: var(--amber-500); background: var(--amber-50); color: var(--amber-700); }
+.tree-lock.teacher { border-color: transparent; color: var(--accent); cursor: default; } /* keeps its white so names scroll under it */
+.zone-panel-unlock { margin-left: auto; align-self: center; }
+/* dragging rows: the dragged one fades; the middle of a row (or a zone's row) gets an outline,
+   "goes inside"; a row's edge gets a line from its indent with a dot, "goes beside it" */
+.things-in-room .tree-item[draggable='true'] { cursor: grab; }
+.things-in-room .tree-item.dragging { opacity: 0.45; }
+.things-in-room .tree-item.drop-inside { background: var(--purple-100); box-shadow: inset 0 0 0 2px var(--accent); }
+.things-in-room .tree-item.drop-before::after,
+.things-in-room .tree-item.drop-after::after {
+  content: ''; position: absolute; z-index: 1; pointer-events: none;
+  left: calc(var(--row-indent, 0px) + 4px); right: 4px; height: 3px;
+  border-radius: var(--radius-pill); background: var(--accent);
+}
+.things-in-room .tree-item.drop-before::after { top: -3px; }
+.things-in-room .tree-item.drop-after::after { bottom: -3px; }
+/* (the dot is left off rows in a zone, whose ::before is the amber guide line) */
+.things-in-room .tree-item.drop-before::before,
+.things-in-room .tree-item.drop-after::before {
+  content: ''; position: absolute; z-index: 2; pointer-events: none; left: var(--row-indent, 0px);
+  width: 7px; height: 7px; border: 2px solid var(--accent); border-radius: 50%; background: var(--White);
+}
+.things-in-room .tree-item.drop-before::before { top: -6px; }
+.things-in-room .tree-item.drop-after::before { bottom: -6px; }
 .floating-controls.bottom-left {
   bottom: var(--float-gap);
   left: var(--float-gap);
@@ -2026,41 +2151,9 @@ button:disabled {
   height: 14px;
   border-width: 2px;
 }
-.viewport-face-header {
-  position: absolute;
-  top: 12px;
-  left: 50%;
-  transform: translateX(-50%);
-  display: flex;
-  align-items: baseline;
-  gap: 8px;
-  padding: 5px 12px;
-  border: 1px solid var(--secondary-main1);
-  border-radius: 5px;
-  background: rgba(9, 15, 19, 0.8);
-  font-family: var(--font-body);
-  text-transform: uppercase;
-  white-space: nowrap;
-  pointer-events: none;
-  animation: viewport-face-header-in 160ms ease-out;
-}
-.viewport-face-header-name {
-  color: #f4c94f;
-  font-size: 13px;
-  font-weight: 700;
-  letter-spacing: 0.12em;
-}
-.viewport-face-header-projection {
-  color: #9fe4d7;
-  font-size: 9px;
-  letter-spacing: 0.08em;
-}
-@keyframes viewport-face-header-in {
+@keyframes viewport-notice-in {
   from { opacity: 0; transform: translate(-50%, -4px); }
   to { opacity: 1; transform: translate(-50%, 0); }
-}
-@media (prefers-reduced-motion: reduce) {
-  .viewport-face-header { animation: none; }
 }
 /* "Walk up to the door to go to …": Play, a far door clicked while walking */
 .viewport-door-notice {
@@ -2077,7 +2170,7 @@ button:disabled {
   font-size: 14px;
   font-weight: 600;
   pointer-events: none;
-  animation: viewport-face-header-in 160ms ease-out;
+  animation: viewport-notice-in 160ms ease-out;
 }
 .viewport-overlay {
   position: absolute;
@@ -2832,16 +2925,15 @@ button:disabled {
 }
 
 /* where a top bar step took the student ("3 things still need info. Start with Pedestal.") */
+/* sits in the bottom-right controls, just above Snap / Walls / Focus */
 .step-notice {
-  position: absolute;
-  top: 24px;
-  left: 50%;
+  position: relative;
   z-index: 25;
-  transform: translateX(-50%);
+  pointer-events: auto; /* its parent lets clicks through to the room */
   display: flex;
   align-items: center;
   gap: 10px;
-  max-width: min(560px, calc(100% - 32px));
+  max-width: 560px;
   padding: 10px 10px 10px 16px;
   border-radius: 14px;
   background: #1F1B3A;
@@ -3118,7 +3210,9 @@ button:disabled {
   align-items: center;
   gap: 12px;
   box-sizing: border-box;
-  width: min(400px, calc(100% - 32px));
+  width: max-content;
+  min-width: min(400px, calc(100% - 32px));
+  max-width: calc(100% - 32px);
   padding: 6px;
   border: 1px solid var(--border);
   border-radius: 14px;
@@ -3136,6 +3230,235 @@ button:disabled {
 }
 .play-tour-prev { background: #f1f0fa; color: var(--text-main); }
 .play-tour-next { background: #2f5fd0; color: var(--White); }
+/* every spot seen: the tick that opens "That's everything in this room" */
+.play-tour-done { background: #1f7a4d; color: var(--White); }
+.play-tour-done:hover { background: #18663f; }
+/* LOOK CLOSER beside the arrows, set off by a line */
+.play-tour-nav button.play-tour-closer {
+  width: auto;
+  height: 48px;
+  gap: 8px;
+  display: inline-flex;
+  align-items: center;
+  margin-left: 4px;
+  padding: 0 16px;
+  border: 1px solid #B9D3F2;
+  background: #EAF3FE;
+  color: #1B4A91;
+  font: inherit;
+  font-weight: 700;
+  white-space: nowrap;
+  box-shadow: -13px 0 0 -12px var(--border);
+}
+.play-tour-nav button.play-tour-closer:hover { background: #DCEBFC; }
+
+/* THAT'S EVERYTHING IN THIS ROOM: over the room, which is dimmed behind it */
+.play-finished-backdrop {
+  position: absolute;
+  inset: 0;
+  z-index: 20;
+  display: grid;
+  place-items: center;
+  padding: 16px;
+  background: rgba(30, 24, 60, 0.45);
+}
+.play-finished {
+  width: min(388px, 100%);
+  box-sizing: border-box;
+  padding: 24px;
+  border-radius: 18px;
+  background: var(--White);
+  box-shadow: 0 18px 48px rgba(20, 14, 50, 0.28);
+}
+.play-finished-tick {
+  display: grid;
+  place-items: center;
+  width: 48px;
+  height: 48px;
+  margin-bottom: 14px;
+  border-radius: 50%;
+  background: #e3f4ea;
+  color: #1f7a4d;
+}
+.play-finished h2 { margin: 0 0 6px; font-size: 21px; }
+.play-finished p { margin: 0 0 18px; color: var(--text-secondary, #5b5875); }
+.play-finished button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  height: 44px;
+  border-radius: var(--radius-btn, 10px);
+  font: inherit;
+  font-weight: 700;
+  cursor: pointer;
+}
+.play-finished-next { width: 100%; margin-bottom: 8px; border: none; background: #1f7a4d; color: var(--White); }
+.play-finished-next:hover { background: #18663f; }
+.play-finished-row { display: flex; gap: 8px; }
+.play-finished-row button { flex: 1; border: 1px solid var(--border); background: var(--White); color: var(--text-main); }
+.play-finished-row button:hover { background: #f6f5fc; }
+
+/* LOOK CLOSER (InspectView): the exhibit on its own, its card beside it, the View bar below */
+.inspect-view {
+  position: absolute;
+  inset: 0;
+  z-index: 30;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  border-radius: inherit;
+  background: radial-gradient(circle at 42% 48%, #ffffff 0%, #f1eefb 38%, #ddd6f3 100%);
+  color: var(--text-main, #1e1b3a);
+}
+.inspect-back-row {
+  position: absolute;
+  top: 16px;
+  left: 16px;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.inspect-back {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 44px;
+  padding: 0 16px 0 12px;
+  border: none;
+  border-radius: 12px;
+  background: #1e1b3a;
+  color: #fff;
+  font: inherit;
+  font-weight: 800;
+  cursor: pointer;
+}
+.inspect-back:hover { background: #2d2856; }
+.inspect-back:focus-visible { outline: 3px solid var(--purple-500, #5b4bdb); outline-offset: 2px; }
+.inspect-esc { font-size: 13px; color: #6d688a; }
+/* Play's sound controls, top right (styled by .play-banner, as in Play) */
+.inspect-sound {
+  position: absolute;
+  top: 16px;
+  right: 16px;
+  z-index: 2;
+  padding: 6px 14px 6px 6px;
+}
+.inspect-esc kbd {
+  padding: 2px 6px;
+  border: 1px solid #ddd8ef;
+  border-radius: 6px;
+  background: #fff;
+  color: #1e1b3a;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 700;
+}
+/* the spot bar (Tour spots) or the exhibit's name, top middle */
+.inspect-nav {
+  align-self: center;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: min(340px, calc(100% - 340px));
+  min-width: 240px;
+  margin-top: 16px;
+  padding: 6px;
+  border-radius: 16px;
+  background: #fff;
+  box-shadow: 0 6px 20px rgba(40, 32, 90, 0.1);
+}
+.inspect-nav-name { justify-content: center; padding: 12px 18px; width: auto; }
+.inspect-nav button {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 48px;
+  height: 48px;
+  border: 1px solid #ddd8ef;
+  border-radius: 12px;
+  background: #fff;
+  color: #1e1b3a;
+  cursor: pointer;
+}
+.inspect-nav button.inspect-nav-next { border: none; background: #2f5fd0; color: #fff; }
+.inspect-nav button:disabled { opacity: 0.4; cursor: default; }
+.inspect-nav-spot { flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: center; }
+.inspect-nav-spot span { color: #2f5fd0; font-size: 12px; font-weight: 800; letter-spacing: 0.06em; text-transform: uppercase; }
+.inspect-nav strong { max-width: 100%; overflow: hidden; font-size: 19px; text-overflow: ellipsis; white-space: nowrap; }
+/* the exhibit in the middle of the whole view, its card floating on the right over it */
+.inspect-main {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+}
+.inspect-stage { position: absolute; inset: 0; cursor: grab; }
+.inspect-stage:active { cursor: grabbing; }
+.inspect-stage canvas { display: block; touch-action: none; }
+.inspect-info {
+  position: absolute;
+  top: 50%;
+  right: clamp(16px, 5%, 96px);
+  transform: translateY(-50%);
+  width: min(370px, 36%);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  max-height: calc(100% - 24px);
+  overflow: auto;
+  box-sizing: border-box;
+  padding: 18px;
+  border-radius: 18px;
+  background: #fff;
+  box-shadow: 0 10px 30px rgba(40, 32, 90, 0.12);
+}
+.inspect-info-kind { color: #2f5fd0; font-size: 12px; font-weight: 800; letter-spacing: 0.06em; text-transform: uppercase; }
+.inspect-info h2 { margin: 0; font-size: 20px; line-height: 1.25; }
+.inspect-info p { margin: 0; color: #5b5875; font-size: 14px; line-height: 1.5; }
+/* the View bar, bottom middle */
+.inspect-views {
+  align-self: center;
+  z-index: 2;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  align-items: center;
+  gap: 4px;
+  margin: 0 16px 16px;
+  padding: 6px 10px;
+  border-radius: 14px;
+  background: #fff;
+  box-shadow: 0 6px 20px rgba(40, 32, 90, 0.1);
+}
+.inspect-views-label { margin-right: 6px; color: #6d688a; font-size: 14px; font-weight: 700; }
+.inspect-view-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 40px;
+  padding: 0 12px;
+  border: none;
+  border-radius: 10px;
+  background: transparent;
+  color: #1e1b3a;
+  font: inherit;
+  font-weight: 800;
+  cursor: pointer;
+}
+.inspect-view-btn:hover { background: #f1eefb; }
+.inspect-view-btn.on { background: #5b4bdb; color: #fff; }
+.inspect-views-hint { margin-left: 6px; padding-left: 12px; border-left: 1px solid #e6e2f4; color: #6d688a; font-size: 14px; }
+.inspect-views-hint b { color: #1e1b3a; }
+@media (max-width: 760px) {
+  /* narrow: the exhibit above, its card below it */
+  .inspect-main { display: flex; flex-direction: column; padding: 0 16px; }
+  .inspect-stage { position: relative; inset: auto; flex: 1; min-height: 200px; }
+  .inspect-info { position: static; transform: none; width: auto; max-height: 40vh; }
+  .inspect-nav { width: calc(100% - 32px); }
+  .inspect-back-row { position: static; margin: 12px 16px 0; }
+}
 .play-tour-nav button:disabled { cursor: default; }
 .play-tour-spot { flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: center; }
 .play-tour-spot span {
@@ -3222,35 +3545,6 @@ button:disabled {
   cursor: pointer;
 }
 /** Shared for teacher template */
-/* the "Fact card saved" pop-up in the bottom-right corner of the room (EditorPage),
-   above the zoom and walls buttons so it never covers them */
-.save-toast {
-  position: absolute;
-  right: 24px;
-  bottom: 96px;
-  z-index: 26;
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 10px 16px;
-  border-radius: 14px;
-  background: #165E3D;
-  color: #FFFFFF;
-  font-size: 14px;
-  font-weight: 800;
-  box-shadow: 0 8px 24px rgba(31, 27, 58, 0.25);
-  animation: save-toast-in 0.2s ease-out;
-}
-
-@keyframes save-toast-in {
-  from { opacity: 0; transform: translateY(8px); }
-  to { opacity: 1; transform: none; }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .save-toast { animation: none; }
-}
-
 .things-info-count {
   margin-left: 6px;
   color: #165E3D;

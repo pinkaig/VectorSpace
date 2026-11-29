@@ -12,6 +12,39 @@ The rules:
 - `/health` stays unversioned for the infrastructure probes (Render `healthCheckPath`, Docker
   `HEALTHCHECK`). `/api/v1/health` is the same answer for clients.
 
+## v1, assignment analytics (28 Nov 2026)
+
+- `GET /api/v1/visit/{slug}` answers a new field, `session_id`: the id a visitor's page sends with
+  its analytics events. Empty for the museum's owner, who is not counted.
+- `GET /api/v1/visit/{slug}` takes a new optional query parameter, `visitor`: a random id the browser
+  keeps (16-64 letters, digits or dashes; anything else is ignored, never refused). Visits are now
+  counted the usual web analytics way: one per visitor until 30 minutes pass with nothing from
+  them. The visitor is the account when signed in, else this id; without either, only an immediate
+  reload is left out. Stored on `analytics_events.visitor_key` (migration 0015).
+- Added `POST /api/v1/analytics/events` (no token): `{session_id, event_type, payload}` with
+  `event_type` one of `room_reached`, `hotspot_click`, `card_opened`, `time_spent`. **202**; 404 for an
+  unknown, expired (8 h) or unpublished session; 422 for anything else in the payload; 429 after 500
+  events in one session.
+- Built `GET /api/v1/projects/{id}/analytics/summary` and `.../analytics/events` (were 501), and
+  added `GET /api/v1/analytics/overview?project_id=|class_id=&days=`: the teacher's Results numbers.
+  Students get 403.
+- The unbuilt `POST /api/v1/projects/{id}/analytics/events` is gone; visitors post to the route above.
+- Clients: a page that ignores `session_id` and sends no `visitor` keeps working and is counted the
+  old way.
+- Postman collection: the Analytics folder covers every route above, including two devices on one
+  network counting as two visits.
+
+## v1, rooms "New" badge seen (24 Nov 2026)
+
+- `GET /api/v1/me` answers a new field, `rooms_new_seen` (boolean): this account has already pressed
+  the editor's rooms button, so its "New" badge is no longer shown. Existing accounts start at
+  `false` (migration 0014).
+- Added `POST /api/v1/me/rooms-new-seen` (any signed-in account, no body): sets `rooms_new_seen` to
+  `true` and answers **204**. Setting it again is harmless. Nothing turns it back off.
+- Clients: the editor shows the badge only when `rooms_new_seen` is `false`, then calls the POST the
+  first time the rooms button is pressed. A client that ignores the field keeps working.
+- Postman collection: two requests added to the Me folder (write requests).
+
 ## v1, tutorial seen (16 Nov 2026)
 
 - `GET /api/v1/me` answers a new field, `tutorial_seen` (boolean): the editor's "Getting started"

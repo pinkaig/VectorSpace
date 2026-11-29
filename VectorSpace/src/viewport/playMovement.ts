@@ -18,9 +18,18 @@ import { WALK_SPEED } from './viewportTypes'
 const MARKER_COLOR = 0x5b4bd6
 // Walls aren't solid, so a glide stops this far inside the room's outline.
 const WALL_MARGIN = 0.4
-// How far from an exhibit's edge the visitor stands, and where its floor marker sits.
+// Tap to go: a surface counts as floor when it faces at least this much up (1 = straight up),
+// and the room's floor mesh may sit this far (metres along the ray) past the floor height
+const FLOOR_UP = 0.7
+const FLOOR_SLACK = 0.1
+// A glide held back by a wall or a thing (collision.ts) gives up after this long (seconds)
+// without getting at least STUCK_GAIN (metres) closer, rather than pushing at it forever
+const STUCK_TIME = 0.35
+const STUCK_GAIN = 0.01
+// How far from an exhibit's edge the visitor stands.
 const SPOT_STAND_OFF = 1.8
-const SPOT_MARKER_OFF = 0.45
+// Tour spots: a spot's number floats this far (metres) above the top of its exhibit, like a hotspot dot
+const SPOT_NUMBER_GAP = 0.25
 // Where to look for the best view of an exhibit: this many directions around it, at these
 // times the distance that fits it on screen.
 const SPOT_DIRECTIONS = 16
@@ -55,6 +64,8 @@ const JOB_BUDGET_RUSH_MS = 12
 // How often (frames) the room's tour exhibits are checked for a spot to start working out.
 const PREPARE_EVERY = 15
 const MAX_PATH_DOTS = 80
+// how see-through Tap to go's preview ring and path are (0 = invisible, 1 = like the real path)
+const GHOST_OPACITY = 0.4
 // Points per mesh used to find a thing's outline on screen (for placing its card beside it).
 const OUTLINE_SAMPLES = 150
 
@@ -87,6 +98,9 @@ interface Glide {
   facing?: { yaw: number; pitch: number }
   showMarker: boolean
   onArrive?: () => void
+  // how close it has got, and for how long it hasn't got closer (blocked by a wall: collision.ts)
+  closest?: number
+  stuckFor?: number
 }
 
 export interface PlayMovementInput {
@@ -112,6 +126,11 @@ export const createPlayMovement = ({ scene, camera, mount, objectsGroup, environ
   let glide: Glide | null = null
   // a tour spot waiting for its exhibit to load (see goToSpot)
   let pendingSpot: { objectId: string; onArrive?: () => void } | null = null
+  // the tour spot last gone to (and whether the visitor got there), so the tour can carry on
+  // when a room finishes loading and puts the visitor at its door (resumeAfterRoomLoad)
+  let tourTarget: { objectId: string; onArrive?: () => void; arrived: boolean } | null = null
+  // Tap to go's check of what a click really hit (tapFloor)
+  const tapRay = new THREE.Raycaster()
 
   // The tap target: a soft disc, a ring and a centre dot, flat on the floor.
   const markerMaterial = new THREE.MeshBasicMaterial({ color: MARKER_COLOR, side: THREE.DoubleSide })
@@ -132,6 +151,22 @@ export const createPlayMovement = ({ scene, camera, mount, objectsGroup, environ
   pathDots.count = 0
   pathDots.frustumCulled = false
   scene.add(pathDots)
+  // TAP TO GO PREVIEW: before a tap, where the pointer is on the floor gets a faint ring and
+  // dotted path (hoverFloor), so the visitor sees where a tap would take them
+  const ghostMaterial = new THREE.MeshBasicMaterial({ color: MARKER_COLOR, side: THREE.DoubleSide, transparent: true, opacity: GHOST_OPACITY, depthWrite: false })
+  const ghostMarker = new THREE.Group()
+  for (const mesh of [new THREE.Mesh(ring.geometry, ghostMaterial), new THREE.Mesh(dot.geometry, ghostMaterial)]) {
+    mesh.rotation.x = -Math.PI / 2
+    ghostMarker.add(mesh)
+  }
+  ghostMarker.visible = false
+  scene.add(ghostMarker)
+  const ghostDots = new THREE.InstancedMesh(pathDots.geometry, ghostMaterial, MAX_PATH_DOTS)
+  ghostDots.count = 0
+  ghostDots.frustumCulled = false
+  scene.add(ghostDots)
+  // where a tap would go now (null: the pointer isn't over the floor)
+  let hoverTarget: THREE.Vector3 | null = null
   const dotMatrix = new THREE.Matrix4()
   const flat = new THREE.Quaternion().setFromEuler(new THREE.Euler(-Math.PI / 2, 0, 0))
   const unitScale = new THREE.Vector3(1, 1, 1)
@@ -175,6 +210,9 @@ export const createPlayMovement = ({ scene, camera, mount, objectsGroup, environ
   // huge numbers of triangles, so the rays are only given what can actually block the view:
   // the room (walls, pillars) and the non-exhibit things (benches, signs...). The exhibit
   // itself and the other exhibits (hidden during the visit anyway) are left out.
+  // And the room itself has a ray index (content/rayIndex.ts, three-mesh-bvh, built when it
+  // loads), so a ray only tests the room's triangles near it: ~0.01 ms a ray instead of 1-10 ms
+  // (a room is one mesh of 50,000-390,000 triangles). Without it one stand took 26-211 ms.
   //
   // What can block an exhibit's view: the room's walls and pillars, and the things that stay
   // shown while it is visited (not the exhibit itself, nor the other exhibits, which hide).
@@ -464,10 +502,9 @@ export const createPlayMovement = ({ scene, camera, mount, objectsGroup, environ
   // OPTIMISE #7 · ASKING FOR A SPOT NEVER WAITS
   // spotFor answers straight away from the cache (#5). If the answer isn't there yet, it does
   // NOT work it out on the spot (that was the freeze): it adds a job to the queue (#6) and
-  // returns null. Callers handle null: the floor marker just stays hidden for a moment, and
-  // goToSpot waits (#8).
+  // returns null. Callers handle null: goToSpot waits (#8).
   //
-  // Where an exhibit's tour spot stands, what it looks at, and where its floor marker goes.
+  // Where an exhibit's tour spot stands and what it looks at.
   // Null until the spot is worked out (it is then started, if it isn't already).
   const spotFor = (objectId: string) => {
     const start = getStartCamera()
@@ -475,9 +512,6 @@ export const createPlayMovement = ({ scene, camera, mount, objectsGroup, environ
     if (!mesh) return null
     const box = new THREE.Box3().setFromObject(mesh)
     if (box.isEmpty()) return null
-    const centre = box.getCenter(new THREE.Vector3())
-    const size = box.getSize(new THREE.Vector3())
-    const radius = Math.max(size.x, size.z) / 2
     const key = [boxKey(box), roomKeyNow(), start.position.join(','), mesh.getWorldQuaternion(new THREE.Quaternion()).toArray().map((value) => value.toFixed(3)).join(',')].join('|')
     const found = standCache.get(objectId)
     if (!found || found.key !== key) {
@@ -486,20 +520,19 @@ export const createPlayMovement = ({ scene, camera, mount, objectsGroup, environ
     }
     const stand = found.stand.clone()
     stand.y = eyeHeight.current
-    const markerPoint = centre.clone().addScaledVector(found.away, radius + SPOT_MARKER_OFF)
-    markerPoint.y = 0
-    return { stand, look: found.look.clone(), marker: markerPoint, hide: found.hide }
+    return { stand, look: found.look.clone(), hide: found.hide }
   }
 
-  const drawPath = () => {
-    if (!glide?.showMarker) {
-      pathDots.count = 0
+  // a row of dots on the floor from under the visitor to `target` (none for null)
+  const drawDots = (dots: THREE.InstancedMesh, target: THREE.Vector3 | null) => {
+    if (!target) {
+      dots.count = 0
       return
     }
     // drawn just above the room's floor, or a slab floor hides the dots
     const y = getFloorY() + 0.02
     const from = new THREE.Vector3(camera.position.x, y, camera.position.z)
-    const to = new THREE.Vector3(glide.target.x, y, glide.target.z)
+    const to = new THREE.Vector3(target.x, y, target.z)
     // stop at the ring's edge rather than running through it
     const length = Math.max(0, from.distanceTo(to) - 0.33)
     const count = Math.min(MAX_PATH_DOTS, Math.floor(length / PATH_SPACING))
@@ -507,20 +540,62 @@ export const createPlayMovement = ({ scene, camera, mount, objectsGroup, environ
     const point = from.clone()
     for (let index = 0; index < count; index += 1) {
       point.add(step)
-      pathDots.setMatrixAt(index, dotMatrix.compose(point, flat, unitScale))
+      dots.setMatrixAt(index, dotMatrix.compose(point, flat, unitScale))
     }
-    pathDots.count = count
-    pathDots.instanceMatrix.needsUpdate = true
+    dots.count = count
+    dots.instanceMatrix.needsUpdate = true
+  }
+  const drawPath = () => {
+    drawDots(pathDots, glide?.showMarker ? glide.target : null)
+    // the preview, unless it's where the visitor is already going
+    const preview = hoverTarget && !(glide?.showMarker && hoverTarget.distanceTo(glide.target) < 0.3) ? hoverTarget : null
+    drawDots(ghostDots, preview)
+    ghostMarker.visible = !!preview
+    if (preview) ghostMarker.position.set(preview.x, getFloorY() + 0.02, preview.z)
+  }
+
+  /**
+   * Where a ray from the pointer meets the room's floor, or null if it meets something else first
+   * (a wall, a pillar's side, the ceiling): the floor behind it isn't where the visitor pointed.
+   * Anything facing up counts as floor (the room's own floor, a step).
+   */
+  const floorUnder = (ray: THREE.Ray): THREE.Vector3 | null => {
+    const point = ray.intersectPlane(new THREE.Plane(new THREE.Vector3(0, 1, 0), -getFloorY()), new THREE.Vector3())
+    if (!point) return null
+    tapRay.set(ray.origin, ray.direction)
+    tapRay.far = ray.origin.distanceTo(point) + FLOOR_SLACK
+    const first = tapRay.intersectObject(environmentGroup, true).find(({ object }) => (object as THREE.Mesh).isMesh && isShown(object))
+    if (first) {
+      const up = first.face ? first.face.normal.clone().transformDirection(first.object.matrixWorld).y : 0
+      if (up < FLOOR_UP) return null
+    }
+    return point
   }
 
   return {
-    /** Tap to go: walk to where the ray meets the room's floor. */
+    /**
+     * Tap to go: walk to where the ray meets the room's floor. Only a click on the floor walks:
+     * a click on a wall or pillar does nothing (the floor behind it isn't where the visitor
+     * pointed). Anything facing up counts as floor (the room's own floor, a step).
+     */
     tapFloor: (ray: THREE.Ray) => {
-      const point = ray.intersectPlane(new THREE.Plane(new THREE.Vector3(0, 1, 0), -getFloorY()), new THREE.Vector3())
-      if (point) startGlide(point.x, point.z, { showMarker: true })
+      const point = floorUnder(ray)
+      if (!point) return
+      hoverTarget = null // the real path takes over from the preview
+      startGlide(point.x, point.z, { showMarker: true })
+    },
+    /**
+     * Tap to go's preview: the floor under the pointer (a ray from it) gets a faint ring and dotted
+     * path from the visitor, where a tap would go. Null, or a ray that isn't on the floor (a wall,
+     * a pillar), hides it.
+     */
+    hoverFloor: (ray: THREE.Ray | null) => {
+      const point = ray ? floorUnder(ray) : null
+      hoverTarget = point ? keepInRoom(point) : null
     },
     /** Tour spots: walk to a spot and turn to face it; onArrive runs once there. */
     goToSpot: (objectId: string, onArrive?: () => void) => {
+      tourTarget = { objectId, onArrive, arrived: false }
       const spot = spotFor(objectId)
       // OPTIMISE #8 · GO WHEN READY: if the spot isn't worked out yet, remember it as
       // `pendingSpot`; update (#9) starts the walk the moment the answer arrives.
@@ -548,12 +623,20 @@ export const createPlayMovement = ({ scene, camera, mount, objectsGroup, environ
     },
     /** The things (by id) that hide while this exhibit is visited, as they'd block its view. */
     inTheWayOf: (objectId: string) => spotFor(objectId)?.hide ?? [],
-    /** A spot's floor marker in viewport pixels, or null when it's behind the visitor. */
+    /**
+     * Where a spot's number sits, in viewport pixels: just above the top of its exhibit, where
+     * its hotspot dot would be (the number takes the dot's place in Tour spots). The bottom of
+     * the number goes here. Null when it's behind the visitor or the exhibit isn't shown. Needs
+     * no stand worked out, so the numbers show as soon as Tour spots opens.
+     */
     spotScreenPoint: (objectId: string) => {
-      const spot = spotFor(objectId)
-      if (!spot) return null
-      if (spot.marker.clone().applyMatrix4(camera.matrixWorldInverse).z > -0.3) return null
-      const ndc = spot.marker.clone().project(camera)
+      const mesh = objectsGroup.getObjectByName(objectId)
+      if (!mesh || !isShown(mesh)) return null
+      const box = new THREE.Box3().setFromObject(mesh)
+      if (box.isEmpty()) return null
+      const top = box.getCenter(new THREE.Vector3()).setY(box.max.y + SPOT_NUMBER_GAP)
+      if (top.clone().applyMatrix4(camera.matrixWorldInverse).z > -0.3) return null
+      const ndc = top.project(camera)
       return { x: ((ndc.x + 1) / 2) * mount.clientWidth, y: ((1 - ndc.y) / 2) * mount.clientHeight }
     },
     /** A thing's outline in viewport pixels, or null when none of it is on screen. */
@@ -597,6 +680,27 @@ export const createPlayMovement = ({ scene, camera, mount, objectsGroup, environ
     cancel: () => {
       glide = null
       pendingSpot = null
+      tourTarget = null
+    },
+    /**
+     * A room has finished loading and is about to put the visitor at its door: stops any
+     * movement, and gives back a function to call once they are there, which carries on to the
+     * tour spot they were going to (or were at). In a room already loaded once, its exhibits are
+     * ready first, so the tour has already set off by now and would otherwise be lost.
+     */
+    resumeAfterRoomLoad: () => {
+      const target = tourTarget
+      glide = null
+      pendingSpot = null
+      return () => {
+        if (!target) return
+        // arrived already: don't run its "on arrive" (its click rules) a second time
+        const onArrive = target.arrived ? undefined : target.onArrive
+        tourTarget = { ...target, onArrive }
+        const spot = spotFor(target.objectId)
+        pendingSpot = spot ? null : { objectId: target.objectId, onArrive }
+        if (spot) startGlide(spot.stand.x, spot.stand.z, { showMarker: false, facing: facingFrom(spot.stand, spot.look), onArrive })
+      }
     },
     /** One frame: move and turn toward the glide's end. `steering` (keys or joystick) cancels it. */
     update: (delta: number, playing: boolean, steering: boolean) => {
@@ -628,6 +732,20 @@ export const createPlayMovement = ({ scene, camera, mount, objectsGroup, environ
         toTarget.y = 0
         const distance = toTarget.length()
         const step = WALK_SPEED * 1.2 * delta
+        // blocked on the way (the visitor slides along walls, but can't get round a corner): stop there
+        if (distance > step) {
+          if (distance < (glide.closest ?? Infinity) - STUCK_GAIN) {
+            glide.closest = distance
+            glide.stuckFor = 0
+          } else glide.stuckFor = (glide.stuckFor ?? 0) + delta
+        }
+        if ((glide.stuckFor ?? 0) > STUCK_TIME) glide = null
+      }
+      if (glide) {
+        const toTarget = glide.target.clone().sub(camera.position)
+        toTarget.y = 0
+        const distance = toTarget.length()
+        const step = WALK_SPEED * 1.2 * delta
         if (distance > step) camera.position.addScaledVector(toTarget, step / distance)
         else camera.position.set(glide.target.x, camera.position.y, glide.target.z)
         let turned = true
@@ -642,6 +760,7 @@ export const createPlayMovement = ({ scene, camera, mount, objectsGroup, environ
         if (distance <= step && turned) {
           const arrived = glide
           glide = null
+          if (arrived.facing && tourTarget) tourTarget.arrived = true
           arrived.onArrive?.()
         }
       }
@@ -651,12 +770,14 @@ export const createPlayMovement = ({ scene, camera, mount, objectsGroup, environ
     dispose: () => {
       standCache.clear()
       jobs.clear()
-      scene.remove(marker, pathDots)
+      scene.remove(marker, pathDots, ghostMarker, ghostDots)
       for (const mesh of [ring, dot, fill]) mesh.geometry.dispose()
       pathDots.geometry.dispose()
       pathDots.dispose()
+      ghostDots.dispose()
       markerMaterial.dispose()
       fillMaterial.dispose()
+      ghostMaterial.dispose()
     },
   }
 }

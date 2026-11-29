@@ -38,6 +38,7 @@ import {
   X,
 } from "lucide-react";
 import { useSession } from "../session/session";
+import { uiSound } from "../audio";
 import { defaultEnvironmentId, environmentLibrary } from "../project/model";
 import { loadRemoteProject } from "../project/remoteProject";
 import { apiUrl } from "../api/client";
@@ -406,6 +407,8 @@ export default function TeacherHomePage() {
   // a project just assigned on template setup shows the banner
   useEffect(() => {
     if (!assigned) return;
+    // the banner is the outcome of Assign, so it carries the sound (not the setup page, which is unmounting)
+    if (savedBanner !== assigned) uiSound.play(assigned.sendProblem || assigned.setupProblem ? "ui.error" : "teacher.assigned");
     savedBanner = assigned;
     setBanner(assigned);
   }, [assigned]);
