@@ -27,7 +27,7 @@ def test_a_public_or_unlisted_project_opens_without_signing_in(client, school) -
         body = visit.json()
         assert body["data"] == SCENE and body["share_with"] == choice
         assert (body["student_name"], body["class_name"], body["school_name"]) == ("s1", "1A", "A")
-        assert set(body) == {"title", "student_name", "class_name", "school_name", "share_with", "data", "own_project_id"}
+        assert set(body) == {"title", "student_name", "class_name", "school_name", "share_with", "data", "own_project_id", "session_id"}
         assert body["own_project_id"] is None  # signed out: not the owner
 
 

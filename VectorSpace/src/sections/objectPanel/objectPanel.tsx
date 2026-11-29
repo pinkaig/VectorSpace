@@ -64,6 +64,9 @@ export type ObjectPanelProps = {
   // locked by the teacher: no moving, turning, resizing or removing, only copying (the Info
   // and Reactions tabs still work). Absent = not locked.
   locked?: boolean
+  // present when the lock is the person's own (the padlock in Things in this room): the note
+  // says so and offers to unlock it. Absent = the teacher's lock.
+  onUnlock?: () => void
   // standing on the teacher's spot with this number: it can turn and resize but not move (no
   // Move tool, no position numbers). Absent = it moves freely.
   onSpot?: number
@@ -71,6 +74,7 @@ export type ObjectPanelProps = {
   onAddRule: (when: ReactionWhen, choice: ReactionChoice, ruleId?: string) => string | null // returns the new rule's id
   onUpdateRule?: (ruleId: string, when: ReactionWhen, choice: ReactionChoice) => void // absent = edits aren't saved (layout test)
   onRemoveRule: (ruleId: string) => void
+  onRuleDone?: () => void // Done pressed on a saved reaction
   makeFirst? : number // "Make my first one" for this object: open a draft with  WHEN showing
   makeFirstZone?: string // set when the zone panel asked: the new reaction starts on walking into this zone
   onTryRule?: (ruleId: string) => void // a saved reaction's Try it
@@ -88,6 +92,8 @@ export type ObjectPanelProps = {
   mediaChoices?: MediaChoice[]
   onUploadMedia?: (file: File) => Promise<MediaChoice | { error: string }>
   onAddMediaLink?: (url: string) => MediaChoice | { error: string }
+  // takes a picture or video the editor added out of the library (the picker's remove button)
+  onRemoveMedia?: (assetId: string) => void
   onSaveCard?: (input: CardInput) => string | null
   onRemoveCard?: () => void
   video?: { attachmentId?: string; assetId: string; label: string } | null
@@ -181,7 +187,7 @@ export function ObjectPanel(props: ObjectPanelProps) {
           cardRule={props.infoCardId ? cardReaction(props.rules, props.infoCardId) : undefined}
           video={props.video ?? null}
           mediaChoices={props.mediaChoices ?? []}
-          addMedia={{ upload: props.onUploadMedia, link: props.onAddMediaLink }}
+          addMedia={{ upload: props.onUploadMedia, link: props.onAddMediaLink, remove: props.onRemoveMedia }}
           cardTasks={props.cardTasks ?? []}
           onSaveCard={props.onSaveCard}
           onRemoveCard={props.onRemoveCard}
@@ -202,6 +208,7 @@ export function ObjectPanel(props: ObjectPanelProps) {
           onAdd={props.onAddRule}
           onUpdate={props.onUpdateRule}
           onRemove={props.onRemoveRule}
+          onDone={props.onRuleDone}
           makeFirst={props.makeFirst}
           makeFirstZone={props.makeFirstZone}
           onTryIt={props.onTryRule}
@@ -217,7 +224,7 @@ export function ObjectPanel(props: ObjectPanelProps) {
   )
 }
 
-function PositionTab({ object, tool, onToolChange, onRotateBy, onExactChange, onCopy, onRemove, locked, onSpot }: ObjectPanelProps & { object: ObjectPanelItem }) {
+function PositionTab({ object, tool, onToolChange, onRotateBy, onExactChange, onCopy, onRemove, locked, onUnlock, onSpot }: ObjectPanelProps & { object: ObjectPanelItem }) {
   // open or closed is only how the panel looks, not editor data, so it can live here
   const [exactOpen, setExactOpen] = useState(false)
   // on a spot it keeps its place, so there is nothing to move it with
@@ -235,11 +242,12 @@ function PositionTab({ object, tool, onToolChange, onRotateBy, onExactChange, on
             <path d="M8 11V7a4 4 0 018 0v4" />
           </svg>
           <div>
-            <strong>Locked by your teacher</strong>
-            <span>It stays where it is. Make a copy if you want one you can move.</span>
+            <strong>{onUnlock ? 'Locked' : 'Locked by your teacher'}</strong>
+            <span>{onUnlock ? 'It stays where it is until you unlock it.' : 'It stays where it is. Make a copy if you want one you can move.'}</span>
           </div>
         </div>
         <div className="object-panel-actions">
+          {onUnlock && <button className="object-panel-action" onClick={onUnlock}>Unlock</button>}
           <button className="object-panel-action" onClick={onCopy}>Copy</button>
         </div>
       </div>

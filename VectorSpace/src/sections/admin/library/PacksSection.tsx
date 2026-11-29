@@ -18,6 +18,7 @@
  */
 /******************************************************************************/
 
+import { uiSound } from "../../../audio";
 import { useState, type Dispatch, type FormEvent, type SetStateAction } from "react";
 import { Link } from "react-router";
 import { slugify, type LibraryApi, type LibraryAsset, type Pack } from "../../../api/library";
@@ -167,6 +168,7 @@ function PackBuilder({ pack, files, api, onChange, onDeleted }: BuilderProps) {
       await work();
     } catch (error) {
       setProblem(`${label}: ${message(error)}`);
+      uiSound.play("ui.error");
     } finally {
       setBusy(false);
     }
@@ -181,6 +183,7 @@ function PackBuilder({ pack, files, api, onChange, onDeleted }: BuilderProps) {
     if (dirty) await api.setPackAssets(pack.slug, ids);
     const published = await api.publishPack(pack.slug);
     onChange(published);
+    uiSound.play("admin.saved");
     setNote(`Published revision ${published.publishedRevision}. Schools that have this pack switched on get it now.`);
   });
 

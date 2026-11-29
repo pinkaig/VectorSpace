@@ -33,12 +33,19 @@ export interface MediaChoice {
   label: string
   // a link added in the editor waits for an admin; until then cards show it as unavailable
   status?: 'approved' | 'pending' | 'rejected'
+  // added in the editor (an upload or a link), so it can be removed from the picker; the admin's
+  // library entries can't be
+  removable?: boolean
+  // how many things in this project show it (a card's picture or video, a video), for the warning
+  usedOn?: number
 }
 
 /** Adds a file or a link to the library; returns the new choice, or an error to show. */
 export type AddMedia = {
   upload?: (file: File) => Promise<MediaChoice | { error: string }>
   link?: (url: string) => MediaChoice | { error: string }
+  // takes an entry out of the library (asked first in the picker)
+  remove?: (assetId: string) => void
 }
 
 const ACCEPT: Record<CardMedia['kind'], string> = { image: 'image/png,image/jpeg,image/webp', video: 'video/mp4,video/webm' }
@@ -47,14 +54,19 @@ const ACCEPT: Record<CardMedia['kind'], string> = { image: 'image/png,image/jpeg
  * The list of library entries of one kind, plus "Upload from computer" and a
  * box to paste a link. Picking, uploading or adding a link all select it.
  */
-function MediaPicker({ kind, choices, selectedId, onPick, addMedia }: {
+function MediaPicker({ kind, choices, selectedId, onPick, onRemoved, addMedia }: {
   kind: CardMedia['kind']
   choices: MediaChoice[]
   selectedId: string
   onPick: (choice: MediaChoice) => void
+  // an entry was removed from the library (the picker lets go of it if it was picked)
+  onRemoved?: (assetId: string) => void
   addMedia: AddMedia
 }) {
   const [link, setLink] = useState('')
+  // the entry whose "Remove?" is showing, or null
+  const [confirming, setConfirming] = useState<string | null>(null)
+  const what = kind === 'image' ? 'picture' : 'video'
   const [busy, setBusy] = useState(false)
   const [problem, setProblem] = useState<string | null>(null)
   const upload = async (file: File | undefined) => {
@@ -80,20 +92,38 @@ function MediaPicker({ kind, choices, selectedId, onPick, addMedia }: {
   return (
     <div className="info-pick-list">
       {shown.length === 0 && <div className="info-note">Nothing in the media library yet. Upload one or paste a link.</div>}
-      {shown.map((choice) => (
-        <button
-          key={choice.assetId}
-          className={selectedId === choice.assetId ? 'info-pick selected' : 'info-pick'}
-          disabled={choice.status === 'rejected'}
-          title={choice.status === 'rejected' ? 'Your teacher sent this link back' : undefined}
-          onClick={() => onPick(choice)}
-        >
-          <span className="info-pick-label">{choice.label}</span>
-          {choice.status === 'pending'
-            ? <span className="info-pick-status">Waiting for approval</span>
-            : choice.status === 'rejected' ? <span className="info-pick-status rejected">Sent back</span>
-            : kind === 'video' && <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M7 4.5v15l12-7.5z" /></svg>}
-        </button>
+      {shown.map((choice) => confirming === choice.assetId ? (
+        // REMOVE?: asked in the row, saying what it would break
+        <div key={choice.assetId} className="info-pick-confirm" role="group" aria-label={`Remove ${choice.label}?`}>
+          <span className="info-pick-confirm-text">
+            Remove <b>{choice.label}</b> from the library?
+            {choice.usedOn ? ` It's on ${choice.usedOn} ${choice.usedOn === 1 ? 'thing' : 'things'} in this project, which will show "${kind === 'image' ? 'Image' : 'Video'} unavailable".` : ''}
+          </span>
+          <span className="info-pick-confirm-actions">
+            <button type="button" className="info-pick-confirm-yes" onClick={() => { addMedia.remove?.(choice.assetId); onRemoved?.(choice.assetId); setConfirming(null) }}>Remove</button>
+            <button type="button" className="info-pick-confirm-no" onClick={() => setConfirming(null)}>Keep</button>
+          </span>
+        </div>
+      ) : (
+        <div key={choice.assetId} className="info-pick-row">
+          <button
+            className={selectedId === choice.assetId ? 'info-pick selected' : 'info-pick'}
+            disabled={choice.status === 'rejected'}
+            title={choice.status === 'rejected' ? 'Your teacher sent this link back' : undefined}
+            onClick={() => onPick(choice)}
+          >
+            <span className="info-pick-label">{choice.label}</span>
+            {choice.status === 'pending'
+              ? <span className="info-pick-status">Waiting for approval</span>
+              : choice.status === 'rejected' ? <span className="info-pick-status rejected">Sent back</span>
+              : kind === 'video' && <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M7 4.5v15l12-7.5z" /></svg>}
+          </button>
+          {addMedia.remove && choice.removable && (
+            <button type="button" className="info-pick-remove" onClick={() => setConfirming(choice.assetId)} title={`Remove this ${what} from the library`} aria-label={`Remove ${choice.label}`}>
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 12a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-12M9 7V4h6v3" /></svg>
+            </button>
+          )}
+        </div>
       ))}
       {addMedia.upload && (
         <label className={busy ? 'info-upload busy' : 'info-upload'}>
@@ -344,6 +374,7 @@ export function InfoCardSection({ card, cardRule, video, mediaChoices, addMedia,
                   selectedId={picture?.assetId ?? ''}
                   addMedia={addMedia}
                   onPick={(choice) => { setPicture({ kind: 'image', assetId: choice.assetId, caption: picture?.caption }); setChoosingPicture(false) }}
+                  onRemoved={(assetId) => { if (picture?.assetId === assetId) setPicture(null) }}
                 />
               )}
               {picture && choiceFor(picture.assetId)?.status === 'pending' && <div className="info-note">This picture shows once an admin approves the link.</div>}
@@ -365,7 +396,7 @@ export function InfoCardSection({ card, cardRule, video, mediaChoices, addMedia,
         {view === 'video' && (
           <>
             <div className="info-heading">Pick a video</div>
-            <MediaPicker kind="video" choices={mediaChoices} selectedId={videoId} addMedia={addMedia} onPick={(choice) => { setVideoId(choice.assetId); setProblem(null) }} />
+            <MediaPicker kind="video" choices={mediaChoices} selectedId={videoId} addMedia={addMedia} onPick={(choice) => { setVideoId(choice.assetId); setProblem(null) }} onRemoved={(assetId) => { if (videoId === assetId) setVideoId('') }} />
             <div className="info-note">From your school's video library. Visitors open it in a pop-up and can play, pause and close it.</div>
           </>
         )}

@@ -1,7 +1,7 @@
 /**
  * @file        MissionBriefPanel.tsx
  * @project     VectorSpace
- * @author      <your name>
+ * @author      Daniel Tee Ming Zhe
  * @brief       The mission brief as students see it in the editor: hangs from the top edge of
  *              the room, 24px in from the left. Two looks:
  *                open:   the full card (to-dos, rules, "Got it, let's build")
@@ -31,13 +31,14 @@
  */
 /******************************************************************************/
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Check, ChevronDown, ChevronRight, ClipboardList } from "lucide-react";
 import type { CardTask, ProjectData } from "../../project/model";
 import type { MissionBrief } from "../../mission/missionBrief";
 import { parseTodo } from "../../mission/parseTodo";
 import { checkGoal, progressLabel, type GoalProgress, type IsExhibit } from "../../mission/checkTodo";
 import { blanksText, taskStatus } from "../../mission/cardTasks";
+import { uiSound } from "../../audio";
 import "./missionBriefPanel.css";
 
 type MissionBriefPanelProps = {
@@ -68,7 +69,8 @@ const taskText = (task: CardTask): string =>
   task.kind === "blanks" ? blanksText(task.fields) : task.fields.map((field) => field.label).join(" ");
 
 export function MissionBriefPanel({ brief, project, isExhibit, teacherName, onOpenCard }: MissionBriefPanelProps) {
-  const [open, setOpen] = useState(true);
+  // open on desktop; folded to its tab on tablets and phones, where the card would cover the room
+  const [open, setOpen] = useState(() => !window.matchMedia("(max-width: 1024px)").matches);
 
   // worked out again on every render, so the ticks follow the student's edits
   const todos: TodoState[] = brief.todos.map((todo) => {
@@ -77,6 +79,15 @@ export function MissionBriefPanel({ brief, project, isExhibit, teacherName, onOp
   });
   const doneCount = todos.filter((todo) => todo.progress?.complete).length;
   const doneText = `${doneCount} of ${todos.length} done`;
+  // the one reward sound while building: a to-do ticking itself off (ui.task-complete). Only a rise
+  // in the same brief counts, so opening a half-done project, or the teacher changing the brief, is silent
+  const todoKey = todos.map((todo) => todo.id).join("|");
+  const lastDone = useRef<{ key: string; count: number } | null>(null);
+  useEffect(() => {
+    const last = lastDone.current;
+    if (last && last.key === todoKey && doneCount > last.count) uiSound.play("ui.task-complete");
+    lastDone.current = { key: todoKey, count: doneCount };
+  }, [todoKey, doneCount]);
   // "Friday, 6 Nov" → "Friday": the prototype shows only the day
   const dueDay = brief.due ? brief.due.split(",")[0].trim() : "";
   // "From Ms Tan · due Friday", or just "Due Friday" when the teacher isn't known

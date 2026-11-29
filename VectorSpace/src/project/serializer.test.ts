@@ -433,3 +433,56 @@ describe('deserializeProject attachments and text assets', () => {
     expect(() => deserializeProject(projectJson([objectJson('cube-1')], { textAssets }))).toThrow(/512 KB/)
   })
 })
+
+describe('deserializeProject room music', () => {
+  const withMusic = (music: unknown) => JSON.stringify({
+    schemaVersion: 1,
+    id: 'project-music',
+    name: 'Music Draft',
+    activeSceneId: 'scene-a',
+    scenes: [{ id: 'scene-a', name: 'Room', objects: [], music }],
+  })
+
+  it('keeps a room\'s track and volume, and "no music"', () => {
+    expect(deserializeProject(withMusic({ track: 'zen-garden', volume: 'Loud' })).scenes[0].music).toEqual({ track: 'zen-garden', volume: 'Loud' })
+    expect(deserializeProject(withMusic({ track: null, volume: 'Quiet' })).scenes[0].music).toEqual({ track: null, volume: 'Quiet' })
+  })
+
+  it('rejects room music with a volume that is not Quiet, Normal or Loud, or a track that is not text', () => {
+    expect(() => deserializeProject(withMusic({ track: 'zen-garden', volume: 'Max' }))).toThrow(/room music/)
+    expect(() => deserializeProject(withMusic({ track: 5, volume: 'Quiet' }))).toThrow(/room music/)
+    expect(() => deserializeProject(withMusic('zen-garden'))).toThrow(/room music/)
+  })
+})
+
+describe('deserializeProject room lighting', () => {
+  const withLight = (light?: unknown) => JSON.stringify({
+    schemaVersion: 1,
+    id: 'project-light',
+    name: 'Light Draft',
+    activeSceneId: 'scene-a',
+    scenes: [{ id: 'scene-a', name: 'Room', objects: [], ...(light === undefined ? {} : { light }) }],
+  })
+
+  it("keeps a room's lighting mood, and leaves it absent (Bright) in older files", () => {
+    expect(deserializeProject(withLight('dramatic')).scenes[0].light).toBe('dramatic')
+    expect(deserializeProject(withLight('warm')).scenes[0].light).toBe('warm')
+    expect(deserializeProject(withLight()).scenes[0].light).toBeUndefined()
+  })
+
+  it('rejects a lighting mood that is not Bright, Warm or Dramatic', () => {
+    expect(() => deserializeProject(withLight('spotlight'))).toThrow(/room lighting/)
+    expect(() => deserializeProject(withLight(3))).toThrow(/room lighting/)
+  })
+
+  it('keeps what is above a room, and rejects anything but a ceiling or a known sky', () => {
+    const withSky = (sky: unknown) => JSON.stringify({
+      schemaVersion: 1, id: 'project-sky', name: 'Sky Draft', activeSceneId: 'scene-a',
+      scenes: [{ id: 'scene-a', name: 'Room', objects: [], sky }],
+    })
+    expect(deserializeProject(withSky('sunset')).scenes[0].sky).toBe('sunset')
+    expect(deserializeProject(withSky('ceiling')).scenes[0].sky).toBe('ceiling')
+    expect(() => deserializeProject(withSky('rainbow'))).toThrow(/room sky/)
+    expect(() => deserializeProject(withSky(false))).toThrow(/room sky/)
+  })
+})

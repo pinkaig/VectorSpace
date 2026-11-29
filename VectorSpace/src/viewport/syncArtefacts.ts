@@ -146,6 +146,13 @@ const createModelArtefact = (item: SceneObject, onModelLoaded?: () => void): THR
   return mesh
 }
 
+/**
+ * One artefact on its own, built the same way as a placed one (null while its model loads; then
+ * `onModelLoaded` runs). For a preview such as the thing following the cursor from the catalogue.
+ */
+export const createArtefactNode = (item: SceneObject, onModelLoaded?: () => void): THREE.Object3D | null =>
+  item.assetKind === 'model' ? createModelArtefact(item, onModelLoaded) : createPrimitiveArtefact(item)
+
 export const syncArtefacts = ({ group, objects, selectedId, onModelLoaded }: ArtefactSyncInput): void => {
   // Artefacts can be nested (parentId), so they are no longer all direct children of
   // `group` - collect every entity-tagged node anywhere in the subtree.

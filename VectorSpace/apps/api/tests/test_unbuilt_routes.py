@@ -7,7 +7,6 @@ import pytest
 PROJECT = uuid.uuid4()
 ITEM = uuid.uuid4()
 RULE = {"object_id": "door-1", "zone_id": None, "triggers": [{"type": "click"}], "actions": [{"type": "show-card", "cardId": "card-1"}], "priority": 0}
-EVENT = {"session_id": "visit-7f3a", "event_type": "room-entered", "payload": {"roomId": "room-2"}, "occurred_at": "2026-11-04T09:30:00Z"}
 
 UNBUILT = [
     ("get", f"/projects/{PROJECT}/rules", None),
@@ -15,9 +14,6 @@ UNBUILT = [
     ("get", f"/projects/{PROJECT}/rules/{ITEM}", None),
     ("patch", f"/projects/{PROJECT}/rules/{ITEM}", RULE),
     ("delete", f"/projects/{PROJECT}/rules/{ITEM}", None),
-    ("post", f"/projects/{PROJECT}/analytics/events", EVENT),
-    ("get", f"/projects/{PROJECT}/analytics/events", None),
-    ("get", f"/projects/{PROJECT}/analytics/summary", None),
     ("post", f"/projects/{PROJECT}/versions/{ITEM}/activate", None),
 ]
 

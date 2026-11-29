@@ -126,8 +126,21 @@ const loadAudio = (): Promise<void> => {
   return loading;
 };
 
+// Every cue's file is decoded once the first press unlocks the audio, so no later press waits
+// for a download (a tour's first Next was silent on a slow network). Not on page load: a page
+// nobody presses on (the login page) downloads no sound files.
+let preloaded = false;
+const preloadSounds = (): void => {
+  if (preloaded || !audio) return;
+  preloaded = true;
+  void audio.bank.preload().then((failed) => {
+    for (const soundId of failed) record("-", `sound ${soundId} failed to preload; it will try again when played`, false);
+  });
+};
+
 const unlock = (): Promise<void> => {
   if (!audio || audio.system.isUnlocked) return Promise.resolve();
+  preloadSounds();
   unlocking = audio.system.unlock().then(notifyDebug, (error: unknown) => {
     record("-", `unlock failed: ${error instanceof Error ? error.message : String(error)}`, false);
   });

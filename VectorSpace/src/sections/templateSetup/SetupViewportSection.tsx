@@ -9,9 +9,10 @@
  *              is selected or dragged. The TEACHER TOOLS (editor/teacherTools.ts) work by
  *              clicking in it: Suggest a spot (click the floor for a numbered pin with a note),
  *              Lock things (click a thing to lock or unlock it), Add starter object (pick
- *              one, click the floor; it starts locked) and Remove (click a spot's ring or a
- *              thing to take it out). They change the page's draft, so they
- *              are saved with the template and every student's copy has them. The expand
+ *              one, click the floor; it starts locked). REMOVE: click a thing or a spot's ring to
+ *              select it (a click the tool that is on doesn't use), then press the Remove button
+ *              under it, or Delete; a floor click or Escape lets go. They change the page's draft,
+ *              so they are saved with the template and every student's copy has them. The expand
  *              button gives the preview the whole page (Escape shrinks it back).
  *
  *              ROOMS: the template's rooms, in visit order. Room 1 is where students start and
@@ -29,14 +30,16 @@
 /******************************************************************************/
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Maximize2, Minimize2, Pencil, Plus, X } from "lucide-react";
+import { Maximize2, Minimize2, Pencil, Plus, Trash2, X } from "lucide-react";
 import { environmentLibrary, makeScene, type EnvironmentDefinition, type ProjectData, type RoomCell } from "../../project/model";
-import { createEditorScene, removeEditorScene, selectEditorScene, updateEditorScene } from "../../editor/editorOperations";
-import { cellBeside, freeCell, isAllowedCell, roomAt, roomCell, ROOM_SIDES, type RoomSide } from "../../editor/roomLayout";
-import Viewport, { type ViewportPick } from "../../viewport/Viewport";
+import { createEditorScene, removeEditorScene, selectEditorScene, updateEditorScene, updateEditorTransform } from "../../editor/editorOperations";
+import { cellBeside, doorsFor, freeCell, isAllowedCell, roomAt, roomCell, ROOM_SIDES, type RoomSide } from "../../editor/roomLayout";
+import { areaAround, blockedDoorwayMessage, clearedDoorwayMessage, stuckDoorwayMessage } from "../../editor/placementRules";
+import Viewport, { type ViewportHandle, type ViewportPick } from "../../viewport/Viewport";
+import { isTypingTarget } from "../../viewport/viewportTypes";
 import { AssetGate } from "../../content/AssetGate";
 import { Button } from "../../ui/button";
-import { addSpot, addStarterObject, markersFor, removeSpot, removeThing, setSpotText, spotAt, SPOT_TEXT_MAX, STARTER_OBJECTS, toggleLock } from "../../editor/teacherTools";
+import { addSpot, addStarterObject, markersFor, moveSpot, removeSpot, removeThing, setSpotText, spotAt, SPOT_REACH, SPOT_TEXT_MAX, STARTER_OBJECTS, toggleLock } from "../../editor/teacherTools";
 import "./templateSetup.css";
 
 const doNothing = () => undefined;
@@ -76,13 +79,18 @@ const centredOnFirst = (project: ProjectData): ProjectData | null => {
   return moved.every((room) => isAllowedCell(room.layout)) ? { ...stored, scenes: moved } : null;
 };
 
-type Tool = "spot" | "lock" | "starter" | "remove";
+type Tool = "spot" | "lock" | "starter";
 const TOOLS: { id: Tool; label: string }[] = [
   { id: "spot", label: "Suggest a spot" },
   { id: "lock", label: "Lock things" },
   { id: "starter", label: "Add starter object" },
-  { id: "remove", label: "Remove" },
 ];
+
+// what is selected for removing: a thing, or a suggested spot
+type Selection = { kind: "thing" | "spot"; id: string };
+// how far under the thing the Remove button sits (px); a spot's ring lies flat, so it gets more room
+const REMOVE_GAP = { thing: 12, spot: 26 };
+
 
 type SetupViewportSectionProps = {
   // the page's copy of the editor draft: its rooms are the template's rooms
@@ -138,9 +146,39 @@ export function SetupViewportSection({ draft, onChange, expanded, onExpandedChan
     const layout = centred ? cell : plus(cell, firstCell);
     const room = { ...makeScene(`scene-${number}`, env.name), environmentId: env.id, layout };
     // createScene makes the new room active; the editor still opens on the one it was on
-    onChange(selectEditorScene(createEditorScene(base, room).project, draft.activeSceneId).project);
+    const next = selectEditorScene(createEditorScene(base, room).project, draft.activeSceneId).project;
+    // the room in the preview gets a door to it: refused if something there is too big to move out of its way
+    const doorHere = doorsFor(next, next.scenes.find((item) => item.id === scene.id) ?? scene).find((door) => door.sceneId === room.id);
+    const blockers = doorHere ? viewportRef.current?.blockersOfNewDoor(doorHere.side) ?? [] : [];
+    if (blockers.length > 0) {
+      viewportRef.current?.showNotice(blockedDoorwayMessage(blockers));
+      setAdding(null);
+      return;
+    }
+    onChange(next);
+    // the rooms beside it get a door: anything in front of it is moved out of the way when one is previewed
+    const beside = doorsFor(next, room).map((door) => door.sceneId);
+    setDoorwaysToClear((current) => [...new Set([...current, ...beside])]);
     setPreviewId(room.id);
     setAdding(null);
+  };
+
+  // rooms that just got a door from a room added beside them (see addRoom and the Viewport's clearDoorways)
+  const [doorwaysToClear, setDoorwaysToClear] = useState<string[]>([]);
+  const clearDoorways = (moves: { id: string; position: [number, number, number] }[], names: string[], stuck: string[]) => {
+    setDoorwaysToClear((current) => current.filter((id) => id !== scene.id));
+    let next = moves.reduce((project, move) => updateEditorTransform(project, scene.id, move.id, { position: move.position }).project, draft);
+    // suggested spots too
+    const moved = [...names];
+    (scene.spots ?? []).forEach((spot, index) => {
+      const way = viewportRef.current?.wayOutOfDoorways(areaAround(spot.position[0], spot.position[2], SPOT_REACH));
+      if (!way || (way[0] === 0 && way[1] === 0)) return;
+      next = moveSpot(next, scene.id, spot.id, way[0], way[1]);
+      moved.push(`spot ${index + 1}`);
+    });
+    if (next !== draft) onChange(next);
+    const message = [clearedDoorwayMessage(moved), stuck.length > 0 ? stuckDoorwayMessage(stuck) : null].filter(Boolean).join(" ");
+    if (message) viewportRef.current?.showNotice(message);
   };
 
   const removeRoom = (sceneId: string) => {
@@ -158,18 +196,88 @@ export function SetupViewportSection({ draft, onChange, expanded, onExpandedChan
   const spot = spots.find((item) => item.id === spotId) ?? spots[spots.length - 1];
   const spotNumber = spot ? spots.indexOf(spot) + 1 : 0;
   const starter = STARTER_OBJECTS.find((item) => item.id === starterId);
-  const markers = useMemo(() => markersFor(scene, { spots: true, locks: true }), [scene]);
-  const picking = tool === "spot" || tool === "lock" || tool === "remove" || (tool === "starter" && !!starter);
-  // what the last Remove click took out, so the teacher sees it worked
-  const [removed, setRemoved] = useState<string | null>(null);
+  const picking = tool === "spot" || tool === "lock" || (tool === "starter" && !!starter);
+  const roomDoors = useMemo(() => doorsFor(draft, scene), [draft, scene]);
+  // ADD STARTER OBJECT: the picked one follows the pointer over the floor, the space it takes
+  // outlined green where it fits and red in front of a door (the Viewport checks and says why
+  // not); a click on green puts one down. The tool stays on, so several can be placed.
+  const starterGhost = useMemo(() => {
+    if (tool !== "starter" || !starter) return null;
+    const built = starter.build(draft, scene.id);
+    return built.project.scenes.find((item) => item.id === scene.id)?.objects.find((item) => item.id === built.objectId) ?? null;
+  }, [tool, starter, draft, scene.id]);
+  const placeStarter = (position: [number, number, number]) => {
+    if (starter) onChange(addStarterObject(draft, scene.id, starter, position));
+  };
+
+  // REMOVE: the selected thing or spot, and where its Remove button goes on screen
+  const viewportRef = useRef<ViewportHandle>(null);
+  const [selection, setSelection] = useState<Selection | null>(null);
+  const [removeAt, setRemoveAt] = useState<{ x: number; y: number } | null>(null);
+  // a selection that is no longer in the room (removed, undone, another room) is dropped
+  const selectedSpot = selection?.kind === "spot" ? spots.find((item) => item.id === selection.id) : undefined;
+  const selectedThing = selection?.kind === "thing" ? scene.objects.find((object) => object.id === selection.id) : undefined;
+  const selected = selectedSpot || selectedThing ? selection : null;
+  // the room's spot pins and lock badges; the selected spot's ring is drawn highlighted
+  const markers = useMemo(
+    () => markersFor(scene, { spots: true, locks: true }).map((marker) => (marker.kind === "spot" && marker.id === selectedSpot?.id ? { ...marker, selected: true } : marker)),
+    [scene, selectedSpot?.id],
+  );
+  // the button follows the thing while the teacher orbits and zooms
+  useEffect(() => {
+    if (!selected) return;
+    const spotPosition = selectedSpot?.position;
+    let frame = 0;
+    const follow = () => {
+      const below = viewportRef.current?.screenPointBelow(spotPosition ? { point: spotPosition } : { objectId: selected.id }) ?? null;
+      const next = below && { x: Math.round(below.x), y: Math.round(below.y + REMOVE_GAP[selected.kind]) };
+      setRemoveAt((current) => (current?.x === next?.x && current?.y === next?.y ? current : next));
+      frame = requestAnimationFrame(follow);
+    };
+    frame = requestAnimationFrame(follow);
+    return () => cancelAnimationFrame(frame);
+  }, [selected, selectedSpot?.position]);
+  const removeSelected = () => {
+    if (selectedSpot) onChange(removeSpot(draft, scene.id, selectedSpot.id));
+    if (selectedThing) onChange(removeThing(draft, scene.id, selectedThing.id));
+    setSelection(null);
+  };
+  // Delete or Backspace removes it, Escape lets go (not while typing a spot's note or a name)
+  useEffect(() => {
+    if (!selected) return;
+    const onKey = (event: KeyboardEvent) => {
+      if (isTypingTarget(event.target)) return;
+      if (event.key === "Delete" || event.key === "Backspace") { event.preventDefault(); removeSelected(); }
+      if (event.key === "Escape") { event.stopPropagation(); setSelection(null); }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  });
+  // Escape also turns the tool off (after letting go of a selection), so dragging the view is plain again
+  useEffect(() => {
+    if (!tool || selected) return;
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key !== "Escape" || isTypingTarget(event.target)) return;
+      setTool(null);
+      setStarterId(null);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [tool, selected]);
 
   const pickTool = (next: Tool) => {
     setTool(tool === next ? null : next);
     setStarterId(null);
-    setRemoved(null);
   };
-  const onPick = ({ objectId, floorPoint }: ViewportPick) => {
-    if (tool === "lock" && objectId) onChange(toggleLock(draft, scene.id, objectId));
+  // a spot or starter object may not go in front of a door (red) or off the floor: the room says why
+  const fitsAt = ([x, , z]: [number, number, number], reach: number) => {
+    const problem = viewportRef.current?.checkPlacement(areaAround(x, z, reach)) ?? null;
+    if (problem) viewportRef.current?.showPlacementNotice(problem);
+    return !problem;
+  };
+  const onPick = ({ objectId, floorPoint, spotId: pinId }: ViewportPick) => {
+    // a click the tool that is on uses: lock a thing, add or pick a spot, place a starter object
+    if (tool === "lock" && objectId) { onChange(toggleLock(draft, scene.id, objectId)); return; }
     if (tool === "spot" && floorPoint && !objectId) {
       // a click in a spot's ring picks that spot to edit; anywhere else adds one
       const existing = spotAt(scene, floorPoint);
@@ -177,28 +285,21 @@ export function SetupViewportSection({ draft, onChange, expanded, onExpandedChan
         setSpotId(existing.id);
         return;
       }
+      if (!fitsAt(floorPoint, SPOT_REACH)) return;
       const result = addSpot(draft, scene.id, floorPoint);
       onChange(result.project);
       setSpotId(result.spotId);
+      return;
     }
-    if (tool === "starter" && starter && floorPoint) onChange(addStarterObject(draft, scene.id, starter, floorPoint));
-    if (tool === "remove") {
-      // a spot's ring first: it sits on the floor, often under nothing else
-      const hitSpot = floorPoint ? spotAt(scene, floorPoint) : null;
-      if (hitSpot) {
-        onChange(removeSpot(draft, scene.id, hitSpot.id));
-        setRemoved(`Spot ${spots.indexOf(hitSpot) + 1}`);
-      } else if (objectId) {
-        setRemoved(scene.objects.find((object) => object.id === objectId)?.name ?? "That thing");
-        onChange(removeThing(draft, scene.id, objectId));
-      }
-    }
+    // any other click selects a thing or a spot's ring for removing; the bare floor lets go
+    // (a spot's number or note counts as its ring)
+    const hitSpot = pinId ? spots.find((item) => item.id === pinId) : !objectId && floorPoint ? spotAt(scene, floorPoint) : null;
+    setSelection(hitSpot ? { kind: "spot", id: hitSpot.id } : objectId ? { kind: "thing", id: objectId } : null);
   };
   const toolHint =
-    tool === "spot" ? "Click the floor to add a numbered spot, or click a spot's ring to change it. Students see spots while they build."
+    tool === "spot" ? "Move over the floor and click to add a numbered spot: green fits, red is kept clear for doors. Click a spot's ring to change it."
     : tool === "lock" ? "Click a thing to lock or unlock it. Students can't move or delete locked things."
-    : tool === "remove" ? (removed ? `${removed} removed. Click another spot's ring or a thing to remove it too.` : "Click a spot's ring or a thing to take it out of every student's room.")
-    : starter ? `Click the floor to place the ${starter.label.toLowerCase()}. It starts locked.`
+    : starter ? `Move over the floor and click to place the ${starter.label.toLowerCase()}: green fits, red is kept clear for doors. It starts locked.`
     : "Pick one, then click the floor. Every student gets it.";
 
   // RENAME the room in the preview, the same way the editor's "Your rooms" map does: saving
@@ -223,11 +324,11 @@ export function SetupViewportSection({ draft, onChange, expanded, onExpandedChan
 
   // Escape shrinks an expanded preview; an open "+ Add room" or a rename takes Escape first
   useEffect(() => {
-    if (!expanded || adding || nameDraft !== null) return;
+    if (!expanded || adding || nameDraft !== null || tool || selected) return;
     const onKey = (event: KeyboardEvent) => event.key === "Escape" && onExpandedChange(false);
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [expanded, adding, nameDraft, onExpandedChange]);
+  }, [expanded, adding, nameDraft, tool, selected, onExpandedChange]);
 
   // ENVIRONMENT of the room in the preview (Room 1 too). A room still named after its old
   // environment takes the new one's name; a name the teacher typed is kept.
@@ -286,7 +387,12 @@ export function SetupViewportSection({ draft, onChange, expanded, onExpandedChan
               </button>
             ))}
           </div>
-          {tool && <p className="setup-tools-hint">{toolHint}</p>}
+          {selected ? <p className="setup-tools-hint">Selected. Press Remove, or click the floor to let go.</p> : tool && <p className="setup-tools-hint">{toolHint}</p>}
+          {tool && !selected && (
+            <p className="setup-tools-stop">{/*HOW TO STOP: the tool stays on until turned off*/}
+              Drag to turn the view. To stop, press Esc or click <strong>{TOOLS.find((item) => item.id === tool)?.label}</strong> again.
+            </p>
+          )}
           {tool === "spot" && spot && (
             <div className="setup-tools-row">
               {spots.length > 1 && (
@@ -321,15 +427,23 @@ export function SetupViewportSection({ draft, onChange, expanded, onExpandedChan
         <button type="button" className="setup-expand" onClick={() => onExpandedChange(!expanded)} title={expanded ? "Shrink the preview" : "Make the preview bigger"} aria-label={expanded ? "Shrink the preview" : "Make the preview bigger"}>
           {expanded ? <Minimize2 size={18} /> : <Maximize2 size={18} />}
         </button>
+        {selected && removeAt && (
+          <button type="button" className="setup-remove" style={{ left: removeAt.x, top: removeAt.y }} onClick={removeSelected}>{/*REMOVE: under the selected thing or spot*/}
+            <Trash2 size={16} strokeWidth={2.5} /> Remove
+          </button>
+        )}
         <AssetGate project={draft}>
         <Viewport
+          ref={viewportRef}
           objects={scene.objects}
-          selectedId={null}
+          selectedId={selectedThing ? selectedThing.id : null}
           onSelect={doNothing}
           onMove={doNothing}
           sceneId={scene.id}
           environmentId={scene.environmentId}
           surfaces={scene.surfaces}
+          light={scene.light}
+          sky={scene.sky}
           startCamera={scene.startCamera}
           cameraMode="orbit"
           interactive={false}
@@ -338,12 +452,21 @@ export function SetupViewportSection({ draft, onChange, expanded, onExpandedChan
           showAxisIndicator={false}
           showHint={false}
           markers={markers}
-          onPick={picking ? onPick : undefined}
+          onPick={onPick}
+          // the doors to the rooms beside this one, and while a spot or starter object is being
+          // placed, the floor's green (fine) and red (kept clear for a door) parts
+          doors={roomDoors}
+          placeGuide={tool === "spot" || (tool === "starter" && !!starter)}
+          placing={starterGhost}
+          clearDoorways={doorwaysToClear.includes(scene.id)} // a room was just added beside this one
+          onClearDoorways={clearDoorways}
+          pointerReach={tool === "spot" ? SPOT_REACH : null} // a new spot's ring, under the pointer: green fits, red doesn't
+          onPlace={placeStarter}
         />
         </AssetGate>
       </div>
       <p className="ui-box setup-viewport-hint">{/*HINT: where the teacher tools are*/}
-        <strong>Edit room</strong> to suggest spots, lock things or add starter objects.
+        <strong>Edit room</strong> to suggest spots, lock things or add starter objects. Click a thing or a spot to remove it.
       </p>
 
       <div className="ui-box setup-rooms">{/*ROOMS EVERY STUDENT STARTS WITH: one chip per room, then + Add room*/}

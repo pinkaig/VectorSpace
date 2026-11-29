@@ -26,6 +26,7 @@ import type { InlineNode, PanelStatus, TextNode, TextSnapshot, TextSystem } from
 import { X, ZoomIn } from 'lucide-react'
 import MediaView from './MediaView'
 import { handlePanelKey } from './panelKeys'
+import { isInspectOpen } from './inspectState'
 
 /** What the viewport tells a card about the thing it belongs to (Play only). */
 export interface CardView {
@@ -223,6 +224,7 @@ export default function TextPanelHost({ text, cardView }: { text: TextSystem; ca
     // capture phase, so this runs before RuntimeView's Escape ("leave Play") and the
     // editor's Escape ("clear selection"); a handled Escape stops there
     const onKeyDown = (event: KeyboardEvent) => {
+      if (isInspectOpen()) return // Look closer is on top: its Esc goes back from it, not this card
       if (!handlePanelKey(event, text)) return
       event.preventDefault()
       event.stopImmediatePropagation()

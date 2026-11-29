@@ -43,6 +43,11 @@ export const youtubeEmbedUrl = (videoId: string, opts: { autoplay?: boolean; mut
 /** The small part of the YouTube Player API this app uses. */
 export interface YouTubePlayer {
   destroy(): void
+  // only once the player is ready, so they may not be there yet
+  pauseVideo?(): void
+  setVolume?(volume: number): void // 0-100
+  mute?(): void
+  unMute?(): void
 }
 interface YouTubeNamespace {
   Player: new (

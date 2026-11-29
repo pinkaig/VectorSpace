@@ -2,6 +2,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { defineConfig, type Plugin } from 'vite'
 import react from '@vitejs/plugin-react'
+import { VitePWA } from 'vite-plugin-pwa'
 
 const AUDIO_EXTENSIONS = /\.(ogg|mp3|wav)$/i
 
@@ -33,8 +34,85 @@ export const audioManifestPlugin = (): Plugin => {
   }
 }
 
+// Makes the built app installable and lets it open offline. Only the app shell (JS, CSS,
+// HTML, icons) is precached; the big 3D models, textures and the audio library are cached
+// the first time they're used instead, so installing doesn't download ~100 MB up front.
+// registerType 'prompt' with nothing listening means a new version waits until every
+// VectorSpace tab is closed rather than reloading the page under someone mid-edit.
+// Off in `vite dev`, so the dev server and the e2e tests never see a service worker.
+const pwaPlugin = () =>
+  VitePWA({
+    registerType: 'prompt',
+    // .json, not the default .webmanifest: Render's static hosting serves .webmanifest as
+    // binary/octet-stream; .json gets application/json everywhere without extra host settings
+    manifestFilename: 'manifest.json',
+    injectRegister: 'script',
+    includeAssets: ['favicon.ico', 'favicon.svg', 'apple-touch-icon-180x180.png', 'icon.svg'],
+    manifest: {
+      name: 'VectorSpace',
+      short_name: 'VectorSpace',
+      description: 'Build and explore 3D spaces.',
+      start_url: '/',
+      scope: '/',
+      display: 'standalone',
+      background_color: '#FFC94D',
+      theme_color: '#5B4BD6',
+      icons: [
+        { src: 'pwa-192x192.png', sizes: '192x192', type: 'image/png' },
+        { src: 'pwa-512x512.png', sizes: '512x512', type: 'image/png' },
+        { src: 'maskable-icon-512x512.png', sizes: '512x512', type: 'image/png', purpose: 'maskable' },
+      ],
+    },
+    workbox: {
+      // the icons come in through includeAssets and the manifest, so they aren't globbed here
+      globPatterns: ['**/*.{js,css,html,svg}'],
+      // the standalone UI-audio prototype isn't part of the app
+      globIgnores: ['prototypes/**'],
+      navigateFallback: '/index.html',
+      // the API (same origin behind Caddy) and the health check must always hit the network
+      navigateFallbackDenylist: [/^\/api\//, /^\/health$/, /^\/prototypes\//],
+      cleanupOutdatedCaches: true,
+      runtimeCaching: [
+        {
+          // hashed build output (models, textures): the name changes when the file does
+          urlPattern: ({ sameOrigin, url }) => sameOrigin && /^\/assets\/.+\.(glb|gltf|png|jpe?g|webp|ktx2|hdr)$/i.test(url.pathname),
+          handler: 'CacheFirst',
+          options: {
+            cacheName: 'vs-models',
+            expiration: { maxEntries: 60, maxAgeSeconds: 60 * 60 * 24 * 30 },
+          },
+        },
+        {
+          // public/audio and public/previews keep stable names, so check for a newer copy
+          urlPattern: ({ sameOrigin, url }) => sameOrigin && /^\/(audio|previews)\//.test(url.pathname),
+          handler: 'StaleWhileRevalidate',
+          options: {
+            cacheName: 'vs-media',
+            expiration: { maxEntries: 80, maxAgeSeconds: 60 * 60 * 24 * 30 },
+            // audio elements ask for byte ranges; serve those from the cached whole file
+            rangeRequests: true,
+          },
+        },
+        {
+          urlPattern: ({ url }) => url.origin === 'https://fonts.googleapis.com',
+          handler: 'StaleWhileRevalidate',
+          options: { cacheName: 'google-fonts-stylesheets' },
+        },
+        {
+          urlPattern: ({ url }) => url.origin === 'https://fonts.gstatic.com',
+          handler: 'CacheFirst',
+          options: {
+            cacheName: 'google-fonts-webfonts',
+            cacheableResponse: { statuses: [0, 200] },
+            expiration: { maxEntries: 30, maxAgeSeconds: 60 * 60 * 24 * 365 },
+          },
+        },
+      ],
+    },
+  })
+
 export default defineConfig({
-  plugins: [react(), audioManifestPlugin()],
+  plugins: [react(), audioManifestPlugin(), pwaPlugin()],
   build: {
     // three.js alone is ~630 kB minified (~160 kB gzipped) and can't be split further;
     // the warning still fires if our own code grows past this

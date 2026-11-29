@@ -13,16 +13,15 @@
 
 import * as THREE from 'three'
 import type { CameraPose } from '../project/model'
+import { doorKeepClear, type FloorArea, type FloorGridLines } from '../editor/placementRules'
 import { centrePose, createRoomDoors, entrancePose, findDoorway, type DoorSide, type Doorway, type RoomDoor } from './roomDoors'
 import type { PlayMove } from './Viewport'
 
 // Each environment's doorways, by "<environmentId>|<side>", found once and kept for the
 // session (finding one casts a few hundred rays). Environment files don't change while open.
 const KNOWN_DOORWAYS = new Map<string, Doorway>()
-// In Play a door opens only from this close (metres, across the floor), and Tap to go
-// toward a far door stops this far in front of it
+// In Play a door opens only from this close (metres, across the floor); further off, the visitor is told to come closer
 const DOOR_REACH = 2.5
-const DOOR_STAND = 1.2
 // how far in front of a door's hit box its own wall may be, doorUnder() ignores anything less than this in front of the hit box
 const IN_WALL = 0.25
 
@@ -52,6 +51,8 @@ export interface DoorControllerInput {
   getCamera: () => THREE.Camera
   /** The room's outline when no environment is loaded (the floor grid's). */
   getEmptyRoomBox: () => THREE.Box3
+  /** Where the floor grid's lines are, so each door's red space covers whole squares. */
+  getGridLines: () => FloorGridLines
   getLoadedRoom: () => LoadedRoom | null
   getState: () => DoorState
   playMovement: { walkTo: (stand: THREE.Vector3) => void; cancel: () => void }
@@ -66,6 +67,7 @@ export const createDoorController = ({
   canvas,
   getCamera,
   getEmptyRoomBox,
+  getGridLines,
   getLoadedRoom,
   getState,
   playMovement,
@@ -89,6 +91,28 @@ export const createDoorController = ({
     const found = loaded ? findDoorway(environmentGroup, loaded, side) : findDoorway(null, getEmptyRoomBox(), side)
     if (room) KNOWN_DOORWAYS.set(key, found)
     return found
+  }
+
+  /**
+   * The floor kept clear in front of each door of this room (editor/placementRules.ts); none until
+   * the room has loaded, as the old room's walls are no guide to where its doors are.
+   */
+  const keepClearDoors = (): { area: FloorArea; inward: THREE.Vector3; label: string }[] => {
+    const room = getLoadedRoom()
+    const state = getState()
+    if (room === null || room.sceneId !== state.sceneId) return []
+    return (state.doors ?? []).map((door) => {
+      const { point, inward } = doorwayOn(door.side)
+      return { area: doorKeepClear(point, inward, getGridLines()), inward, label: door.label }
+    })
+  }
+  const keepClearAreas = (): FloorArea[] => keepClearDoors().map((door) => door.area)
+  /** The floor that would be kept clear for a door on `side` of this room (null until the room has loaded). */
+  const keepClearOn = (side: DoorSide): FloorArea | null => {
+    const room = getLoadedRoom()
+    if (room === null || room.sceneId !== getState().sceneId) return null
+    const { point, inward } = doorwayOn(side)
+    return doorKeepClear(point, inward, getGridLines())
   }
 
   /** Redraws the doors; none until this room has loaded, as the old room's walls are no guide. */
@@ -131,7 +155,7 @@ export const createDoorController = ({
 
   /**
    * A click that may have landed on a door (or its label; in the editor, only its label). In Play the visitor has to be at
-   * the door first: from further off, Tap to go walks up to it and Walk says to come closer.
+   * the door first: from further off, Walk and Tap to go both say to come closer.
    * Returns true when the click was a door's, so nothing else should handle it.
    */
   const handleClick = (picker: THREE.Raycaster, eye: THREE.Vector3, onDoor: (sceneId: string) => void): boolean => {
@@ -144,11 +168,9 @@ export const createDoorController = ({
     const doorway = door && state.runtimeMode === 'play' && state.playMove !== 'tour' ? doorwayOn(door.side) : null
     const away = doorway ? Math.hypot(eye.x - doorway.point.x, eye.z - doorway.point.z) : 0
     if (door && doorway && away > DOOR_REACH) {
-      if (state.playMove !== 'walk') {
-        playMovement.walkTo(doorway.point.clone().addScaledVector(doorway.inward, DOOR_STAND))
-      } else {
-        showNotice(`Walk up to the door to go to ${door.label}`)
-      }
+      // too far: the visitor has to come up to the door first (Walk with the keys, Tap to go by
+      // clicking the floor near it); a click from across the room doesn't carry them there
+      showNotice(state.playMove === 'walk' ? `Walk up to the door to go to ${door.label}` : `Get closer to the door to go to ${door.label}`)
       return true
     }
     playMovement.cancel()
@@ -258,6 +280,9 @@ export const createDoorController = ({
 
   return {
     refresh,
+    keepClearAreas,
+    keepClearDoors,
+    keepClearOn,
     entrancePose: startPose,
     handleClick,
     pointerMoved,

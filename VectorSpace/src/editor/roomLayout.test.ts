@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import * as THREE from 'three'
 import { defaultProject, makeScene, type ProjectData } from '../project/model'
-import { doorsFor, entranceRoomId, OPPOSITE_SIDE } from './roomLayout'
+import { doorsFor, entranceRoomId, OPPOSITE_SIDE, roomAt, withLobby } from './roomLayout'
 import { centrePose, entrancePose, findDoorway } from '../viewport/roomDoors'
 
 // Room 1 in the middle, the Fossil lab east of it, a Gift shop north of it
@@ -95,5 +95,22 @@ describe('the entrance through a door', () => {
     expect(pose.position[0]).toBeCloseTo(-3, 0)
     expect(pose.position[2]).toBeCloseTo(-3.9 + 1.6, 1)
     expect(pose.target[2]).toBeGreaterThan(pose.position[2]) // looking south, into the room
+  })
+})
+
+describe('the lobby', () => {
+  it('keeps a room in the middle: the first in visit order moves in when it is left empty', () => {
+    // the hall (the lobby) gone: the lab, first of the rest, takes the middle, and the shop is beside it again
+    const project = museum()
+    const without = withLobby({ ...project, scenes: project.scenes.filter((room) => room.id !== 'hall') })
+    expect(roomAt(without, { x: 0, z: 0 })?.id).toBe('lab')
+    expect(doorsFor(without, without.scenes.find((room) => room.id === 'shop')!).map((door) => door.sceneId)).toEqual(['lab'])
+  })
+
+  it('never moves the room that just left the middle back into it, unless it is the only one', () => {
+    const project = museum()
+    const moved = { ...project, scenes: project.scenes.map((room) => (room.id === 'hall' ? { ...room, layout: { x: -1, z: 0 } } : room)) }
+    expect(roomAt(withLobby(moved, 'hall'), { x: 0, z: 0 })?.id).toBe('lab')
+    expect(withLobby(project)).toBe(project)
   })
 })

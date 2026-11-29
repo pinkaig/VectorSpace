@@ -51,6 +51,32 @@ describe('registerAudioActions', () => {
     expect(audio.store.getSnapshot().voices).toHaveLength(0)
   })
 
+  it('stopAudio by tag stops only the voice playAudio tagged, not the same sound untagged', async () => {
+    const { audio, registry, ctx } = setup()
+    await audio.unlock()
+    await registry.execute({ kind: 'playAudio', params: { assetId: 'roar', loop: true, tag: 'rule:r1' } }, ctx)
+    await registry.execute({ kind: 'playAudio', params: { assetId: 'roar', loop: true } }, ctx)
+    await flush()
+    expect(audio.store.getSnapshot().voices.map((voice) => voice.tag)).toEqual(['rule:r1', undefined])
+
+    await registry.execute({ kind: 'stopAudio', params: { tag: 'rule:r1' } }, ctx)
+    const left = audio.store.getSnapshot().voices
+    expect(left).toHaveLength(1)
+    expect(left[0].tag).toBeUndefined()
+  })
+
+  it('stopAudio warns and stops nothing when it names no voice, asset, channel or tag', async () => {
+    const { audio, registry, ctx } = setup()
+    await audio.unlock()
+    await registry.execute({ kind: 'playAudio', params: { assetId: 'a' } }, ctx)
+    await flush()
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    await registry.execute({ kind: 'stopAudio', params: { tag: '' } }, ctx)
+    expect(warn).toHaveBeenCalled()
+    expect(audio.store.getSnapshot().voices).toHaveLength(1)
+    warn.mockRestore()
+  })
+
   it('pauseAudio and resumeAudio transport by assetId', async () => {
     const { audio, registry, ctx } = setup()
     await audio.unlock()

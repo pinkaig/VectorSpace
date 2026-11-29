@@ -27,7 +27,7 @@
  * deserializeProject, importProjectFile, loadProjectWithSource, loadProject,
  * saveProject, downloadProject, and copyProject.
  * Validation (on load only) covers the object hierarchy, zones and zones in zones,
- * suggested spots, room surfaces, tour stops, rules, audio, attachments and cards,
+ * suggested spots, room surfaces, room music, tour stops, rules, audio, attachments and cards,
  * text assets, the mission brief and card tasks, and the environment.
  *
  * @copyright  Copyright (C) 2026 DigiPen Institute of Technology.
@@ -216,6 +216,7 @@ const validateSceneZones = (scene: ProjectData['scenes'][number], zoneIds: Set<s
     if (zone.objectIds !== undefined && !validZoneObjectIds(zone.objectIds, zone.locked, new Set(scene.objects.map((object) => object.id)))) throw new Error('Project contains a zone wrapping things that are not in its room')
     if (zone.size !== undefined && !isZoneSize(zone.size)) throw new Error('Project contains a zone with an unknown size') // only our four sizes
     if (zone.locked !== undefined && typeof zone.locked !== 'boolean') throw new Error('Project contains a zone with an invalid lock') // must be true or false
+    if (zone.ownLock !== undefined && typeof zone.ownLock !== 'boolean') throw new Error('Project contains a zone with an invalid lock')
     if (zone.marker !== undefined && zone.marker !== 'hotspot') throw new Error('Project contains a zone with an unknown marker')
     if (zoneIds.has(zone.id)) throw new Error('Project contains duplicate zone IDs')
     zoneIds.add(zone.id)
@@ -265,6 +266,28 @@ const validateSceneSurfaces = (scene: ProjectData['scenes'][number]): void => {
   if (!surfaces || typeof surfaces !== 'object' || !isShortText(surfaces.walls, MAX_LABEL_LENGTH) || !isShortText(surfaces.floor, MAX_LABEL_LENGTH)) {
     throw new Error('Project contains an invalid room style')
   }
+}
+
+/** A room's background music: absent, or a short track id (or null for none) and one of the three volumes. */
+const validateSceneMusic = (scene: ProjectData['scenes'][number]): void => {
+  if (scene.music === undefined) return
+  const { music } = scene
+  const trackOk = music?.track === null || isShortText(music?.track, MAX_LABEL_LENGTH)
+  if (!music || typeof music !== 'object' || !trackOk || !['Quiet', 'Normal', 'Loud'].includes(music.volume)) {
+    throw new Error('Project contains invalid room music')
+  }
+}
+
+/** A room's lighting mood: absent, or one of the three moods. */
+const validateSceneLight = (scene: ProjectData['scenes'][number]): void => {
+  if (scene.light === undefined) return
+  if (!['bright', 'warm', 'dramatic'].includes(scene.light)) throw new Error('Project contains an invalid room lighting')
+}
+
+/** What is above a room: absent, or a ceiling or one of the painted skies. */
+const validateSceneSky = (scene: ProjectData['scenes'][number]): void => {
+  if (scene.sky === undefined) return
+  if (!['ceiling', 'day', 'sunset', 'night'].includes(scene.sky)) throw new Error('Project contains an invalid room sky')
 }
 
 /** A room's tour order, unique object ids, each on or off. Ids of things since deleted are fine (they are skipped). */
@@ -529,6 +552,9 @@ const validateProject = (parsed: unknown): ProjectData => {
     validateSceneZones(scene, zoneIds, attachmentTracker)
     validateSceneSpots(scene)
     validateSceneSurfaces(scene)
+    validateSceneMusic(scene)
+    validateSceneLight(scene)
+    validateSceneSky(scene)
     validateSceneTour(scene)
   }
   if (!sceneIds.has(candidate.activeSceneId)) throw new Error('Project active scene does not exist')

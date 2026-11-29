@@ -61,7 +61,7 @@ REQUEST_ID_MATCHES = ("pm.test('the body quotes the same request id as the heade
                       "pm.expect(pm.response.json().requestId).to.eql(pm.response.headers.get('x-request-id')));")
 HEALTH = obj(status={"const": "ok"}, service=STR)
 ME = obj(id=UUID, organisation_id=UUID, display_name=STR, role={"enum": ["admin", "teacher", "student"]},
-         class_ids=array(UUID), tutorial_seen=BOOL)
+         class_ids=array(UUID), tutorial_seen=BOOL, rooms_new_seen=BOOL)
 NOTIFICATION = obj(id=UUID, kind={"enum": ["assigned", "sent_back", "approved", "reminder"]},
                    project_id=nullable(UUID), submission_id=nullable(UUID), payload={"type": "object"},
                    created_at=STR, seen_at=nullable(STR), read_at=nullable(STR))
@@ -89,6 +89,14 @@ LIBRARY_TICKET = obj(asset=LIBRARY_ASSET, upload_url=nullable(STR), upload_heade
 SHOWCASE = obj(title=STR, student_name=STR)
 VISIT = obj(title=STR, student_name=STR, share_with=STR, data={"type": "object"})
 VISITS = obj(project_id=UUID, visits=INT, last_7_days=array(INT))
+# assignment analytics: the designer's Results tiles for one museum, or the whole class
+USAGE = {"visits": INT, "sessions": INT, "total_seconds": {"type": "number"}, "average_seconds": {"type": "number"},
+         "reached_second_room_pct": {"type": "number"}, "cards_opened": INT,
+         "rooms_reached": {"type": "object", "additionalProperties": INT},
+         "hotspot_clicks": {"type": "object", "additionalProperties": INT}}
+SUMMARY = obj(project_id=UUID, names={"type": "object", "additionalProperties": STR}, **USAGE)
+CLASS_USAGE = obj(museums=INT, top_clicks=array(obj(object_id=STR, name=STR, clicks=INT, museums=INT)), **USAGE)
+RECORDED = obj(recorded=BOOL)
 SCHOOL = obj(id=UUID, name=STR, students=INT, educators=INT, status=STR)
 ACCOUNT = obj(id=UUID, school_id=UUID, name=STR, email=STR, role=STR, class_names=array(STR),
               last_active=nullable(STR), status=STR)
@@ -305,6 +313,10 @@ me = folder("Me", "Who each token belongs to. Saves the ids the later folders ne
         description="Sets tutorial_seen on the student's account; doing it twice is fine."),
     req("Student is remembered as having seen them", "GET", "/me", as_="student", status=200, schema=ME, writes=True,
         tests="pm.test('tutorial_seen is now true', () => pm.expect(pm.response.json().tutorial_seen).to.eql(true));"),
+    req("Student presses the rooms button (New badge)", "POST", "/me/rooms-new-seen", as_="student", status=204, writes=True,
+        description="Sets rooms_new_seen on the student's account; doing it twice is fine."),
+    req("Student is remembered as having pressed it", "GET", "/me", as_="student", status=200, schema=ME, writes=True,
+        tests="pm.test('rooms_new_seen is now true', () => pm.expect(pm.response.json().rooms_new_seen).to.eql(true));"),
 ])
 
 classes = folder("Classes", "Rosters: teachers see their classes; students may not list one.", [
@@ -516,7 +528,11 @@ submissions = folder("Submissions", "Assign → hand in → send back → hand i
         schema=ERROR, writes=True),
     req("Anyone can visit it now, no token", "GET", "/visit/{{copy_slug}}", status=200, schema=VISIT, writes=True,
         spec="GET /api/v1/visit/{slug}",
-        tests="pm.test('carries the saved scene', () => pm.expect(pm.response.json().data.scenes).to.be.an('array'));"),
+        tests="\n".join([
+            "pm.test('carries the saved scene', () => pm.expect(pm.response.json().data.scenes).to.be.an('array'));",
+            "pm.test('a visitor gets a session id for analytics', () => pm.expect(pm.response.json().session_id).to.match(/^[0-9a-f-]{36}$/));",
+            save("visit_session", "pm.response.json().session_id"),
+        ])),
 ])
 
 notifications = folder("Notifications", "The student's bell: their own feed only, seen when the bell opens. "
@@ -557,14 +573,54 @@ public = folder("Public", "What the sign-in page and a visitor read without sign
     req("Unknown visit link is 404", "GET", "/visit/no-such-museum-0000", status=404, schema=ERROR),
 ])
 
-analytics = folder("Analytics", "Visit counts for teachers.", [
+analytics = folder("Analytics", "Visit counts for teachers, and assignment analytics: a visitor posts what they do "
+                   "inside a published museum with the session id its visit gave them; the teacher reads the Results numbers.", [
     req("Teacher reads visits", "GET", "/analytics/visits", as_="teacher", status=200, schema=array(VISITS),
         spec="GET /api/v1/analytics/visits", query={"days": "7"}),
     req("Student may not (403)", "GET", "/analytics/visits", as_="student", status=403, schema=ERROR, query={"days": "7"}),
     req("days=0 is 422", "GET", "/analytics/visits", as_="teacher", status=422, schema=VALIDATION_ERROR, query={"days": "0"}),
-    req("Unbuilt route says 501", "GET", "/projects/{{class_id}}/analytics/summary", as_="teacher", status=501, schema=ERROR,
-        spec="GET /api/v1/projects/{project_id}/analytics/summary",
-        description="Ten routes are documented but not built; they answer 501 rather than pretending."),
+    req("Visitor reached a room", "POST", "/analytics/events", status=202, schema=RECORDED, writes=True,
+        spec="POST /api/v1/analytics/events",
+        body={"session_id": "{{visit_session}}", "event_type": "room_reached", "payload": {"room_id": "scene-1"}},
+        description="No token: the session id from GET /visit/{slug} is the proof the visitor was let in.",
+        tests="pm.test('recorded', () => pm.expect(pm.response.json().recorded).to.eql(true));"),
+    req("Visitor spent time in it", "POST", "/analytics/events", status=202, schema=RECORDED, writes=True,
+        body={"session_id": "{{visit_session}}", "event_type": "time_spent", "payload": {"seconds": 42, "room_id": "scene-1"}}),
+    req("A made-up session records nothing (404)", "POST", "/analytics/events", status=404, schema=ERROR,
+        body={"session_id": "made-up-session", "event_type": "room_reached", "payload": {"room_id": "scene-1"}}),
+    req("An unknown event type is 422", "POST", "/analytics/events", status=422, schema=ERROR, writes=True,
+        body={"session_id": "{{visit_session}}", "event_type": "keystroke", "payload": {}}),
+    req("Teacher reads one museum's numbers", "GET", "/projects/{{copy_id}}/analytics/summary", as_="teacher", status=200,
+        schema=SUMMARY, writes=True, spec="GET /api/v1/projects/{project_id}/analytics/summary",
+        tests="\n".join([
+            "const u = pm.response.json();",
+            "pm.test('the visit and its time are counted', () => { pm.expect(u.visits).to.be.at.least(1); pm.expect(u.total_seconds).to.be.at.least(42); });",
+            "pm.test('the room has its name', () => pm.expect(u.names['scene-1']).to.be.a('string'));",
+        ])),
+    # who is a new visitor: each browser keeps a random id (?visitor=); one visit per id until 30 quiet minutes
+    req("Visits so far", "GET", "/projects/{{copy_id}}/analytics/summary", as_="teacher", status=200, schema=SUMMARY,
+        writes=True, tests=save("visits_before", "pm.response.json().visits")),
+    req("A laptop on the school network visits", "GET", "/visit/{{copy_slug}}", status=200, schema=VISIT, writes=True,
+        query={"visitor": "aaaaaaaa-1111-2222-3333-444444444444"},
+        description="The visitor id is a random id the browser keeps in localStorage (src/analytics/visitorId.ts)."),
+    req("Another laptop, same network, same moment", "GET", "/visit/{{copy_slug}}", status=200, schema=VISIT,
+        writes=True, query={"visitor": "bbbbbbbb-1111-2222-3333-444444444444"}),
+    req("The first laptop reloads", "GET", "/visit/{{copy_slug}}", status=200, schema=VISIT, writes=True,
+        query={"visitor": "aaaaaaaa-1111-2222-3333-444444444444"}),
+    req("Two devices are two visits, a reload is not", "GET", "/projects/{{copy_id}}/analytics/summary", as_="teacher",
+        status=200, schema=SUMMARY, writes=True,
+        tests="pm.test('two more visits', () => pm.expect(pm.response.json().visits).to.eql(Number(pm.collectionVariables.get('visits_before')) + 2));"),
+    req("Teacher reads the raw events", "GET", "/projects/{{copy_id}}/analytics/events", as_="teacher", status=200,
+        schema={"type": "array"}, writes=True, spec="GET /api/v1/projects/{project_id}/analytics/events"),
+    req("Student may not read the numbers (403)", "GET", "/projects/{{copy_id}}/analytics/summary", as_="student",
+        status=403, schema=ERROR, writes=True),
+    req("Teacher reads the class overview", "GET", "/analytics/overview", as_="teacher", status=200, schema=CLASS_USAGE,
+        writes=True, spec="GET /api/v1/analytics/overview", query={"project_id": "{{copy_id}}"},
+        tests="pm.test('counts the published museum', () => pm.expect(pm.response.json().museums).to.eql(1));"),
+    req("Student may not read the overview (403)", "GET", "/analytics/overview", as_="student", status=403, schema=ERROR),
+    req("Unbuilt route says 501", "GET", "/projects/{{class_id}}/rules", as_="teacher", status=501, schema=ERROR,
+        spec="GET /api/v1/projects/{project_id}/rules",
+        description="Some routes are documented but not built; they answer 501 rather than pretending."),
 ])
 
 library = folder("Library", "The admin-curated asset library.", [
@@ -764,7 +820,7 @@ COLLECTION = {
         "run_id", "admin_id", "school_id", "teacher_id", "teacher_class_ids", "student_id", "student2_id", "class_id",
         "project_id", "version_id", "my_total", "media_project_id", "media_id", "link_id", "source_id", "copy_id",
         "copy_slug", "library_asset_id", "account_id", "pack_slug",
-        "ft_students", "ft_educators", "ft_can_adjust", "template_id", "notification_id",
+        "ft_students", "ft_educators", "ft_can_adjust", "template_id", "notification_id", "visit_session", "visits_before",
     )],
     "item": [health, auth, me, classes, projects, media, submissions, notifications, public, analytics, library,
              packs, admin, permissions],

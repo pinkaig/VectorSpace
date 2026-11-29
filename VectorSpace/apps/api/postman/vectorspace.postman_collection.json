@@ -134,6 +134,14 @@
     {
       "key": "notification_id",
       "value": ""
+    },
+    {
+      "key": "visit_session",
+      "value": ""
+    },
+    {
+      "key": "visits_before",
+      "value": ""
     }
   ],
   "item": [
@@ -443,7 +451,7 @@
                 "type": "text/javascript",
                 "exec": [
                   "pm.test('status is 200', () => pm.response.to.have.status(200));",
-                  "pm.test('matches the documented shape', () => pm.response.to.have.jsonSchema({\"type\": \"object\", \"required\": [\"id\", \"organisation_id\", \"display_name\", \"role\", \"class_ids\", \"tutorial_seen\"], \"properties\": {\"id\": {\"type\": \"string\", \"pattern\": \"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$\"}, \"organisation_id\": {\"type\": \"string\", \"pattern\": \"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$\"}, \"display_name\": {\"type\": \"string\"}, \"role\": {\"enum\": [\"admin\", \"teacher\", \"student\"]}, \"class_ids\": {\"type\": \"array\", \"items\": {\"type\": \"string\", \"pattern\": \"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$\"}}, \"tutorial_seen\": {\"type\": \"boolean\"}}}));",
+                  "pm.test('matches the documented shape', () => pm.response.to.have.jsonSchema({\"type\": \"object\", \"required\": [\"id\", \"organisation_id\", \"display_name\", \"role\", \"class_ids\", \"tutorial_seen\", \"rooms_new_seen\"], \"properties\": {\"id\": {\"type\": \"string\", \"pattern\": \"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$\"}, \"organisation_id\": {\"type\": \"string\", \"pattern\": \"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$\"}, \"display_name\": {\"type\": \"string\"}, \"role\": {\"enum\": [\"admin\", \"teacher\", \"student\"]}, \"class_ids\": {\"type\": \"array\", \"items\": {\"type\": \"string\", \"pattern\": \"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$\"}}, \"tutorial_seen\": {\"type\": \"boolean\"}, \"rooms_new_seen\": {\"type\": \"boolean\"}}}));",
                   "const me = pm.response.json();",
                   "pm.test('is an admin', () => pm.expect(me.role).to.eql('admin'));",
                   "pm.collectionVariables.set('admin_id', me.id);",
@@ -506,7 +514,7 @@
                   "value": "application/json"
                 }
               ],
-              "body": "{\n  \"id\": \"06a69ee4-f714-42b1-850e-3a3d568c6bab\",\n  \"organisation_id\": \"dda931a3-b138-454b-9c09-682c47448297\",\n  \"display_name\": \"s1\",\n  \"role\": \"student\",\n  \"class_ids\": [\n    \"db5997cb-29cd-4715-90a6-efc4182d4cba\"\n  ],\n  \"tutorial_seen\": false\n}"
+              "body": "{\n  \"id\": \"06a69ee4-f714-42b1-850e-3a3d568c6bab\",\n  \"organisation_id\": \"dda931a3-b138-454b-9c09-682c47448297\",\n  \"display_name\": \"s1\",\n  \"role\": \"student\",\n  \"class_ids\": [\n    \"db5997cb-29cd-4715-90a6-efc4182d4cba\"\n  ],\n  \"tutorial_seen\": false,\n  \"rooms_new_seen\": false\n}"
             }
           ]
         },
@@ -519,7 +527,7 @@
                 "type": "text/javascript",
                 "exec": [
                   "pm.test('status is 200', () => pm.response.to.have.status(200));",
-                  "pm.test('matches the documented shape', () => pm.response.to.have.jsonSchema({\"type\": \"object\", \"required\": [\"id\", \"organisation_id\", \"display_name\", \"role\", \"class_ids\", \"tutorial_seen\"], \"properties\": {\"id\": {\"type\": \"string\", \"pattern\": \"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$\"}, \"organisation_id\": {\"type\": \"string\", \"pattern\": \"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$\"}, \"display_name\": {\"type\": \"string\"}, \"role\": {\"enum\": [\"admin\", \"teacher\", \"student\"]}, \"class_ids\": {\"type\": \"array\", \"items\": {\"type\": \"string\", \"pattern\": \"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$\"}}, \"tutorial_seen\": {\"type\": \"boolean\"}}}));",
+                  "pm.test('matches the documented shape', () => pm.response.to.have.jsonSchema({\"type\": \"object\", \"required\": [\"id\", \"organisation_id\", \"display_name\", \"role\", \"class_ids\", \"tutorial_seen\", \"rooms_new_seen\"], \"properties\": {\"id\": {\"type\": \"string\", \"pattern\": \"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$\"}, \"organisation_id\": {\"type\": \"string\", \"pattern\": \"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$\"}, \"display_name\": {\"type\": \"string\"}, \"role\": {\"enum\": [\"admin\", \"teacher\", \"student\"]}, \"class_ids\": {\"type\": \"array\", \"items\": {\"type\": \"string\", \"pattern\": \"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$\"}}, \"tutorial_seen\": {\"type\": \"boolean\"}, \"rooms_new_seen\": {\"type\": \"boolean\"}}}));",
                   "const me = pm.response.json();",
                   "pm.test('is a teacher in a class', () => { pm.expect(me.role).to.eql('teacher'); pm.expect(me.class_ids).to.not.be.empty; });",
                   "pm.collectionVariables.set('teacher_id', me.id);",
@@ -560,7 +568,7 @@
                 "type": "text/javascript",
                 "exec": [
                   "pm.test('status is 200', () => pm.response.to.have.status(200));",
-                  "pm.test('matches the documented shape', () => pm.response.to.have.jsonSchema({\"type\": \"object\", \"required\": [\"id\", \"organisation_id\", \"display_name\", \"role\", \"class_ids\", \"tutorial_seen\"], \"properties\": {\"id\": {\"type\": \"string\", \"pattern\": \"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$\"}, \"organisation_id\": {\"type\": \"string\", \"pattern\": \"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$\"}, \"display_name\": {\"type\": \"string\"}, \"role\": {\"enum\": [\"admin\", \"teacher\", \"student\"]}, \"class_ids\": {\"type\": \"array\", \"items\": {\"type\": \"string\", \"pattern\": \"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$\"}}, \"tutorial_seen\": {\"type\": \"boolean\"}}}));",
+                  "pm.test('matches the documented shape', () => pm.response.to.have.jsonSchema({\"type\": \"object\", \"required\": [\"id\", \"organisation_id\", \"display_name\", \"role\", \"class_ids\", \"tutorial_seen\", \"rooms_new_seen\"], \"properties\": {\"id\": {\"type\": \"string\", \"pattern\": \"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$\"}, \"organisation_id\": {\"type\": \"string\", \"pattern\": \"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$\"}, \"display_name\": {\"type\": \"string\"}, \"role\": {\"enum\": [\"admin\", \"teacher\", \"student\"]}, \"class_ids\": {\"type\": \"array\", \"items\": {\"type\": \"string\", \"pattern\": \"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$\"}}, \"tutorial_seen\": {\"type\": \"boolean\"}, \"rooms_new_seen\": {\"type\": \"boolean\"}}}));",
                   "const me = pm.response.json();",
                   "const taught = JSON.parse(pm.collectionVariables.get('teacher_class_ids') || '[]');",
                   "const shared = me.class_ids.find((id) => taught.includes(id));",
@@ -603,7 +611,7 @@
                 "type": "text/javascript",
                 "exec": [
                   "pm.test('status is 200', () => pm.response.to.have.status(200));",
-                  "pm.test('matches the documented shape', () => pm.response.to.have.jsonSchema({\"type\": \"object\", \"required\": [\"id\", \"organisation_id\", \"display_name\", \"role\", \"class_ids\", \"tutorial_seen\"], \"properties\": {\"id\": {\"type\": \"string\", \"pattern\": \"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$\"}, \"organisation_id\": {\"type\": \"string\", \"pattern\": \"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$\"}, \"display_name\": {\"type\": \"string\"}, \"role\": {\"enum\": [\"admin\", \"teacher\", \"student\"]}, \"class_ids\": {\"type\": \"array\", \"items\": {\"type\": \"string\", \"pattern\": \"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$\"}}, \"tutorial_seen\": {\"type\": \"boolean\"}}}));",
+                  "pm.test('matches the documented shape', () => pm.response.to.have.jsonSchema({\"type\": \"object\", \"required\": [\"id\", \"organisation_id\", \"display_name\", \"role\", \"class_ids\", \"tutorial_seen\", \"rooms_new_seen\"], \"properties\": {\"id\": {\"type\": \"string\", \"pattern\": \"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$\"}, \"organisation_id\": {\"type\": \"string\", \"pattern\": \"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$\"}, \"display_name\": {\"type\": \"string\"}, \"role\": {\"enum\": [\"admin\", \"teacher\", \"student\"]}, \"class_ids\": {\"type\": \"array\", \"items\": {\"type\": \"string\", \"pattern\": \"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$\"}}, \"tutorial_seen\": {\"type\": \"boolean\"}, \"rooms_new_seen\": {\"type\": \"boolean\"}}}));",
                   "const me = pm.response.json();",
                   "pm.test('is a different student', () => { pm.expect(me.role).to.eql('student'); pm.expect(me.id).to.not.eql(pm.collectionVariables.get('student_id')); });",
                   "pm.collectionVariables.set('student2_id', me.id);"
@@ -709,8 +717,112 @@
                 "type": "text/javascript",
                 "exec": [
                   "pm.test('status is 200', () => pm.response.to.have.status(200));",
-                  "pm.test('matches the documented shape', () => pm.response.to.have.jsonSchema({\"type\": \"object\", \"required\": [\"id\", \"organisation_id\", \"display_name\", \"role\", \"class_ids\", \"tutorial_seen\"], \"properties\": {\"id\": {\"type\": \"string\", \"pattern\": \"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$\"}, \"organisation_id\": {\"type\": \"string\", \"pattern\": \"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$\"}, \"display_name\": {\"type\": \"string\"}, \"role\": {\"enum\": [\"admin\", \"teacher\", \"student\"]}, \"class_ids\": {\"type\": \"array\", \"items\": {\"type\": \"string\", \"pattern\": \"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$\"}}, \"tutorial_seen\": {\"type\": \"boolean\"}}}));",
+                  "pm.test('matches the documented shape', () => pm.response.to.have.jsonSchema({\"type\": \"object\", \"required\": [\"id\", \"organisation_id\", \"display_name\", \"role\", \"class_ids\", \"tutorial_seen\", \"rooms_new_seen\"], \"properties\": {\"id\": {\"type\": \"string\", \"pattern\": \"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$\"}, \"organisation_id\": {\"type\": \"string\", \"pattern\": \"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$\"}, \"display_name\": {\"type\": \"string\"}, \"role\": {\"enum\": [\"admin\", \"teacher\", \"student\"]}, \"class_ids\": {\"type\": \"array\", \"items\": {\"type\": \"string\", \"pattern\": \"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$\"}}, \"tutorial_seen\": {\"type\": \"boolean\"}, \"rooms_new_seen\": {\"type\": \"boolean\"}}}));",
                   "pm.test('tutorial_seen is now true', () => pm.expect(pm.response.json().tutorial_seen).to.eql(true));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token_student}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/me",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "me"
+              ],
+              "query": []
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Student presses the rooms button (New badge)",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "// Leaves rows behind (an account, a student's copy, a hand-in): runs only where allow_writes is true,",
+                  "// which is the seeded local and CI databases, never the deployed one by default.",
+                  "if (pm.environment.get('allow_writes') !== 'true') {",
+                  "    console.log(`skipped (allow_writes is not true): ${pm.info.requestName}`);",
+                  "    pm.execution.skipRequest();",
+                  "}"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status is 204', () => pm.response.to.have.status(204));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token_student}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/me/rooms-new-seen",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "me",
+                "rooms-new-seen"
+              ],
+              "query": []
+            },
+            "description": "Sets rooms_new_seen on the student's account; doing it twice is fine."
+          },
+          "response": []
+        },
+        {
+          "name": "Student is remembered as having pressed it",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "// Leaves rows behind (an account, a student's copy, a hand-in): runs only where allow_writes is true,",
+                  "// which is the seeded local and CI databases, never the deployed one by default.",
+                  "if (pm.environment.get('allow_writes') !== 'true') {",
+                  "    console.log(`skipped (allow_writes is not true): ${pm.info.requestName}`);",
+                  "    pm.execution.skipRequest();",
+                  "}"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status is 200', () => pm.response.to.have.status(200));",
+                  "pm.test('matches the documented shape', () => pm.response.to.have.jsonSchema({\"type\": \"object\", \"required\": [\"id\", \"organisation_id\", \"display_name\", \"role\", \"class_ids\", \"tutorial_seen\", \"rooms_new_seen\"], \"properties\": {\"id\": {\"type\": \"string\", \"pattern\": \"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$\"}, \"organisation_id\": {\"type\": \"string\", \"pattern\": \"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$\"}, \"display_name\": {\"type\": \"string\"}, \"role\": {\"enum\": [\"admin\", \"teacher\", \"student\"]}, \"class_ids\": {\"type\": \"array\", \"items\": {\"type\": \"string\", \"pattern\": \"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$\"}}, \"tutorial_seen\": {\"type\": \"boolean\"}, \"rooms_new_seen\": {\"type\": \"boolean\"}}}));",
+                  "pm.test('rooms_new_seen is now true', () => pm.expect(pm.response.json().rooms_new_seen).to.eql(true));"
                 ]
               }
             }
@@ -5695,7 +5807,9 @@
                 "exec": [
                   "pm.test('status is 200', () => pm.response.to.have.status(200));",
                   "pm.test('matches the documented shape', () => pm.response.to.have.jsonSchema({\"type\": \"object\", \"required\": [\"title\", \"student_name\", \"share_with\", \"data\"], \"properties\": {\"title\": {\"type\": \"string\"}, \"student_name\": {\"type\": \"string\"}, \"share_with\": {\"type\": \"string\"}, \"data\": {\"type\": \"object\"}}}));",
-                  "pm.test('carries the saved scene', () => pm.expect(pm.response.json().data.scenes).to.be.an('array'));"
+                  "pm.test('carries the saved scene', () => pm.expect(pm.response.json().data.scenes).to.be.an('array'));",
+                  "pm.test('a visitor gets a session id for analytics', () => pm.expect(pm.response.json().session_id).to.match(/^[0-9a-f-]{36}$/));",
+                  "pm.collectionVariables.set('visit_session', pm.response.json().session_id);"
                 ]
               }
             }
@@ -5724,7 +5838,7 @@
                 "method": "GET",
                 "header": [],
                 "url": {
-                  "raw": "{{baseUrl}}/api/v1/visit/lesson-d8c3e2fb",
+                  "raw": "{{baseUrl}}/api/v1/visit/lesson-d3dc4e77",
                   "host": [
                     "{{baseUrl}}"
                   ],
@@ -5732,7 +5846,7 @@
                     "api",
                     "v1",
                     "visit",
-                    "lesson-d8c3e2fb"
+                    "lesson-d3dc4e77"
                   ],
                   "query": []
                 }
@@ -5746,7 +5860,7 @@
                   "value": "application/json"
                 }
               ],
-              "body": "{\n  \"title\": \"Lesson\",\n  \"student_name\": \"s1\",\n  \"class_name\": \"1A\",\n  \"school_name\": \"A\",\n  \"share_with\": \"public\",\n  \"data\": {\n    \"schemaVersion\": 1,\n    \"scenes\": [\n      {\n        \"id\": \"a\",\n        \"objects\": [\n          {\n            \"id\": \"o1\"\n          }\n        ]\n      }\n    ]\n  },\n  \"own_project_id\": null\n}"
+              "body": "{\n  \"title\": \"Lesson\",\n  \"student_name\": \"s1\",\n  \"class_name\": \"1A\",\n  \"school_name\": \"A\",\n  \"share_with\": \"public\",\n  \"data\": {\n    \"schemaVersion\": 1,\n    \"scenes\": [\n      {\n        \"id\": \"a\",\n        \"objects\": [\n          {\n            \"id\": \"o1\"\n          }\n        ]\n      }\n    ]\n  },\n  \"own_project_id\": null,\n  \"session_id\": \"98a5e0ea-3106-407a-a9ee-8dd40f6bd56a\"\n}"
             }
           ]
         }
@@ -6405,7 +6519,7 @@
     },
     {
       "name": "Analytics",
-      "description": "Visit counts for teachers.",
+      "description": "Visit counts for teachers, and assignment analytics: a visitor posts what they do inside a published museum with the session id its visit gave them; the teacher reads the Results numbers.",
       "item": [
         {
           "name": "Teacher reads visits",
@@ -6487,7 +6601,7 @@
                   "value": "application/json"
                 }
               ],
-              "body": "[\n  {\n    \"project_id\": \"656c61f3-14bf-45cb-bbb3-4ba52a27145f\",\n    \"visits\": 2,\n    \"last_7_days\": [\n      0,\n      0\n    ]\n  }\n]"
+              "body": "[\n  {\n    \"project_id\": \"c70fa548-ca10-41d3-a276-8d2cc9a38dc7\",\n    \"visits\": 2,\n    \"last_7_days\": [\n      0,\n      0\n    ]\n  }\n]"
             }
           ]
         },
@@ -6578,6 +6692,924 @@
           "response": []
         },
         {
+          "name": "Visitor reached a room",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "// Leaves rows behind (an account, a student's copy, a hand-in): runs only where allow_writes is true,",
+                  "// which is the seeded local and CI databases, never the deployed one by default.",
+                  "if (pm.environment.get('allow_writes') !== 'true') {",
+                  "    console.log(`skipped (allow_writes is not true): ${pm.info.requestName}`);",
+                  "    pm.execution.skipRequest();",
+                  "}"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status is 202', () => pm.response.to.have.status(202));",
+                  "pm.test('matches the documented shape', () => pm.response.to.have.jsonSchema({\"type\": \"object\", \"required\": [\"recorded\"], \"properties\": {\"recorded\": {\"type\": \"boolean\"}}}));",
+                  "pm.test('recorded', () => pm.expect(pm.response.json().recorded).to.eql(true));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/analytics/events",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "analytics",
+                "events"
+              ],
+              "query": []
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"session_id\": \"{{visit_session}}\",\n  \"event_type\": \"room_reached\",\n  \"payload\": {\n    \"room_id\": \"scene-1\"\n  }\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "description": "No token: the session id from GET /visit/{slug} is the proof the visitor was let in."
+          },
+          "response": [
+            {
+              "name": "Recorded 202",
+              "originalRequest": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": {
+                  "raw": "{{baseUrl}}/api/v1/analytics/events",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "api",
+                    "v1",
+                    "analytics",
+                    "events"
+                  ],
+                  "query": []
+                },
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"session_id\": \"98a5e0ea-3106-407a-a9ee-8dd40f6bd56a\",\n  \"event_type\": \"room_reached\",\n  \"payload\": {\n    \"room_id\": \"a\"\n  }\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                },
+                "description": "No token: the session id from GET /visit/{slug} is the proof the visitor was let in."
+              },
+              "status": "",
+              "code": 202,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "body": "{\n  \"recorded\": true\n}"
+            }
+          ]
+        },
+        {
+          "name": "Visitor spent time in it",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "// Leaves rows behind (an account, a student's copy, a hand-in): runs only where allow_writes is true,",
+                  "// which is the seeded local and CI databases, never the deployed one by default.",
+                  "if (pm.environment.get('allow_writes') !== 'true') {",
+                  "    console.log(`skipped (allow_writes is not true): ${pm.info.requestName}`);",
+                  "    pm.execution.skipRequest();",
+                  "}"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status is 202', () => pm.response.to.have.status(202));",
+                  "pm.test('matches the documented shape', () => pm.response.to.have.jsonSchema({\"type\": \"object\", \"required\": [\"recorded\"], \"properties\": {\"recorded\": {\"type\": \"boolean\"}}}));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/analytics/events",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "analytics",
+                "events"
+              ],
+              "query": []
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"session_id\": \"{{visit_session}}\",\n  \"event_type\": \"time_spent\",\n  \"payload\": {\n    \"seconds\": 42,\n    \"room_id\": \"scene-1\"\n  }\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "A made-up session records nothing (404)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status is 404', () => pm.response.to.have.status(404));",
+                  "pm.test('matches the documented shape', () => pm.response.to.have.jsonSchema({\"type\": \"object\", \"required\": [\"detail\", \"code\", \"apiVersion\", \"source\", \"timestamp\", \"requestId\"], \"properties\": {\"detail\": {\"anyOf\": [{\"type\": \"string\"}, {\"type\": \"object\"}]}, \"code\": {\"type\": \"string\"}, \"apiVersion\": {\"const\": \"v1\"}, \"source\": {\"const\": \"vectorspace-api\"}, \"timestamp\": {\"type\": \"string\"}, \"requestId\": {\"type\": \"string\"}}}));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/analytics/events",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "analytics",
+                "events"
+              ],
+              "query": []
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"session_id\": \"made-up-session\",\n  \"event_type\": \"room_reached\",\n  \"payload\": {\n    \"room_id\": \"scene-1\"\n  }\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "An unknown event type is 422",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "// Leaves rows behind (an account, a student's copy, a hand-in): runs only where allow_writes is true,",
+                  "// which is the seeded local and CI databases, never the deployed one by default.",
+                  "if (pm.environment.get('allow_writes') !== 'true') {",
+                  "    console.log(`skipped (allow_writes is not true): ${pm.info.requestName}`);",
+                  "    pm.execution.skipRequest();",
+                  "}"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status is 422', () => pm.response.to.have.status(422));",
+                  "pm.test('matches the documented shape', () => pm.response.to.have.jsonSchema({\"type\": \"object\", \"required\": [\"detail\", \"code\", \"apiVersion\", \"source\", \"timestamp\", \"requestId\"], \"properties\": {\"detail\": {\"anyOf\": [{\"type\": \"string\"}, {\"type\": \"object\"}]}, \"code\": {\"type\": \"string\"}, \"apiVersion\": {\"const\": \"v1\"}, \"source\": {\"const\": \"vectorspace-api\"}, \"timestamp\": {\"type\": \"string\"}, \"requestId\": {\"type\": \"string\"}}}));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/analytics/events",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "analytics",
+                "events"
+              ],
+              "query": []
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"session_id\": \"{{visit_session}}\",\n  \"event_type\": \"keystroke\",\n  \"payload\": {}\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Teacher reads one museum's numbers",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "// Leaves rows behind (an account, a student's copy, a hand-in): runs only where allow_writes is true,",
+                  "// which is the seeded local and CI databases, never the deployed one by default.",
+                  "if (pm.environment.get('allow_writes') !== 'true') {",
+                  "    console.log(`skipped (allow_writes is not true): ${pm.info.requestName}`);",
+                  "    pm.execution.skipRequest();",
+                  "}"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status is 200', () => pm.response.to.have.status(200));",
+                  "pm.test('matches the documented shape', () => pm.response.to.have.jsonSchema({\"type\": \"object\", \"required\": [\"project_id\", \"names\", \"visits\", \"sessions\", \"total_seconds\", \"average_seconds\", \"reached_second_room_pct\", \"cards_opened\", \"rooms_reached\", \"hotspot_clicks\"], \"properties\": {\"project_id\": {\"type\": \"string\", \"pattern\": \"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$\"}, \"names\": {\"type\": \"object\", \"additionalProperties\": {\"type\": \"string\"}}, \"visits\": {\"type\": \"integer\"}, \"sessions\": {\"type\": \"integer\"}, \"total_seconds\": {\"type\": \"number\"}, \"average_seconds\": {\"type\": \"number\"}, \"reached_second_room_pct\": {\"type\": \"number\"}, \"cards_opened\": {\"type\": \"integer\"}, \"rooms_reached\": {\"type\": \"object\", \"additionalProperties\": {\"type\": \"integer\"}}, \"hotspot_clicks\": {\"type\": \"object\", \"additionalProperties\": {\"type\": \"integer\"}}}}));",
+                  "const u = pm.response.json();",
+                  "pm.test('the visit and its time are counted', () => { pm.expect(u.visits).to.be.at.least(1); pm.expect(u.total_seconds).to.be.at.least(42); });",
+                  "pm.test('the room has its name', () => pm.expect(u.names['scene-1']).to.be.a('string'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token_teacher}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/projects/{{copy_id}}/analytics/summary",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "projects",
+                "{{copy_id}}",
+                "analytics",
+                "summary"
+              ],
+              "query": []
+            }
+          },
+          "response": [
+            {
+              "name": "Recorded 200",
+              "originalRequest": {
+                "method": "GET",
+                "header": [
+                  {
+                    "key": "Authorization",
+                    "value": "Bearer {{token_teacher}}"
+                  }
+                ],
+                "url": {
+                  "raw": "{{baseUrl}}/api/v1/projects/d3d94cc7-a61c-41d1-9e1a-739abf831327/analytics/summary",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "api",
+                    "v1",
+                    "projects",
+                    "d3d94cc7-a61c-41d1-9e1a-739abf831327",
+                    "analytics",
+                    "summary"
+                  ],
+                  "query": []
+                }
+              },
+              "status": "OK",
+              "code": 200,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "body": "{\n  \"visits\": 1,\n  \"sessions\": 2,\n  \"total_seconds\": 120.0,\n  \"average_seconds\": 60.0,\n  \"reached_second_room_pct\": 50.0,\n  \"cards_opened\": 1,\n  \"rooms_reached\": {\n    \"a\": 2,\n    \"b\": 1\n  },\n  \"hotspot_clicks\": {\n    \"o1\": 1\n  },\n  \"project_id\": \"d3d94cc7-a61c-41d1-9e1a-739abf831327\",\n  \"names\": {}\n}"
+            }
+          ]
+        },
+        {
+          "name": "Visits so far",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "// Leaves rows behind (an account, a student's copy, a hand-in): runs only where allow_writes is true,",
+                  "// which is the seeded local and CI databases, never the deployed one by default.",
+                  "if (pm.environment.get('allow_writes') !== 'true') {",
+                  "    console.log(`skipped (allow_writes is not true): ${pm.info.requestName}`);",
+                  "    pm.execution.skipRequest();",
+                  "}"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status is 200', () => pm.response.to.have.status(200));",
+                  "pm.test('matches the documented shape', () => pm.response.to.have.jsonSchema({\"type\": \"object\", \"required\": [\"project_id\", \"names\", \"visits\", \"sessions\", \"total_seconds\", \"average_seconds\", \"reached_second_room_pct\", \"cards_opened\", \"rooms_reached\", \"hotspot_clicks\"], \"properties\": {\"project_id\": {\"type\": \"string\", \"pattern\": \"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$\"}, \"names\": {\"type\": \"object\", \"additionalProperties\": {\"type\": \"string\"}}, \"visits\": {\"type\": \"integer\"}, \"sessions\": {\"type\": \"integer\"}, \"total_seconds\": {\"type\": \"number\"}, \"average_seconds\": {\"type\": \"number\"}, \"reached_second_room_pct\": {\"type\": \"number\"}, \"cards_opened\": {\"type\": \"integer\"}, \"rooms_reached\": {\"type\": \"object\", \"additionalProperties\": {\"type\": \"integer\"}}, \"hotspot_clicks\": {\"type\": \"object\", \"additionalProperties\": {\"type\": \"integer\"}}}}));",
+                  "pm.collectionVariables.set('visits_before', pm.response.json().visits);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token_teacher}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/projects/{{copy_id}}/analytics/summary",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "projects",
+                "{{copy_id}}",
+                "analytics",
+                "summary"
+              ],
+              "query": []
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "A laptop on the school network visits",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "// Leaves rows behind (an account, a student's copy, a hand-in): runs only where allow_writes is true,",
+                  "// which is the seeded local and CI databases, never the deployed one by default.",
+                  "if (pm.environment.get('allow_writes') !== 'true') {",
+                  "    console.log(`skipped (allow_writes is not true): ${pm.info.requestName}`);",
+                  "    pm.execution.skipRequest();",
+                  "}"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status is 200', () => pm.response.to.have.status(200));",
+                  "pm.test('matches the documented shape', () => pm.response.to.have.jsonSchema({\"type\": \"object\", \"required\": [\"title\", \"student_name\", \"share_with\", \"data\"], \"properties\": {\"title\": {\"type\": \"string\"}, \"student_name\": {\"type\": \"string\"}, \"share_with\": {\"type\": \"string\"}, \"data\": {\"type\": \"object\"}}}));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/visit/{{copy_slug}}?visitor=aaaaaaaa-1111-2222-3333-444444444444",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "visit",
+                "{{copy_slug}}"
+              ],
+              "query": [
+                {
+                  "key": "visitor",
+                  "value": "aaaaaaaa-1111-2222-3333-444444444444"
+                }
+              ]
+            },
+            "description": "The visitor id is a random id the browser keeps in localStorage (src/analytics/visitorId.ts)."
+          },
+          "response": []
+        },
+        {
+          "name": "Another laptop, same network, same moment",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "// Leaves rows behind (an account, a student's copy, a hand-in): runs only where allow_writes is true,",
+                  "// which is the seeded local and CI databases, never the deployed one by default.",
+                  "if (pm.environment.get('allow_writes') !== 'true') {",
+                  "    console.log(`skipped (allow_writes is not true): ${pm.info.requestName}`);",
+                  "    pm.execution.skipRequest();",
+                  "}"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status is 200', () => pm.response.to.have.status(200));",
+                  "pm.test('matches the documented shape', () => pm.response.to.have.jsonSchema({\"type\": \"object\", \"required\": [\"title\", \"student_name\", \"share_with\", \"data\"], \"properties\": {\"title\": {\"type\": \"string\"}, \"student_name\": {\"type\": \"string\"}, \"share_with\": {\"type\": \"string\"}, \"data\": {\"type\": \"object\"}}}));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/visit/{{copy_slug}}?visitor=bbbbbbbb-1111-2222-3333-444444444444",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "visit",
+                "{{copy_slug}}"
+              ],
+              "query": [
+                {
+                  "key": "visitor",
+                  "value": "bbbbbbbb-1111-2222-3333-444444444444"
+                }
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "The first laptop reloads",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "// Leaves rows behind (an account, a student's copy, a hand-in): runs only where allow_writes is true,",
+                  "// which is the seeded local and CI databases, never the deployed one by default.",
+                  "if (pm.environment.get('allow_writes') !== 'true') {",
+                  "    console.log(`skipped (allow_writes is not true): ${pm.info.requestName}`);",
+                  "    pm.execution.skipRequest();",
+                  "}"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status is 200', () => pm.response.to.have.status(200));",
+                  "pm.test('matches the documented shape', () => pm.response.to.have.jsonSchema({\"type\": \"object\", \"required\": [\"title\", \"student_name\", \"share_with\", \"data\"], \"properties\": {\"title\": {\"type\": \"string\"}, \"student_name\": {\"type\": \"string\"}, \"share_with\": {\"type\": \"string\"}, \"data\": {\"type\": \"object\"}}}));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/visit/{{copy_slug}}?visitor=aaaaaaaa-1111-2222-3333-444444444444",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "visit",
+                "{{copy_slug}}"
+              ],
+              "query": [
+                {
+                  "key": "visitor",
+                  "value": "aaaaaaaa-1111-2222-3333-444444444444"
+                }
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Two devices are two visits, a reload is not",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "// Leaves rows behind (an account, a student's copy, a hand-in): runs only where allow_writes is true,",
+                  "// which is the seeded local and CI databases, never the deployed one by default.",
+                  "if (pm.environment.get('allow_writes') !== 'true') {",
+                  "    console.log(`skipped (allow_writes is not true): ${pm.info.requestName}`);",
+                  "    pm.execution.skipRequest();",
+                  "}"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status is 200', () => pm.response.to.have.status(200));",
+                  "pm.test('matches the documented shape', () => pm.response.to.have.jsonSchema({\"type\": \"object\", \"required\": [\"project_id\", \"names\", \"visits\", \"sessions\", \"total_seconds\", \"average_seconds\", \"reached_second_room_pct\", \"cards_opened\", \"rooms_reached\", \"hotspot_clicks\"], \"properties\": {\"project_id\": {\"type\": \"string\", \"pattern\": \"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$\"}, \"names\": {\"type\": \"object\", \"additionalProperties\": {\"type\": \"string\"}}, \"visits\": {\"type\": \"integer\"}, \"sessions\": {\"type\": \"integer\"}, \"total_seconds\": {\"type\": \"number\"}, \"average_seconds\": {\"type\": \"number\"}, \"reached_second_room_pct\": {\"type\": \"number\"}, \"cards_opened\": {\"type\": \"integer\"}, \"rooms_reached\": {\"type\": \"object\", \"additionalProperties\": {\"type\": \"integer\"}}, \"hotspot_clicks\": {\"type\": \"object\", \"additionalProperties\": {\"type\": \"integer\"}}}}));",
+                  "pm.test('two more visits', () => pm.expect(pm.response.json().visits).to.eql(Number(pm.collectionVariables.get('visits_before')) + 2));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token_teacher}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/projects/{{copy_id}}/analytics/summary",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "projects",
+                "{{copy_id}}",
+                "analytics",
+                "summary"
+              ],
+              "query": []
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Teacher reads the raw events",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "// Leaves rows behind (an account, a student's copy, a hand-in): runs only where allow_writes is true,",
+                  "// which is the seeded local and CI databases, never the deployed one by default.",
+                  "if (pm.environment.get('allow_writes') !== 'true') {",
+                  "    console.log(`skipped (allow_writes is not true): ${pm.info.requestName}`);",
+                  "    pm.execution.skipRequest();",
+                  "}"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status is 200', () => pm.response.to.have.status(200));",
+                  "pm.test('matches the documented shape', () => pm.response.to.have.jsonSchema({\"type\": \"array\"}));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token_teacher}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/projects/{{copy_id}}/analytics/events",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "projects",
+                "{{copy_id}}",
+                "analytics",
+                "events"
+              ],
+              "query": []
+            }
+          },
+          "response": [
+            {
+              "name": "Recorded 200",
+              "originalRequest": {
+                "method": "GET",
+                "header": [
+                  {
+                    "key": "Authorization",
+                    "value": "Bearer {{token_teacher}}"
+                  }
+                ],
+                "url": {
+                  "raw": "{{baseUrl}}/api/v1/projects/d3d94cc7-a61c-41d1-9e1a-739abf831327/analytics/events",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "api",
+                    "v1",
+                    "projects",
+                    "d3d94cc7-a61c-41d1-9e1a-739abf831327",
+                    "analytics",
+                    "events"
+                  ],
+                  "query": []
+                }
+              },
+              "status": "OK",
+              "code": 200,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "body": "[\n  {\n    \"id\": \"769702d1-4f2e-477f-8b88-8df21cfee024\",\n    \"project_id\": \"d3d94cc7-a61c-41d1-9e1a-739abf831327\",\n    \"actor_id\": null,\n    \"session_id\": \"24fed420-da4c-4c20-a405-73235af0a551\",\n    \"event_type\": \"time_spent\",\n    \"payload\": {\n      \"seconds\": 90.0\n    },\n    \"occurred_at\": \"2026-11-28T04:54:53.793273Z\",\n    \"created_at\": \"2026-11-28T04:54:53Z\"\n  },\n  {\n    \"id\": \"e23a6c4d-c866-4d19-8ed0-2a0880ea4f28\",\n    \"project_id\": \"d3d94cc7-a61c-41d1-9e1a-739abf831327\",\n    \"actor_id\": null,\n    \"session_id\": \"98a5e0ea-3106-407a-a9ee-8dd40f6bd56a\",\n    \"event_type\": \"time_spent\",\n    \"payload\": {\n      \"seconds\": 30.0\n    },\n    \"occurred_at\": \"2026-11-28T04:54:53.785138Z\",\n    \"created_at\": \"2026-11-28T04:54:53Z\"\n  }\n]"
+            }
+          ]
+        },
+        {
+          "name": "Student may not read the numbers (403)",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "// Leaves rows behind (an account, a student's copy, a hand-in): runs only where allow_writes is true,",
+                  "// which is the seeded local and CI databases, never the deployed one by default.",
+                  "if (pm.environment.get('allow_writes') !== 'true') {",
+                  "    console.log(`skipped (allow_writes is not true): ${pm.info.requestName}`);",
+                  "    pm.execution.skipRequest();",
+                  "}"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status is 403', () => pm.response.to.have.status(403));",
+                  "pm.test('matches the documented shape', () => pm.response.to.have.jsonSchema({\"type\": \"object\", \"required\": [\"detail\", \"code\", \"apiVersion\", \"source\", \"timestamp\", \"requestId\"], \"properties\": {\"detail\": {\"anyOf\": [{\"type\": \"string\"}, {\"type\": \"object\"}]}, \"code\": {\"type\": \"string\"}, \"apiVersion\": {\"const\": \"v1\"}, \"source\": {\"const\": \"vectorspace-api\"}, \"timestamp\": {\"type\": \"string\"}, \"requestId\": {\"type\": \"string\"}}}));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token_student}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/projects/{{copy_id}}/analytics/summary",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "projects",
+                "{{copy_id}}",
+                "analytics",
+                "summary"
+              ],
+              "query": []
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Teacher reads the class overview",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "// Leaves rows behind (an account, a student's copy, a hand-in): runs only where allow_writes is true,",
+                  "// which is the seeded local and CI databases, never the deployed one by default.",
+                  "if (pm.environment.get('allow_writes') !== 'true') {",
+                  "    console.log(`skipped (allow_writes is not true): ${pm.info.requestName}`);",
+                  "    pm.execution.skipRequest();",
+                  "}"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status is 200', () => pm.response.to.have.status(200));",
+                  "pm.test('matches the documented shape', () => pm.response.to.have.jsonSchema({\"type\": \"object\", \"required\": [\"museums\", \"top_clicks\", \"visits\", \"sessions\", \"total_seconds\", \"average_seconds\", \"reached_second_room_pct\", \"cards_opened\", \"rooms_reached\", \"hotspot_clicks\"], \"properties\": {\"museums\": {\"type\": \"integer\"}, \"top_clicks\": {\"type\": \"array\", \"items\": {\"type\": \"object\", \"required\": [\"object_id\", \"name\", \"clicks\", \"museums\"], \"properties\": {\"object_id\": {\"type\": \"string\"}, \"name\": {\"type\": \"string\"}, \"clicks\": {\"type\": \"integer\"}, \"museums\": {\"type\": \"integer\"}}}}, \"visits\": {\"type\": \"integer\"}, \"sessions\": {\"type\": \"integer\"}, \"total_seconds\": {\"type\": \"number\"}, \"average_seconds\": {\"type\": \"number\"}, \"reached_second_room_pct\": {\"type\": \"number\"}, \"cards_opened\": {\"type\": \"integer\"}, \"rooms_reached\": {\"type\": \"object\", \"additionalProperties\": {\"type\": \"integer\"}}, \"hotspot_clicks\": {\"type\": \"object\", \"additionalProperties\": {\"type\": \"integer\"}}}}));",
+                  "pm.test('counts the published museum', () => pm.expect(pm.response.json().museums).to.eql(1));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token_teacher}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/analytics/overview?project_id={{copy_id}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "analytics",
+                "overview"
+              ],
+              "query": [
+                {
+                  "key": "project_id",
+                  "value": "{{copy_id}}"
+                }
+              ]
+            }
+          },
+          "response": [
+            {
+              "name": "Recorded 200",
+              "originalRequest": {
+                "method": "GET",
+                "header": [
+                  {
+                    "key": "Authorization",
+                    "value": "Bearer {{token_teacher}}"
+                  }
+                ],
+                "url": {
+                  "raw": "{{baseUrl}}/api/v1/analytics/overview",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "api",
+                    "v1",
+                    "analytics",
+                    "overview"
+                  ],
+                  "query": []
+                }
+              },
+              "status": "OK",
+              "code": 200,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "body": "{\n  \"visits\": 2,\n  \"sessions\": 3,\n  \"total_seconds\": 120.0,\n  \"average_seconds\": 60.0,\n  \"reached_second_room_pct\": 0.0,\n  \"cards_opened\": 0,\n  \"rooms_reached\": {},\n  \"hotspot_clicks\": {\n    \"o1\": 3\n  },\n  \"museums\": 2,\n  \"top_clicks\": [\n    {\n      \"object_id\": \"o1\",\n      \"name\": \"o1\",\n      \"clicks\": 3,\n      \"museums\": 2\n    }\n  ]\n}"
+            }
+          ]
+        },
+        {
+          "name": "Student may not read the overview (403)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status is 403', () => pm.response.to.have.status(403));",
+                  "pm.test('matches the documented shape', () => pm.response.to.have.jsonSchema({\"type\": \"object\", \"required\": [\"detail\", \"code\", \"apiVersion\", \"source\", \"timestamp\", \"requestId\"], \"properties\": {\"detail\": {\"anyOf\": [{\"type\": \"string\"}, {\"type\": \"object\"}]}, \"code\": {\"type\": \"string\"}, \"apiVersion\": {\"const\": \"v1\"}, \"source\": {\"const\": \"vectorspace-api\"}, \"timestamp\": {\"type\": \"string\"}, \"requestId\": {\"type\": \"string\"}}}));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token_student}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/analytics/overview",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "analytics",
+                "overview"
+              ],
+              "query": []
+            }
+          },
+          "response": []
+        },
+        {
           "name": "Unbuilt route says 501",
           "event": [
             {
@@ -6600,7 +7632,7 @@
               }
             ],
             "url": {
-              "raw": "{{baseUrl}}/api/v1/projects/{{class_id}}/analytics/summary",
+              "raw": "{{baseUrl}}/api/v1/projects/{{class_id}}/rules",
               "host": [
                 "{{baseUrl}}"
               ],
@@ -6609,12 +7641,11 @@
                 "v1",
                 "projects",
                 "{{class_id}}",
-                "analytics",
-                "summary"
+                "rules"
               ],
               "query": []
             },
-            "description": "Ten routes are documented but not built; they answer 501 rather than pretending."
+            "description": "Some routes are documented but not built; they answer 501 rather than pretending."
           },
           "response": [
             {
@@ -6628,7 +7659,7 @@
                   }
                 ],
                 "url": {
-                  "raw": "{{baseUrl}}/api/v1/projects/83f23ed7-089f-4eb6-9049-b98568dd2f0a/analytics/summary",
+                  "raw": "{{baseUrl}}/api/v1/projects/83f23ed7-089f-4eb6-9049-b98568dd2f0a/rules",
                   "host": [
                     "{{baseUrl}}"
                   ],
@@ -6637,12 +7668,11 @@
                     "v1",
                     "projects",
                     "83f23ed7-089f-4eb6-9049-b98568dd2f0a",
-                    "analytics",
-                    "summary"
+                    "rules"
                   ],
                   "query": []
                 },
-                "description": "Ten routes are documented but not built; they answer 501 rather than pretending."
+                "description": "Some routes are documented but not built; they answer 501 rather than pretending."
               },
               "status": "Not Implemented",
               "code": 501,
@@ -6653,7 +7683,7 @@
                   "value": "application/json"
                 }
               ],
-              "body": "{\n  \"detail\": \"get_summary is not implemented\"\n}"
+              "body": "{\n  \"detail\": \"list_rules is not implemented\"\n}"
             }
           ]
         }

@@ -28,6 +28,7 @@ import {
   useLocalMediaLibrary,
   type LocalMediaEntry,
 } from "../../../content/localMediaLibrary";
+import { useYouTubeTitles } from "../../../content/youtubeTitles";
 
 // where a link can be opened to check it; YouTube addresses are rebuilt from the id
 const openUrl = (entry: LocalMediaEntry) =>
@@ -64,6 +65,8 @@ function ReviewRow({ entry }: { entry: LocalMediaEntry }) {
 
 export function MediaLinksSection() {
   const library = useLocalMediaLibrary();
+  // YouTube links named after their videos, so the admin sees what they're approving (youtubeTitles.ts)
+  useYouTubeTitles(library);
   const links = library.filter((entry) => entry.source !== "file");
   const waiting = links.filter((entry) => entry.approval === "pending");
   const decided = links.filter((entry) => entry.approval !== "pending");

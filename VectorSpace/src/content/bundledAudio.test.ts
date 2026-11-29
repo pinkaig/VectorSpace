@@ -6,7 +6,12 @@ import { describe, expect, it } from 'vitest'
 // clip), done once at test time from the file's own structure instead. A renamed .txt or
 // a half-copied download fails here, in CI, rather than in the visitor's browser.
 const audioDir = fileURLToPath(new URL('../../public/audio/', import.meta.url))
-const files = readdirSync(audioDir).filter((name) => /\.(ogg|mp3|wav)$/i.test(name))
+const isAudio = (name: string) => /\.(ogg|mp3|wav)$/i.test(name)
+// the student library (public/audio) and the room music (public/audio/music)
+const files = [
+  ...readdirSync(audioDir).filter(isAudio),
+  ...readdirSync(audioDir + 'music/').filter(isAudio).map((name) => `music/${name}`),
+]
 
 const isWholeAudioFile = (name: string, bytes: Buffer): boolean => {
   const text = (start: number, end: number) => bytes.toString('latin1', start, end)
@@ -23,8 +28,9 @@ const isWholeAudioFile = (name: string, bytes: Buffer): boolean => {
 }
 
 describe('bundled audio in public/audio', () => {
-  it('has clips to check', () => {
+  it('has clips to check, room music included', () => {
     expect(files.length).toBeGreaterThan(0)
+    expect(files.some((name) => name.startsWith('music/'))).toBe(true)
   })
 
   it.each(files)('%s is a whole, valid audio file', (name) => {

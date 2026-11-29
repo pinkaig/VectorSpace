@@ -59,6 +59,24 @@ describe('CueBank', () => {
     expect(backend.decodeCalls).toEqual(['sfx/hum.wav'])
   })
 
+  it('preload decodes every sound a cue uses, before unlock, so the first play does not fetch again', async () => {
+    const map = baseMap()
+    map.sounds.unused = { url: 'sfx/unused.wav', channel: 'ui', volume: 1 }
+    const backend = new FakeAudioBackend({ failUrls: ['sfx/hum.wav'] })
+    const bank = new CueBank(map)
+    const system = new AudioSystem({ backend, resolver: bank })
+    bank.bind(system)
+
+    expect(await bank.preload()).toEqual(['hum'])
+    expect([...backend.decodeCalls].sort()).toEqual(['sfx/click-a.wav', 'sfx/click-b.wav', 'sfx/hum.wav'])
+
+    await system.unlock()
+    const voice = bank.play('ui.pop')
+    await flush()
+    expect(voice?.status).toBe('playing')
+    expect(backend.decodeCalls.filter((url) => url === 'sfx/click-a.wav')).toHaveLength(1)
+  })
+
   it('cycles through variants in order and wraps', async () => {
     const { bank } = await setup()
     const played = [bank.play('ui.click'), bank.play('ui.click'), bank.play('ui.click')].map((voice) => voice?.assetId)

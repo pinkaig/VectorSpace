@@ -23,7 +23,7 @@
  * @members
  * Objects and rooms: AssetKind, TransformData, SceneObject, SceneData, ProjectData,
  * EnvironmentDefinition, environmentLibrary, findEnvironment, CameraPose,
- * RoomSurfaces, RoomCell, SuggestedSpot, TourStopSetting.
+ * RoomSurfaces, RoomMusic, LightMood, RoomSky, RoomCell, SuggestedSpot, TourStopSetting.
  * Zones and rules: ZoneShape, ZoneDefinition, ActionSpec, InteractionRule.
  * Audio: ChannelId, AudioAssetMeta, AudioSettings, defaultAudioSettings.
  * Attachments and cards: MediaKind, AssetRefKind, Attachment (audio/text/image/video),
@@ -97,6 +97,9 @@ export interface SceneObject {
   // Set by the teacher on a template (template setup, "Lock things"): a student can't move,
   // turn, resize or delete it. Absent = not locked; the teacher can always change it.
   locked?: boolean
+  // Set with the padlock on its row in Things in this room: whoever is building locked it so it
+  // can't be knocked out of place. Unlike `locked`, they can unlock it again. Absent = not locked.
+  ownLock?: boolean
 }
 
 /**
@@ -197,6 +200,7 @@ export interface ZoneDefinition {
   zoneIds?: string[] // zones inside this one (its objectIds also lists every thing in them); absent = none
   size?: ZoneSize // Small / Medium / Big / Extra big; shape.radius always matches it
   locked?: boolean // a teacher's zone: students can't rename, resize or delete it
+  ownLock?: boolean // locked with its row's padlock by whoever is building; they can unlock it again
 }
 
 /**
@@ -240,6 +244,13 @@ export interface SceneData {
   layout?: RoomCell
   // Wall and floor style picked in "Your rooms" defaults to the model looks
   surfaces?: RoomSurfaces
+  // Background music picked in "Your rooms" > Music, played in Play. Absent = no music
+  music?: RoomMusic
+  // Lighting mood picked in "Your rooms" > Style (content/roomLighting.ts). Absent = bright
+  light?: LightMood
+  // What is above the room in Play, picked in "Your rooms" > Style: a ceiling, or a painted sky
+  // (content/roomLighting.ts). Absent = a ceiling
+  sky?: RoomSky
   // Numbered spots the teacher suggests on the floor ("Put an exhibit here"); students see
   // them while they build. Absent = none. Their number is their place in this list.
   spots?: SuggestedSpot[]
@@ -262,6 +273,18 @@ export interface RoomSurfaces {
   walls: string
   floor: string
 }
+
+/** A room's background music: a track id from content/roomMusic.ts (null = no music), and how loud. */
+export interface RoomMusic {
+  track: string | null
+  volume: 'Quiet' | 'Normal' | 'Loud'
+}
+
+/** A room's lighting: even daylight, cosy evening lamps, or a dim room with spotlit exhibits. */
+export type LightMood = 'bright' | 'warm' | 'dramatic'
+
+/** What is above a room: a ceiling, or one of the painted skies. */
+export type RoomSky = 'ceiling' | 'day' | 'sunset' | 'night'
 
 export interface RoomCell {
   x: number
